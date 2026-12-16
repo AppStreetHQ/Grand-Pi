@@ -153,16 +153,16 @@ class Hud:
             mv = self.moved.get(n)
             fresh_up = mv and mv[0] > 0 and race.t - mv[1] < ARROW_S
             if fresh_up:
-                pygame.draw.rect(s, HILITE, (2, y - 1, pw - 4, rh - 1))
+                pygame.draw.rect(s, HILITE, (2, y + 2, pw - 4, rh - 1))
             elif r["pos"] % 2 == 0:
-                pygame.draw.rect(s, STRIPE, (2, y - 1, pw - 4, rh - 1))
+                pygame.draw.rect(s, STRIPE, (2, y + 2, pw - 4, rh - 1))
             out = r["status"] == DNF
             fg = DIMC if out else WHITE
             text(s, f.small, f"{r['pos']:>2}", fg, (4, y))
-            pygame.draw.rect(s, hex_rgb(r["colour"]), (19, y, 2, 7))
+            pygame.draw.rect(s, hex_rgb(r["colour"]), (19, y + 3, 2, 7))
             text(s, f.bold, r["code"], fg, (24, y))
             if r.get("damaged"):
-                pygame.draw.rect(s, (255, 150, 40), (43, y + 2, 2, 4))   # damage marker
+                pygame.draw.rect(s, (255, 150, 40), (43, y + 4, 2, 5))   # damage marker
             if mv and race.t - mv[1] < ARROW_S:
                 text(s, f.bold if mv[0] > 0 else f.small, "^" if mv[0] > 0 else "v",
                      GREEN if mv[0] > 0 else RED, (48, y))
@@ -206,7 +206,7 @@ class Hud:
         for k, r in enumerate(res[:10]):
             y = y0 + 20 + k * 11
             text(surf, f.small, f"{r['pos']:>2}", WHITE, (x0 + 8, y))
-            pygame.draw.rect(surf, hex_rgb(r["colour"]), (x0 + 22, y, 2, 7))
+            pygame.draw.rect(surf, hex_rgb(r["colour"]), (x0 + 22, y + 3, 2, 7))
             text(surf, f.bold, r["code"], WHITE, (x0 + 27, y))
             text(surf, f.small, r["team"].upper()[:14], DIMC, (x0 + 52, y))
             if r["pos"] == 1:
