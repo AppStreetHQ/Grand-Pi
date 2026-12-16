@@ -83,7 +83,7 @@ class Display:
         # Pixel-art venue scaled up (nearest) with the hi-res track surface on top, baked into
         # one opaque screen-size texture: no extra draw or blending per frame on the Pi's GPU.
         size = (round(W * scale), round(H * scale))
-        world = pygame.transform.scale(turn_labels(background(self.track), self.track, self.race.zones), size)
+        world = pygame.transform.scale(turn_labels(background(self.track), self.track), size)
         world.blit(track_layer(self.track, scale), (0, 0))
         self.bg_tex = _texture(renderer, world, smooth=False)
         self.bg_tex.blend_mode = 0   # opaque

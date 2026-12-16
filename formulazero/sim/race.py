@@ -225,6 +225,8 @@ class Race:
         self._by_num = {c.number: c for c in self.cars}
         ref = reference_profile(list(profiles.values()))
         self.zones, self._zmap = find_zones(ref)
+        for z in self.zones:                     # name braking zones after the turn they lead into
+            z.name = track.corner_at(z.apex_i) or z.name
         self._line = racing_line(track)
         ppm = (track.render or {}).get("px_per_m")
         self._overlap_m = 12.5 / ppm if ppm else 0.0    # a car's length on the map, in metres

@@ -107,7 +107,7 @@ def retirement_bays(track: Track) -> list[tuple[float, float, float, float]]:
     return bays
 
 
-def turn_labels(bg: pygame.Surface, track: Track, zones) -> pygame.Surface:
+def turn_labels(bg: pygame.Surface, track: Track) -> pygame.Surface:
     """A copy of the background with small turn numbers (T1, T2... as commentary uses) just off
     the track by each apex: on the inside of the bend if there's room there, else the outside."""
     from .hud import Fonts, text          # (hud imports this module)
@@ -118,25 +118,37 @@ def turn_labels(bg: pygame.Surface, track: Track, zones) -> pygame.Surface:
     pts = [proj.at(i)[:2] for i in range(0, track.n, 4)]
     bays = [(x, y) for _, x, y, _ in retirement_bays(track)]
     placed: list[tuple[float, float]] = []
-    for z in zones:
-        inside = 1.0 if track.curvature[z.apex_i] > 0 else -1.0
-        img_w, img_h = font.size(z.name)
-        for side, dist in [(inside, hw + d) for d in (5, 8, 11)] + [(-inside, hw + d) for d in (12, 15)]:
-            x, y, hd = proj.at(z.apex_i)
-            cx, cy = x - math.sin(hd) * dist * side, y + math.cos(hd) * dist * side
-            r = max(img_w, img_h) / 2 + 1
-            if not (r <= cx <= TRACK_W - r and 22 + r <= cy <= 232 - r):
-                continue
-            if any((px - cx) ** 2 + (py - cy) ** 2 < (hw + r - 0.5) ** 2 for px, py in pts):
-                continue
-            if any((bx - cx) ** 2 + (by - cy) ** 2 < (BAY_R + r) ** 2 for bx, by in bays + placed):
-                continue
-            tx, ty = round(cx - img_w / 2), round(cy - img_h / 2) - 1
-            for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-                text(out, font, z.name, (14, 14, 24), (tx + dx, ty + dy))
-            text(out, font, z.name, (200, 204, 220), (tx, ty))
-            placed.append((cx, cy))
-            break
+    for name, _, _, apex in track.corners():
+        inside = 1.0 if track.curvature[apex] > 0 else -1.0
+        img_w, img_h = font.size(name)
+        r = max(img_w, img_h) / 2 + 1
+        x, y, hd = proj.at(apex)
+        nx, ny = -math.sin(hd) * inside, math.cos(hd) * inside       # towards the inside
+        tx_, ty_ = math.cos(hd), math.sin(hd)
+        best = None
+        # every label gets placed: score spots round the apex (inside first, then further out,
+        # then the outside) and take the best, rather than giving up when the first few clash
+        for dist in (5, 7, 9, 11, 14, 17, 20):
+            for ang in range(0, 360, 20):
+                a = math.radians(ang)
+                ux, uy = nx * math.cos(a) + tx_ * math.sin(a), ny * math.cos(a) + ty_ * math.sin(a)
+                cx, cy = x + ux * (hw + dist), y + uy * (hw + dist)
+                if not (r <= cx <= TRACK_W - r and 22 + r <= cy <= 232 - r):
+                    continue
+                clash = sum(1 for px, py in pts if (px - cx) ** 2 + (py - cy) ** 2 < (hw + r - 0.5) ** 2)
+                clash += 3 * sum(1 for bx, by in bays if (bx - cx) ** 2 + (by - cy) ** 2 < (BAY_R + r) ** 2)
+                clash += 20 * sum(1 for bx, by in placed if (bx - cx) ** 2 + (by - cy) ** 2 < (2 * r) ** 2)
+                key = (clash, dist + min(ang, 360 - ang) / 30)
+                if best is None or key < best[0]:
+                    best = (key, cx, cy)
+        if best is None:
+            continue
+        _, cx, cy = best
+        tx, ty = round(cx - img_w / 2), round(cy - img_h / 2) - 1
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            text(out, font, name, (14, 14, 24), (tx + dx, ty + dy))
+        text(out, font, name, (200, 204, 220), (tx, ty))
+        placed.append((cx, cy))
     return out
 
 

@@ -12,6 +12,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 DS = 1.0  # sample spacing (m)
+CORNER_R = 300.0     # a turn is tighter than this radius (m)
+CORNER_JOIN_M = 100  # ...same-direction stretches closer than this are one turn
+CORNER_KINK_R = 200.0  # ...and it must get tighter than this somewhere
 SMOOTH_M = 8  # curvature smoothing half-window (m)
 
 
@@ -111,6 +114,48 @@ class Track:
     @property
     def n(self) -> int:
         return len(self.xs)
+
+    def corners(self) -> list[tuple[str, int, int, int]]:
+        """The circuit's turns as a fan would count them, in lap order from the line:
+        (name "T1"..., start index, end index, apex index). A turn is a stretch tighter than
+        CORNER_R metres radius; same-direction stretches less than CORNER_JOIN_M apart count as
+        one turn, and kinks never tighter than CORNER_KINK_R don't count."""
+        if getattr(self, "_corners", None) is not None:
+            return self._corners
+        n, segs, cur = self.n, [], None
+        for i in range(n):
+            k = self.curvature[i]
+            sg = 0 if abs(k) < 1 / CORNER_R else (1 if k > 0 else -1)
+            if not sg:
+                continue
+            if cur is None or cur[0] != sg or i - cur[2] > CORNER_JOIN_M:
+                if cur:
+                    segs.append(cur)
+                cur = [sg, i, i, abs(k), i]
+            else:
+                cur[2] = i
+                if abs(k) > cur[3]:
+                    cur[3], cur[4] = abs(k), i
+        if cur:
+            segs.append(cur)
+        # a turn running through the start/finish line is one turn, counted at the end of the lap
+        if len(segs) > 1 and segs[0][1] < CORNER_JOIN_M and n - segs[-1][2] < CORNER_JOIN_M \
+                and segs[0][0] == segs[-1][0]:
+            first = segs.pop(0)
+            if first[3] > segs[-1][3]:
+                segs[-1][3], segs[-1][4] = first[3], first[4]
+        segs = [g for g in segs if g[2] - g[1] >= 15 and 1 / g[3] <= CORNER_KINK_R]
+        self._corners = [(f"T{k + 1}", g[1], g[2], g[4]) for k, g in enumerate(segs)]
+        return self._corners
+
+    def corner_at(self, i: int) -> str:
+        """Name of the turn at (or nearest to) sample index i."""
+        best = None
+        for name, a, b, apex in self.corners():
+            d = 0 if a <= i <= b else min(abs(i - a), abs(i - b), self.n - abs(i - a), self.n - abs(i - b))
+            if best is None or d < best[0]:
+                best = (d, name)
+        return best[1] if best else ""
 
     def idx(self, s: float) -> int:
         return int(s // DS) % self.n
