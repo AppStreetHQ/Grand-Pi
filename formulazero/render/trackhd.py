@@ -21,13 +21,16 @@ from ..sim.track import Track, tracks_dir
 from .venue import TRACK_W, H, Projection, circuit_colours
 
 SS = 2                       # supersampling factor
-VERSION = "v3"
+VERSION = "v4"
 
 # widths outward from the centreline, in world (480x270) pixels, relative to the half-width
 TARMAC = 0.9                 # tarmac runs this far past the half-width (uses the old border)
 KERB_IN, KERB_OUT = 0.15, 1.6    # kerbs straddle the tarmac edge
 COVER = 3.3                  # covers the pixel-art barrier underneath (venue draws it to hw+2, runoff to hw+3.5)
 LIMIT_LINE = 0.14            # thin track-limit line at the tarmac edge
+KERB_JOIN_M = 60            # kerbs closer than this join up into one (m)
+KERB_MIN_M = 40             # shortest kerb drawn (m)
+KERB_GAP_M = 90             # ...and bridge gaps up to this long within one bend (m)
 KERB_CURV = 1 / 160          # kerbs where the bend is tighter than this (1/m)
 
 def _style(track: Track) -> dict:
@@ -111,6 +114,38 @@ def _draw(track: Track, scale: float) -> pygame.Surface:
 
     curv = track.curvature
     kerbed = [abs(curv[i]) > KERB_CURV for i in range(n)]
+    # one kerb all round a bend: bridge short gaps where it eases between two apexes
+    # (a double-apex hairpin), as long as it keeps turning the same way
+    i = 0
+    while i < n:
+        if kerbed[i] and not kerbed[(i + 1) % n]:
+            j = 1
+            while j <= KERB_GAP_M and not kerbed[(i + j) % n]:
+                j += 1
+            same_way = all(curv[(i + m) % n] * curv[i] > 0 for m in range(1, j))
+            if j <= KERB_JOIN_M or (j <= KERB_GAP_M and same_way):
+                for m in range(1, j):
+                    kerbed[(i + m) % n] = True
+            i += j
+        else:
+            i += 1
+
+    # no stubby kerbs: any shorter than KERB_MIN_M is lengthened evenly both ways
+    runs, i0 = [], next((i for i in range(n) if not kerbed[i]), None)
+    if i0 is not None:
+        start = None
+        for m in range(1, n + 1):
+            i = (i0 + m) % n
+            if kerbed[i] and start is None:
+                start = m
+            elif not kerbed[i] and start is not None:
+                runs.append((i0 + start, m - start))
+                start = None
+    for a, ln in runs:
+        if ln < KERB_MIN_M:
+            pad = (KERB_MIN_M - ln + 1) // 2
+            for m in range(-pad, ln + pad):
+                kerbed[(a + m) % n] = True
 
     # runoff (hides the pixel barrier), tarmac, racing line, then kerbs and edge lines on top
     ring(hw + COVER, style["runoff"])
