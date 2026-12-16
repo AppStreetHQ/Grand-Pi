@@ -6,6 +6,7 @@ both derive everything from this one geometry, so they can never disagree.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from dataclasses import dataclass, field
@@ -54,6 +55,7 @@ class Track:
     heading: list[float] = field(default_factory=list, repr=False)
     curvature: list[float] = field(default_factory=list, repr=False)
     length: float = 0.0
+    digest: str = ""         # hash of the track file: keys cached per-track results
 
     # ------------------------------------------------------------------ loading
     @classmethod
@@ -61,7 +63,8 @@ class Track:
         path = Path(path)
         if path.is_dir():
             path = path / "track.json"
-        d = json.loads(path.read_text())
+        raw = path.read_bytes()
+        d = json.loads(raw)
         if d.get("schema") != 1:
             raise ValueError(f"{path}: unsupported track schema {d.get('schema')}")
         g = d["geometry"]
@@ -73,6 +76,7 @@ class Track:
             default_laps=d.get("default_laps", 50), render=d.get("render", {}),
             vibe=d.get("vibe", {}), pit_lane=d.get("pit_lane"),
         )
+        t.digest = hashlib.sha1(raw).hexdigest()[:16]
         t._build()
         return t
 
@@ -208,6 +212,12 @@ class Track:
             issues.append(f"sections too close: {worst[0]:.0f} m apart at s={worst[1]} m and s={worst[2]} m (need {need:.0f} m)")
         ppm = self.render.get("px_per_m")
         if ppm:
+            # the drawn track is wider than the real one: a bend tighter than its drawn half-width
+            # folds the inner edge and kerb over itself, and the racing line / car headings loop
+            need_r = (self.render.get("track_width_px", 14) / 2 + 1) / ppm
+            if min_r < need_r:
+                i = min(range(self.n), key=self.radius_at)
+                issues.append(f"radius {min_r:.0f} m at s={i} m is tighter than the drawn track allows ({need_r:.0f} m)")
             ox, oy = self.render.get("origin_px", [0, 0])
             margin = self.render.get("track_width_px", 14) / 2 + 2
             px = [x * ppm + ox for x in self.xs]

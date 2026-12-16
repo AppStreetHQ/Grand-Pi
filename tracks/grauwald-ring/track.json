@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "grauwald-ring",
   "name": "Grauwald Ring GP",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "notes": "Original forest circuit. Centreline authored as closed Catmull-Rom control points in metres; S/F line is the first point. v0.2: tight hairpin after the start, uphill esses, long diagonal straight into a heavy-braking hairpin, fast sweeps down the far side.",
   "vibe": {
     "time_of_day": "day",
@@ -38,44 +38,60 @@
         1400
       ],
       [
-        1060,
-        1380
+        1020,
+        1395
       ],
       [
         1140,
-        1290
+        1330
       ],
       [
-        1110,
-        1170
+        1160,
+        1180
       ],
       [
-        1150,
-        1060
+        1200,
+        1040
       ],
       [
-        1000,
-        880
+        1040,
+        860
       ],
       [
-        700,
-        560
+        720,
+        600
       ],
       [
-        430,
-        330
+        552,
+        505
       ],
       [
-        330,
-        250
+        387,
+        425
       ],
       [
-        420,
-        190
+        349,
+        352
       ],
       [
-        700,
-        190
+        350,
+        302
+      ],
+      [
+        375,
+        252
+      ],
+      [
+        458,
+        200
+      ],
+      [
+        537,
+        200
+      ],
+      [
+        710,
+        212
       ],
       [
         1100,
