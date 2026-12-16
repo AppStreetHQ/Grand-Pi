@@ -1,9 +1,9 @@
-"""The circuit itself drawn at the screen's native resolution: tarmac, white track-limit lines,
-red/white kerbs, verge and barrier, the chequered start/finish line, gantry and grid boxes.
+"""The circuit itself drawn at the screen's native resolution: tarmac, thin track-limit lines,
+red/white kerbs, the chequered start/finish line, gantry and grid boxes.
 
-The venue around it (scenery, grandstand, runoff beyond the barrier) stays pixel art in the
-480x270 background; this layer sits on top of it, covering the pixel version of the track out to
-the barrier, so the cars race on a crisp circuit set in a pixel world.
+The venue around it (scenery, grandstand, runoff) stays pixel art in the 480x270 background; this
+layer sits on top of it, covering the pixel version of the track and its barrier with runoff of
+the same colour, so the cars race on a crisp, wide circuit set in a pixel world.
 
 Drawn once per track and screen scale (supersampled for smooth edges) and cached as a PNG: in
 ``tracks/<id>/`` for the shipped scales, otherwise under ~/.cache/formulazero.
@@ -21,19 +21,21 @@ from ..sim.track import Track, tracks_dir
 from .venue import TRACK_W, H, Projection
 
 SS = 2                       # supersampling factor
-VERSION = "v1"
+VERSION = "v2"
 
 # widths outward from the centreline, in world (480x270) pixels, relative to the half-width
-KERB_W = 1.0
-BARRIER_IN, BARRIER_OUT = 1.9, 2.7
-LIMIT_LINE = 0.22            # white track-limit line width
+TARMAC = 0.9                 # tarmac runs this far past the half-width (uses the old border)
+KERB_IN, KERB_OUT = 0.15, 1.6    # kerbs straddle the tarmac edge
+COVER = 3.3                  # covers the pixel-art barrier underneath (venue draws it to hw+2, runoff to hw+3.5)
+LIMIT_LINE = 0.14            # thin track-limit line at the tarmac edge
 KERB_CURV = 1 / 160          # kerbs where the bend is tighter than this (1/m)
 
 STYLES = {
-    "neon-city": dict(asphalt=(52, 54, 68), asphalt_hi=(60, 62, 76), verge=(24, 26, 42),
-                      barrier=(160, 166, 188), barrier_hi=(220, 226, 240)),
-    "forest": dict(asphalt=(48, 52, 60), asphalt_hi=(58, 62, 72), verge=(64, 104, 56),
-                   barrier=(160, 166, 188), barrier_hi=(222, 226, 236)),
+    # runoff matches the pixel-art venue's runoff colour, so the edge of this layer is invisible
+    "neon-city": dict(asphalt=(52, 54, 68), asphalt_hi=(60, 62, 76), runoff=(20, 22, 38),
+                      limit=(150, 154, 172)),
+    "forest": dict(asphalt=(48, 52, 60), asphalt_hi=(58, 62, 72), runoff=(70, 110, 60),
+                   limit=(168, 172, 184)),
 }
 
 
@@ -109,17 +111,16 @@ def _draw(track: Track, scale: float) -> pygame.Surface:
     curv = track.curvature
     kerbed = [abs(curv[i]) > KERB_CURV for i in range(n)]
 
-    # barrier, verge, kerbs, tarmac (outermost first)
-    ring(hw + BARRIER_OUT, style["barrier"])
-    ring(hw + BARRIER_OUT - 0.25, style["barrier_hi"])
-    ring(hw + BARRIER_IN, style["verge"])
-    kerb_m = 5.0                                     # kerb blocks, in metres along the track
-    side_quads(hw - 0.05, hw + KERB_W,
-               lambda i: ((214, 38, 48) if int(i / kerb_m) % 2 else (240, 240, 244)) if kerbed[i] else None)
-    ring(hw, style["asphalt"])
+    # runoff (hides the pixel barrier), tarmac, racing line, then kerbs and edge lines on top
+    ring(hw + COVER, style["runoff"])
+    edge = hw + TARMAC
+    ring(edge, style["asphalt"])
     ring(hw * 0.35, style["asphalt_hi"])            # a lighter, rubbered-in racing line
     ring(hw * 0.22, _mix(style["asphalt_hi"], style["asphalt"], 0.5))
-    side_quads(hw - LIMIT_LINE - 0.35, hw - 0.35, lambda i: (226, 228, 236))
+    side_quads(edge - LIMIT_LINE, edge, lambda i: None if kerbed[i] else style["limit"])
+    kerb_m = 5.0                                     # kerb blocks, in metres along the track
+    side_quads(hw + KERB_IN, hw + KERB_OUT,
+               lambda i: ((228, 30, 40) if int(i / kerb_m) % 2 else (250, 250, 252)) if kerbed[i] else None)
 
     _start_finish(s, track, proj, k, hw)
     _grid(s, track, proj, k)
@@ -141,15 +142,16 @@ def _start_finish(s, track, proj, k, hw):
 
     # chequered band: 2 rows deep across the track
     cells = 8
-    cw = 2 * (hw - 0.35) / cells
+    half = hw + TARMAC
+    cw = 2 * half / cells
     for row in range(2):
         for c in range(cells):
-            a0 = -(hw - 0.35) + c * cw
+            a0 = -half + c * cw
             col = (246, 246, 250) if (c + row) % 2 else (12, 12, 16)
             pygame.draw.polygon(s, col, [P(a0, row * cw), P(a0 + cw, row * cw),
                                          P(a0 + cw, (row + 1) * cw), P(a0, (row + 1) * cw)])
     # gantry: a beam across, on two posts outside the barrier, with start lights
-    g = hw + BARRIER_OUT + 1.2
+    g = hw + COVER + 0.6
     beam = [P(-g, -2.6), P(g, -2.6), P(g, -3.6), P(-g, -3.6)]
     pygame.draw.polygon(s, (84, 88, 108), beam)
     pygame.draw.polygon(s, (170, 176, 196), [P(-g, -2.6), P(g, -2.6), P(g, -2.9), P(-g, -2.9)])
