@@ -37,8 +37,17 @@ class Fonts:
         self.big = pygame.font.Font(str(f / "Silkscreen-Bold.ttf"), 16)
 
 
+_GLYPHS: dict = {}
+
+
 def text(surf, font, s, colour, pos, right=False):
-    img = font.render(s, False, colour)
+    # rendering text is the HUD's main cost on the Pi Zero; most strings repeat, so keep them
+    key = (id(font), s, colour)
+    img = _GLYPHS.get(key)
+    if img is None:
+        if len(_GLYPHS) > 3000:
+            _GLYPHS.clear()
+        img = _GLYPHS[key] = font.render(s, False, colour)
     x, y = pos
     if right:
         x -= img.get_width()

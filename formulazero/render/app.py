@@ -222,8 +222,29 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
     clock = pygame.time.Clock()
     paused = False
     fps_font = d.hud.f.small
+    # Frame pacing: present() waits for vblank. Sleeping a fixed 1/30 s and then presenting drifts
+    # against a 60 Hz vblank and drops frames (27-30 fps on the Zero). Instead, after each present,
+    # sleep until just past the next vblank and draw then: the following present lands exactly on
+    # the vblank after that, a steady 30 fps.
+    try:
+        refresh = max(pygame.display.get_desktop_refresh_rates()[0], 30)
+    except Exception:
+        refresh = 60
+    vbl = 1.0 / refresh
+    per = max(1, round(refresh / FPS))
+    last_present = last_frame = time.perf_counter()
+    blocking = 0.0          # how long present() waits on average: ~0 means no vsync (pace by clock)
     while True:
-        real_dt = clock.tick(FPS) / 1000.0
+        if blocking > 0.002:
+            wake = max(last_present + (per - 1) * vbl + 0.001, last_frame + 1.0 / FPS - 0.001)
+        else:
+            wake = last_frame + 1.0 / FPS
+        delay = wake - time.perf_counter()
+        if delay > 0:
+            time.sleep(delay)
+        now = time.perf_counter()
+        real_dt, last_frame = now - last_frame, now
+        clock.tick()
         for ev in pygame.event.get():
             if ev.type in (pygame.QUIT, pygame.WINDOWCLOSE) or \
                     (ev.type == pygame.KEYDOWN and ev.key in (pygame.K_q, pygame.K_ESCAPE)):
@@ -257,7 +278,10 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
             tex = _texture(renderer, img, smooth=False)
             k = d.scale
             tex.draw(dstrect=pygame.FRect((TRACK_W - 64) * k, 4 * k, img.get_width() * k, img.get_height() * k))
+        t0 = time.perf_counter()
         renderer.present()
+        last_present = time.perf_counter()
+        blocking = 0.9 * blocking + 0.1 * (last_present - t0)
 
 
 def screenshots(track_id: str, times: list[float], out_dir: str, laps=None, seed=1, grid="pace",
