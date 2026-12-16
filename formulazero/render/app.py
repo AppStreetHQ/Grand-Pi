@@ -87,6 +87,8 @@ class Display:
         for c in reversed(order):
             if c.status != RUNNING and not (c.status == "FIN" and race.t - (c.finish_time or 0) < 4):
                 continue
+            if c.in_pit:
+                continue   # no pit lane drawn in v1: the car is simply away from the track
             x, y, hd = self.proj.at(c.s, c.lateral)
             spr = sprite_for(self.sprites[c.number], hd)
             surf.blit(spr, (round(x - spr.get_width() / 2), round(y - spr.get_height() / 2)))

@@ -68,6 +68,18 @@ DUEL_BIAS = -0.55
 COVER = 0.45                   # defender covering the inside: penalty to the attacker...
 COVER_COST = 0.012             # ...and the defender's slower exit (speed factor through the zone)
 CONTACT_S = 0.35               # an attacker who overcooks it closer than this may hit the defender
+
+# damage and pile-ups
+DAMAGE_P = (0.55, 0.90)        # chance each car in a collision is damaged, gentle / hard impact
+WING_SPEED = 0.06              # corner speed lost with a front wing fully gone
+BODY_SPEED = (0.05, 0.02)      # corner / straight speed lost with floor+suspension damage at 1.0
+WING_PIT = 0.25                # front wing damage at which the team calls the car in for a new nose
+BODY_RETIRE = 0.80             # floor/suspension damage that ends the race on the spot
+BODY_FAIL = 0.20               # x body^2: chance per lap that damage finishes the car later
+PIT_LOSS_S = 20.0              # time lost driving through the pit lane (track.json pit_lane.loss_s)
+NOSE_S = (6.0, 10.0)           # stationary time for a nose change
+HAZARD_S = 1.0                 # cars closer than this behind a spin or crash must avoid it
+HAZARD_HIT = 0.45              # chance of hitting it from right behind (less with gap and composure)
 ATTACK_S = 0.6                 # within this many seconds a follower can attempt a move
 SLIP_S = 1.0                   # slipstream range (s)
 SLIP_GAIN = 0.025              # max straight-line speed gain in the tow
@@ -118,6 +130,15 @@ class CarState:
     ahead: tuple | None = None     # (car ahead, gap s, its speed) when within attack range
     behind_t: float = math.inf     # gap (s) to the car right behind
     rng: random.Random | None = field(default=None, repr=False)
+    wing: float = 0.0              # front wing damage 0..1 (repairable in the pits)
+    body: float = 0.0              # floor / suspension damage 0..1 (not repairable)
+    pit_due: bool = False
+    pit_until: float | None = None  # in the pits until this time
+    pits: int = 0
+
+    @property
+    def in_pit(self) -> bool:
+        return self.pit_until is not None
     finish_time: float | None = None
     dnf_reason: str = ""
     lateral: float = 0.0           # for the renderer: -1..1 across the track
@@ -210,7 +231,8 @@ class Race:
     def _new_lap_rolls(self, c: CarState) -> None:
         d, L, rng = c.entry.driver, self.track.length, c.rng
         c.pace = 1.0 + rng.gauss(0.0, d.lap_sigma)
-        c.fail_at = rng.uniform(0, L) if rng.random() < c.entry.team.failure_per_lap else None
+        fail = c.entry.team.failure_per_lap + BODY_FAIL * c.body * c.body
+        c.fail_at = rng.uniform(0, L) if rng.random() < fail else None
 
     def _target(self, c: CarState, lap_s: float) -> float:
         i = self.track.idx(lap_s)
@@ -219,7 +241,9 @@ class Race:
         v *= 1.0 - FUEL_PACE_PER_KG * (fuel - FUEL_START_KG / 2)
         v *= 1.0 - TYRE_WEAR_PER_LAP * c.laps
         if abs(self.track.curvature[i]) > 0.004:
-            v *= 1.0 - c.dirty
+            v *= 1.0 - c.dirty - WING_SPEED * c.wing - BODY_SPEED[0] * c.body
+        elif c.body:
+            v *= 1.0 - BODY_SPEED[1] * c.body
         if c.zone_boost and self._zmap[i] == c.exec_zone:
             v *= 1.0 + c.zone_boost
         if self.t < c.error_until:
@@ -303,10 +327,12 @@ class Race:
             crash = min(0.9, (CRASH_BASE + CRASH_PER_X * (x - OFF_X)) * z.v_apex / 70.0)
             if rng.random() < crash:
                 self._retire(c, f"crashed at {z.name}")
+                self._hazard(c, z.name)
                 return x
             c.error_until, c.error_factor, c.off = self.t + rng.uniform(4.0, 7.0), 0.12, True
             c.lateral = 1.4 if rng.random() < 0.5 else -1.4
             self.emit("spin", f"SPIN! {c.code} AT {z.name}", (c.number,))
+            self._hazard(c, z.name)
         return x
 
     def _corner(self, c: CarState, zi: int, lap_s: float) -> None:
@@ -336,7 +362,7 @@ class Race:
             return
         if x > 0.0:
             if gap_t < CONTACT_S and c.rng.random() < 0.25 + 0.5 * dc.raciness:
-                self._contact(c, a, z.name)
+                self._collide(c, a, z.name, impact=min(1.0, 0.3 + max(0.0, adv) / 15.0))
             return
         if a.off and self.t < a.error_until:
             return                        # defender made a mistake: c simply drives past
@@ -353,20 +379,66 @@ class Race:
             self._move_zone[(c.number, a.number)] = zi
             self._begin_pass(c, a)
 
-    def _contact(self, c: CarState, a: CarState, where: str) -> None:
-        if c.rng.random() < 0.12:
-            self._retire(c, f"collision at {where}")
-            if a.rng.random() < 0.35:
-                self._retire(a, "collision damage")
+    def _collide(self, c: CarState, a: CarState, where: str, impact: float = 0.5) -> None:
+        """c runs into a. Each car is probably damaged (wing, floor, suspension); bad damage ends
+        the race there and then, a broken nose brings the car in, and both lose time."""
+        self.emit("contact", f"CONTACT! {c.code} AND {a.code} AT {where}", (c.number, a.number))
+        self._damage(c, impact, hitter=True)
+        self._damage(a, impact, hitter=False)
+        for car, lat in ((c, 1.4), (a, -1.3)):
+            if car.status != RUNNING or car.in_pit:
+                continue
+            spun = car.rng.random() < 0.3 + 0.5 * impact
+            car.error_until = self.t + car.rng.uniform(*((3.0, 6.0) if spun else (1.0, 2.5)))
+            car.error_factor, car.off = (0.12, True) if spun else (0.6, False)
+            car.manoeuvre = None
+            if spun:
+                car.lateral = lat
+
+    def _damage(self, c: CarState, impact: float, hitter: bool) -> None:
+        if c.status != RUNNING:
             return
-        c.error_until, c.error_factor, c.off = self.t + c.rng.uniform(3.0, 5.0), 0.15, True
-        c.lateral = 1.4
-        if a.rng.random() < 0.4:
-            a.error_until, a.error_factor, a.off = self.t + a.rng.uniform(1.5, 3.5), 0.35, True
-            a.lateral = -1.3
-            self.emit("contact", f"CONTACT! {c.code} AND {a.code} TANGLE AT {where}", (c.number, a.number))
+        rng = c.rng
+        if rng.random() >= DAMAGE_P[0] + (DAMAGE_P[1] - DAMAGE_P[0]) * impact:
+            return
+        sev = min(1.0, impact * rng.uniform(0.4, 1.4))
+        if rng.random() < (0.7 if hitter else 0.35):
+            c.wing = min(1.0, c.wing + sev)
+            if c.wing >= WING_PIT and not c.pit_due:
+                c.pit_due = True
+                self.emit("damage", f"{c.code} HAS FRONT WING DAMAGE", (c.number,))
         else:
-            self.emit("contact", f"CONTACT! {c.code} HITS {a.code} AT {where} AND SPINS", (c.number, a.number))
+            c.body = min(1.0, c.body + sev * rng.uniform(0.5, 1.2))
+            if c.body >= BODY_RETIRE:
+                self._retire(c, rng.choice(["suspension damage", "broken suspension", "accident damage"]))
+            elif c.body >= 0.2:
+                self.emit("damage", f"{c.code} HAS FLOOR DAMAGE", (c.number,))
+
+    def _hazard(self, h: CarState, where: str, depth: int = 0) -> None:
+        """h has spun or crashed: the cars right behind must avoid it, or hit it (and maybe spin
+        into the path of the next car)."""
+        if depth > 3:
+            return
+        L = self.track.length
+        behind = []
+        for o in self.cars:
+            if o is h or o.status != RUNNING or o.in_pit or not o.started:
+                continue
+            dist = (h.s - o.s) % L
+            gap_t = dist / max(o.v, 10.0)
+            if dist < L / 2 and gap_t < HAZARD_S:
+                behind.append((gap_t, o))
+        for gap_t, o in sorted(behind, key=lambda x: x[0]):
+            d = o.entry.driver
+            p = HAZARD_HIT * (1.0 - gap_t / HAZARD_S) ** 2 * (1.4 - d.composure / 100.0)
+            if o.rng.random() < p:
+                was_running = o.status == RUNNING
+                self._collide(o, h, where, impact=min(1.0, 0.4 + o.v / 120.0))
+                if was_running and o.off:
+                    self._hazard(o, where, depth + 1)   # now o is in the road too
+                return                                  # the next car is dealing with o, not h
+            o.error_until = max(o.error_until, self.t + o.rng.uniform(0.4, 1.0))
+            o.error_factor = 0.7                        # avoiding action costs a little time
 
     def _begin_pass(self, c: CarState, a: CarState, dist: float | None = None) -> None:
         if dist is None:
@@ -382,7 +454,13 @@ class Race:
         dt, L, rng, tr = self.dt, self.track.length, self.rng, self.track
         t_prev = self.t
         self.t += dt
-        running = [c for c in self.cars if c.status == RUNNING]
+        for c in self.cars:
+            if c.in_pit and self.t >= c.pit_until:
+                c.pit_until = None
+                c.v = 25.0                      # out of the pit lane
+                c.lateral = 0.0
+                self.emit("pitout", f"{c.code} REJOINS IN P{self.order().index(c) + 1}", (c.number,))
+        running = [c for c in self.cars if c.status == RUNNING and not c.in_pit]
 
         # 1. free motion
         defenders = {m.manoeuvre[0] for m in running if m.manoeuvre and self.t < m.manoeuvre[1]}
@@ -538,6 +616,14 @@ class Race:
         if self.best_sector_overall[si] is None or sec_t < self.best_sector_overall[si][0]:
             self.best_sector_overall[si] = (sec_t, c.number)
 
+    def _pit(self, c: CarState, tc: float) -> None:
+        pit = self.track.pit_lane or {}
+        stop = c.rng.uniform(*NOSE_S)
+        c.pit_until = tc + pit.get("loss_s", PIT_LOSS_S) + stop
+        c.pit_due, c.wing, c.pits = False, 0.0, c.pits + 1
+        c.v, c.manoeuvre, c.error_until, c.off = 0.0, None, 0.0, False
+        self.emit("pit", f"{c.code} PITS FOR A NEW NOSE ({stop:.1f} S)", (c.number,))
+
     def _lap_done(self, c: CarState, tc: float) -> None:
         lap_t = tc - c.lap_start
         c.lap_start = tc
@@ -561,6 +647,8 @@ class Race:
             c.status = FINISHED
             c.finish_time = tc
             return
+        if c.pit_due:
+            self._pit(c, tc)
         if c is leader:
             if c.laps == self.laps - 1:
                 self.emit("lastlap", f"FINAL LAP! {c.code} LEADS", (c.number,))
@@ -580,7 +668,7 @@ class Race:
         if self.t < self._next_sample:
             return
         self._next_sample += 1.0
-        sample = [c.number for c in self.order() if c.status == RUNNING]
+        sample = [c.number for c in self.order() if c.status == RUNNING and not c.in_pit]   # pit stops aren't overtakes
         hist = self._samples
         hist.append(sample)
         if len(hist) > 3:
@@ -664,7 +752,8 @@ class Race:
                 colour=c.entry.team.primary, status=c.status, laps=c.laps, gap=gap, laps_down=laps_down,
                 interval=interval if pos > 1 else None, last_lap=c.last_lap, best_lap=c.best_lap,
                 fastest=self.fastest is not None and self.fastest[1] == c.number,
-                dnf_reason=c.dnf_reason))
+                dnf_reason=c.dnf_reason, pit=c.in_pit, pits=c.pits,
+                damaged=c.status == RUNNING and (c.wing > 0.0 or c.body >= 0.2)))
             prev_gap = gap
         return rows
 
@@ -692,6 +781,8 @@ def fmt_lap(t: float | None) -> str:
 def fmt_gap(r: dict, interval: bool = False) -> str:
     if r["status"] == DNF:
         return "OUT"
+    if r.get("pit"):
+        return "PIT"
     if r["pos"] == 1:
         return "INTERVAL" if interval else "LEADER"
     if r["laps_down"]:

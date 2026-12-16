@@ -16,6 +16,7 @@ DIMC = (110, 110, 130)
 YELLOW = (255, 230, 90)
 PURPLE = (150, 60, 230)
 RED = (240, 80, 80)
+ORANGE = (255, 150, 40)
 GREEN = (60, 230, 120)
 PANEL = (14, 15, 30)
 STRIPE = (18, 19, 38)
@@ -154,6 +155,8 @@ class Hud:
             text(s, f.small, f"{r['pos']:>2}", fg, (4, y))
             pygame.draw.rect(s, hex_rgb(r["colour"]), (19, y, 2, 7))
             text(s, f.bold, r["code"], fg, (24, y))
+            if r.get("damaged"):
+                pygame.draw.rect(s, (255, 150, 40), (43, y + 2, 2, 4))   # damage marker
             if mv and race.t - mv[1] < ARROW_S:
                 text(s, f.bold if mv[0] > 0 else f.small, "^" if mv[0] > 0 else "v",
                      GREEN if mv[0] > 0 else RED, (48, y))
@@ -161,7 +164,7 @@ class Hud:
                 pygame.draw.rect(s, PURPLE, (48 + 6, y + 2, 16, 9))
                 text(s, f.bold, "FL", (255, 255, 255), (50 + 6, y))
             g = fmt_gap(r, interval)
-            col = RED if out else (YELLOW if r["pos"] == 1 else ((160, 160, 180) if r["laps_down"] else (200, 200, 220)))
+            col = RED if out else (ORANGE if r.get("pit") else YELLOW if r["pos"] == 1 else ((160, 160, 180) if r["laps_down"] else (200, 200, 220)))
             text(s, f.small, g, col, (pw - 6, y), right=True)
             last = y
         pygame.draw.line(s, (50, 52, 80), (4, 250), (pw - 4, 250))
