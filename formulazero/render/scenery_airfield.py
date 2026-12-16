@@ -146,7 +146,7 @@ def draw(bk) -> None:
                 x = x0 + 2
                 while x <= x1 - 10:
                     if rnd.random() < 0.8:
-                        _parked_car(bk, x, y, rnd.choice(CAR_COLOURS), rnd.random() < 0.12)
+                        _parked_car(bk, x, y, rnd.choice(CAR_COLOURS), rnd.random() < 0.3)
                     x += 10
         hp = scn.get("helipad_px")
         if hp:
@@ -459,24 +459,22 @@ def _marquee(bk, x0, x1, y, stripe):
 
 
 def _parked_car(bk, x, y, body, sporty=False):
-    """An everyday hatchback side-on, 8 px long, nose to the right (or a low supercar)."""
-    dark, glass = _shade(body, -60), (40, 56, 76)
+    """An everyday hatchback side-on, 8 px long, nose to the right, or (sporty) one of the
+    Moneyco-style supercars."""
     if sporty:
-        for dx in range(8):
-            bk.px(x + dx, y - 1, body)
-        for dx in range(1, 7):
-            bk.px(x + dx, y - 2, glass if dx in (3, 4) else body)
-        bk.px(x, y - 2, dark)
-    else:
-        for dx in range(8):
-            bk.px(x + dx, y - 1, body)
-            bk.px(x + dx, y - 2, body)
-        for dx in range(1, 6):                                 # cabin with windows
-            bk.px(x + dx, y - 3, glass if dx in (2, 4) else body)
-        bk.px(x + 1, y - 4, dark)
-        bk.px(x + 2, y - 4, body)
-        bk.px(x + 3, y - 4, body)
-        bk.px(x + 4, y - 4, body)
+        from .scenery_harbour import SUPERCAR_COLOURS, _supercar
+        _supercar(bk, x, y, bk.rnd.choice(SUPERCAR_COLOURS))     # in a bright paint job
+        return
+    dark, glass = _shade(body, -60), (40, 56, 76)
+    for dx in range(8):
+        bk.px(x + dx, y - 1, body)
+        bk.px(x + dx, y - 2, body)
+    for dx in range(1, 6):                                     # cabin with windows
+        bk.px(x + dx, y - 3, glass if dx in (2, 4) else body)
+    bk.px(x + 1, y - 4, dark)
+    bk.px(x + 2, y - 4, body)
+    bk.px(x + 3, y - 4, body)
+    bk.px(x + 4, y - 4, body)
     bk.px(x + 7, y - 1, (255, 250, 220))
     bk.px(x, y - 1, (200, 30, 30))
     for wx in (x + 1, x + 5):
