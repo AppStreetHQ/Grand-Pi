@@ -12,7 +12,14 @@ Layout hints from ``render.scenery`` in track.json (world pixels, all optional):
 ``hangars_px``   [x, y, width] hangars (base left corner)
 ``tower_px``     [x, y] control tower (base centre)
 ``campsite_px``  [x0, y0, x1, y1] caravans and tents in rows
-``stands_px``    [x0, x1, y] extra grandstands (as ``grandstand_px``)
+``stands_px``    [x0, x1, y] extra grandstands (as ``grandstand_px``), [x, y0, y1, "v"] for an
+                 upright one beside a vertical stretch
+``wing_px``      [x0, x1, y] a long, swooping modern pit and paddock building
+``park_px``      [x0, y0, x1, y1] more parkland outside the circuit loop
+``infield``      "park" turns everything inside the circuit into green parkland (mown grass,
+                 tree clumps, paths) instead of farm fields
+``carparks_px``  [x0, y0, x1, y1] car parks; ``marquees_px`` [x0, x1, y] hospitality marquees
+``helipad_px``   [x, y] a helipad with parked helicopters round it
 """
 from __future__ import annotations
 
@@ -83,6 +90,60 @@ def draw(bk) -> None:
         x, y = rnd.randrange(TRACK_W), rnd.randrange(H)
         s.set_at((x, y), _shade(tuple(s.get_at((x, y)))[:3], rnd.choice([-8, 8])))
 
+    # ------------------------------------------------------------------ infield parkland
+    park = scn.get("infield") == "park"
+    poly = [bk.proj.xy(bk.track.xs[i], bk.track.ys[i]) for i in range(0, bk.track.n, 10)]
+
+    def inside(x, y):
+        c = False
+        for (x0, y0), (x1, y1) in zip(poly, poly[1:] + poly[:1]):
+            if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
+                c = not c
+        return c
+
+    infield = set()
+    if park:
+        PARK = [(92, 138, 70), (100, 146, 76), (86, 130, 66)]
+        for y in range(H):
+            row = [x for x in range(TRACK_W) if inside(x + 0.5, y + 0.5) or
+                   any(a <= x < c and b <= y < d for a, b, c, d in scn.get("park_px", []))]
+            for x in row:
+                infield.add((x, y))
+        for x, y in infield:                     # broad mown bands, slightly different greens
+            band = ((x + y // 2) // 9) % 2
+            g = PARK[band]
+            if ((x * 7 + y * 13) % 17) == 0:
+                g = _shade(g, -10)
+            s.set_at((x, y), g)
+        for _ in range(9):                       # meadow patches left long
+            cx, cy = rnd.choice(tuple(infield))
+            pygame.draw.ellipse(s, (110, 140, 78), (cx - 10, cy - 6, 20, 12))
+        for _ in range(500):
+            x, y = rnd.choice(tuple(infield))
+            s.set_at((x, y), (124, 156, 86))
+        for a, b in scn.get("paths_px", []):     # gravel paths
+            pygame.draw.line(s, (196, 188, 162), a, b, 2)
+            pygame.draw.line(s, (176, 168, 142), (a[0], a[1] + 1), (b[0], b[1] + 1))
+        for x0, y0, x1, y1 in scn.get("carparks_px", []):
+            pygame.draw.rect(s, (120, 122, 124), (x0, y0, x1 - x0, y1 - y0))
+            for y in range(y0 + 2, y1 - 1, 4):
+                for x in range(x0 + 2, x1 - 2, 3):
+                    if rnd.random() < 0.75:
+                        c = rnd.choice([(200, 40, 40), (230, 230, 230), (30, 30, 36), (60, 90, 170),
+                                        (150, 150, 156), (40, 110, 70), (210, 180, 60)])
+                        s.set_at((x, y), c)
+                        s.set_at((x, y + 1), _shade(c, -40))
+        hp = scn.get("helipad_px")
+        if hp:
+            pygame.draw.circle(s, (150, 152, 150), hp, 9)
+            pygame.draw.circle(s, (240, 240, 240), hp, 7, 1)
+            hx, hy = hp
+            for k in (-2, -1, 0, 1, 2):
+                s.set_at((hx - 2, hy + k), (240, 240, 240))
+                s.set_at((hx + 2, hy + k), (240, 240, 240))
+            s.set_at((hx - 1, hy), (240, 240, 240))
+            s.set_at((hx + 1, hy), (240, 240, 240))
+
     # ------------------------------------------------------------------ old runways (under the circuit)
     for x0, y0, x1, y1, w in scn.get("runways_px", []):
         pygame.draw.line(s, CONCRETE_D, (x0, y0 + 1), (x1, y1 + 1), w)
@@ -107,6 +168,8 @@ def draw(bk) -> None:
             for k in range(L):
                 x = ax + (bx - ax) * k / L
                 y = ay + (by - ay) * k / L
+                if (int(x), int(y)) in infield:
+                    continue
                 if 0 <= x < TRACK_W and 0 <= y < H and not bk.near(x, y, hw + 6):
                     if tuple(s.get_at((int(x), int(y))))[:3] in (CONCRETE, CONCRETE_D):
                         continue
@@ -132,8 +195,21 @@ def draw(bk) -> None:
     if camp:
         keep.append(tuple(camp))
     stands = [tuple(st) for st in scn.get("stands_px", [])]
-    for x0, x1, y in stands + ([tuple(gs)] if gs[2] > 0 else []):
-        keep.append((x0 - 2, y - 12, x1 + 2, y + 2))
+    for st in stands + ([tuple(gs)] if gs[2] > 0 else []):
+        if len(st) == 4:
+            keep.append((st[0] - 3, st[1] - 3, st[0] + 12, st[2] + 2))
+        else:
+            keep.append((st[0] - 2, st[2] - 12, st[1] + 2, st[2] + 2))
+    wing = scn.get("wing_px")
+    if wing:
+        keep.append((wing[0] - 2, wing[2] - 14, wing[1] + 2, wing[2] + 2))
+    for x0, y0, x1, y1 in scn.get("carparks_px", []):
+        keep.append((x0 - 1, y0 - 1, x1 + 1, y1 + 1))
+    for x0, x1, y in scn.get("marquees_px", []):
+        keep.append((x0 - 2, y - 8, x1 + 2, y + 2))
+    hp = scn.get("helipad_px")
+    if hp:
+        keep.append((hp[0] - 22, hp[1] - 16, hp[0] + 22, hp[1] + 14))
 
     def free(x, y, r=0.0):
         if bk.near(x, y, hw + 5.5 + r):
@@ -150,10 +226,26 @@ def draw(bk) -> None:
             x, y = cx + rnd.uniform(-7, 7), cy + rnd.uniform(-5, 5)
             if free(x, y, 1) and free(x, y - 7, 1):
                 sprites.append((y, "oak", (int(x), int(y))))
+    if park:
+        inf = tuple(infield)
+        for _ in range(14):
+            cx, cy = rnd.choice(inf)
+            for _ in range(rnd.randint(3, 8)):
+                x, y = cx + rnd.uniform(-8, 8), cy + rnd.uniform(-5, 5)
+                if (int(x), int(y)) in infield and free(x, y, 1) and free(x, y - 7, 1):
+                    sprites.append((y, "oak", (int(x), int(y))))
+        for x0, x1, y in scn.get("marquees_px", []):
+            for x in range(x0, x1 - 8, 11):
+                sprites.append((y, "marquee", (x, y)))
+        if hp:
+            for dx, dy in ((-17, -6), (14, -6), (-15, 9), (13, 9)):
+                sprites.append((hp[1] + dy, "heli", (hp[0] + dx, hp[1] + dy)))
+    if wing:
+        sprites.append((wing[2], "wing", tuple(wing)))
     for x0, y0, x1, y1 in stubble_fields:    # round hay bales dotted across the stubble
         for _ in range(max(1, (x1 - x0) * (y1 - y0) // 260)):
             x, y = rnd.uniform(x0 + 3, x1 - 3), rnd.uniform(y0 + 4, y1 - 2)
-            if 0 < x < TRACK_W and 0 < y < H and free(x, y, -2):
+            if 0 < x < TRACK_W and 0 < y < H and free(x, y, -2) and (int(x), int(y)) not in infield:
                 sprites.append((y, "bale", (int(x), int(y))))
     for x, y, w in scn.get("hangars_px", []):
         sprites.append((y, "hangar", (int(x), int(y), int(w))))
@@ -173,11 +265,16 @@ def draw(bk) -> None:
     sprites.sort(key=lambda t: t[0])
     for _, kind, a in sprites:
         {"oak": _oak, "bale": _bale, "hangar": _hangar, "tower": _tower,
-         "caravan": _caravan, "tent": _tent}[kind](bk, *a)
+         "caravan": _caravan, "tent": _tent, "marquee": _marquee, "heli": _heli,
+         "wing": _wing}[kind](bk, *a)
 
-    for x0, x1, y in stands:
-        _stand(bk, x0, x1, y)
-    bk.grandstand(roof=(200, 30, 50))
+    for st in stands:
+        if len(st) == 4:
+            _vstand(bk, st[0], st[1], st[2])
+        else:
+            _stand(bk, *st)
+    if not wing:
+        bk.grandstand(roof=(200, 30, 50))
     bk.start_finish()
 
 
@@ -264,3 +361,63 @@ def _stand(bk, x0, x1, gy):
             if (x + y) % 2 == 0:
                 s.set_at((x, y), bk.rnd.choice(crowd))
     pygame.draw.rect(s, (200, 30, 50), (x0, gy - 10, x1 - x0, 2))
+
+
+def _marquee(bk, x, y):
+    """Hospitality marquee: white peaked roofs, a coloured valance."""
+    s = bk.surf
+    pygame.draw.rect(s, (236, 238, 240), (x, y - 5, 9, 5))
+    for k in range(3):
+        pygame.draw.line(s, (250, 250, 252), (x + 1 + k, y - 6 - k), (x + 8 - k, y - 6 - k))
+    pygame.draw.line(s, (200, 204, 210), (x + 8, y - 5), (x + 8, y))
+    pygame.draw.line(s, (40, 90, 160), (x, y - 4), (x + 8, y - 4))
+    bk.px(x + 4, y - 1, (60, 60, 70))
+    pygame.draw.line(s, (78, 110, 60), (x, y + 1), (x + 9, y + 1))
+
+
+def _heli(bk, x, y):
+    """A parked helicopter, side-on: rounded cabin, tail boom, skids, rotor blade."""
+    c = bk.rnd.choice([(30, 32, 40), (220, 222, 228), (180, 30, 40), (30, 70, 140)])
+    s = bk.surf
+    pygame.draw.ellipse(s, c, (x - 3, y - 5, 7, 4))
+    bk.px(x + 2, y - 4, (120, 170, 210))                        # canopy glass
+    pygame.draw.line(s, c, (x - 3, y - 4), (x - 8, y - 5))     # tail boom
+    bk.px(x - 8, y - 6, c)
+    bk.px(x - 8, y - 7, c)                                     # fin
+    pygame.draw.line(s, (60, 60, 64), (x - 3, y), (x + 3, y))  # skids
+    pygame.draw.line(s, (90, 90, 96), (x - 7, y - 6), (x + 7, y - 6))   # rotor
+    bk.px(x, y - 6, (40, 40, 44))
+
+
+def _wing(bk, x0, x1, y):
+    """A long modern pit/paddock building with a swooping, wing-like roof (original design):
+    a glass-fronted body whose roof rises from a thin leading edge to a thick, upswept tip."""
+    s = bk.surf
+    w = x1 - x0
+    glass, glass_d = (120, 160, 190), (80, 110, 140)
+    roof, roof_d = (236, 238, 242), (188, 192, 200)
+    for k in range(w + 1):
+        t = k / max(1, w)
+        top = y - (5 + 6 * math.sin(math.pi * min(1.0, t * 1.15)) ** 1.2)   # swoop up then down
+        th = 1 + int(2 * t)                                                  # roof thickens to the tip
+        x = x0 + k
+        pygame.draw.line(s, glass if (k // 3) % 4 else glass_d, (x, int(top) + th + 1), (x, y - 1))
+        pygame.draw.line(s, roof, (x, int(top)), (x, int(top) + th))
+        bk.px(x, int(top) + th + 1, roof_d)
+        if k % 6 == 0:
+            bk.px(x, y - 2, (60, 70, 84))                                    # pit garage doors
+    pygame.draw.line(s, (90, 92, 98), (x0, y), (x1, y))
+    for k in range(4, w - 2, 9):                                             # team banners on top
+        bk.px(x0 + k, y - 4, bk.rnd.choice([(220, 40, 40), (40, 120, 220), (250, 200, 40), (40, 170, 90)]))
+
+
+def _vstand(bk, x, y0, y1):
+    """An upright grandstand beside a vertical stretch of track."""
+    s = bk.surf
+    pygame.draw.rect(s, (60, 62, 80), (x, y0, 8, y1 - y0))
+    crowd = [(230, 60, 60), (240, 200, 60), (90, 160, 255), (240, 240, 240), (60, 200, 120), (40, 40, 50)]
+    for yy in range(y0 + 1, y1 - 1):
+        for xx in range(x + 1, x + 7):
+            if (xx + yy) % 2 == 0:
+                s.set_at((xx, yy), bk.rnd.choice(crowd))
+    pygame.draw.rect(s, (200, 30, 50), (x + 7, y0, 2, y1 - y0))
