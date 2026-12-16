@@ -26,6 +26,7 @@ from ..sim.track import load_track
 from .hud import Hud
 from .sprites import car_hires_pixel, make_car_hires, sc_hires_pixel
 from .trackhd import track_layer
+from ..sim.line import half_width_m
 from .venue import TRACK_W, W, H, Projection, background
 
 FPS = 30
@@ -33,6 +34,8 @@ PRE_GRID_S = 2.0       # show the grid before the lights
 LIGHT_STEP_S = 1.0     # one red light per second
 RESULTS_S = 30.0       # how long the results stay up in --loop mode
 HUD_HZ = 15            # the pixel HUD is redrawn and re-uploaded this often
+HEADING_TAU_S = 0.08   # drawn heading eases towards the path direction (no angle flicker)
+PATH_DS = 3.0          # metres either side of a car used to find its path direction
 WINDOW_SCALE = 3       # windowed size: 480x270 x this
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "formulazero" / "cars"
 
@@ -103,6 +106,9 @@ class Display:
         self.phase_t = 0.0          # real seconds spent in pre-race
         self.finished_at = None
         self.parked: dict[int, tuple[float, float, float]] = {}
+        self.heading: dict[int, float] = {}      # smoothed drawn heading per car
+        self.max_slope = 0.25 / half_width_m(self.track)
+        self.drawn_at = None
         self.flag_posts = self._flag_posts()
 
     def _flag_posts(self) -> list[tuple[int, int]]:
@@ -149,6 +155,28 @@ class Display:
             r.draw_color = col
             r.fill_rect(pygame.FRect(ox + x * k, oy + y * k, w * k, h * k))
 
+        dt = 0.0 if self.drawn_at is None else min(0.2, now_real - self.drawn_at)
+        self.drawn_at = now_real
+        ease = 1.0 - math.exp(-dt / HEADING_TAU_S)
+
+        def pose(key, s, lateral, dev_rate, v):
+            """Position, and heading along the car's actual path: the racing line's curve plus
+            any move across the track, eased a little so it flows and never flickers."""
+            dev = lateral - race.line_at(s)
+            slope = dev_rate / max(v, 8.0)          # half-widths per metre, but never crabbing
+            slope = max(-self.max_slope, min(self.max_slope, slope))   # more than ~20 degrees
+            x0, y0, _ = self.proj.at(s - PATH_DS, race.line_at(s - PATH_DS) + dev - slope * PATH_DS)
+            x1, y1, _ = self.proj.at(s + PATH_DS, race.line_at(s + PATH_DS) + dev + slope * PATH_DS)
+            x, y, _ = self.proj.at(s, lateral)
+            want = math.atan2(y1 - y0, x1 - x0)
+            prev = self.heading.get(key)
+            if prev is None or ease >= 1.0:
+                hd = want
+            else:
+                hd = prev + ((want - prev + math.pi) % (2 * math.pi) - math.pi) * ease
+            self.heading[key] = hd
+            return x, y, hd
+
         def car(tex, x, y, heading):
             w, h = tex.width, tex.height
             tex.draw(dstrect=pygame.FRect(ox + x * k - w / 2, oy + y * k - h / 2, w, h),
@@ -175,12 +203,12 @@ class Display:
                 continue
             if c.in_pit:
                 continue   # no pit lane drawn in v1: the car is simply away from the track
-            x, y, hd = self.proj.at(c.s, c.lateral)
+            x, y, hd = pose(c.number, c.s, c.lateral, c.dev_rate, c.v)
             car(self.car_tex[c.number], x, y, hd)
         ctl = race.control
         if ctl.sc_leader is not None:
             s_sc = race.car(ctl.sc_leader).s + 45.0
-            x, y, hd = self.proj.at(s_sc, race.line_at(s_sc))
+            x, y, hd = pose("sc", s_sc, race.line_at(s_sc), 0.0, 30.0)
             car(self.sc_tex[int(race.t * 4) % 2], x, y, hd)
         lead = order[0]
         if lead.status == RUNNING:

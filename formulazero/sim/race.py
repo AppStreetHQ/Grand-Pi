@@ -45,6 +45,9 @@ DIRTY_AIR_LOSS = 0.008         # max corner speed lost in dirty air
 LINE_RATE = 1.4                # how fast a car moves across, half-widths per second
 PASS_SIDE = 0.95               # attacker pulls this far alongside the defender
 PEEK_DEV, PEEK_S = 0.35, 0.25  # a car stuck close behind pulls out to look for a way by
+PEEK_HOLD_S = 1.5
+LAT_GAIN, LAT_ACC = 3.0, 5.0   # steering: 1/s towards the target, half-widths/s^2
+LAT_MAX = 0.9                  # furthest across a car drives on purpose (half-widths)
 AVOID_DEV = 0.7                # swerve round a car spinning in front
 PASS_TIME_S = 2.0              # window for a committed move (cars alongside)
 PASS_BOOST = 0.025             # attacker gain / defender loss while alongside
@@ -154,6 +157,7 @@ class CarState:
     lateral: float = 0.0           # for the renderer: -1..1 across the track
     dev_target: float = 0.0        # wanted offset from the racing line, until dev_until
     dev_until: float = -1.0
+    dev_rate: float = 0.0          # how fast it is moving across (half-widths/s), for drawing
     started: bool = False
 
     @property
@@ -498,18 +502,23 @@ class Race:
     def _move_across(self, c: CarState, s0: float, s1: float) -> None:
         """Follow the racing line, leaving it while passing, defending, avoiding or peeking."""
         if not c.started or (c.off and self.t < c.error_until):
+            c.dev_rate = 0.0
             return                                    # on the grid, or off the road: stays where it went
         dev = c.lateral - self._line_at(s0)
-        if self.t < c.dev_until:
-            target = c.dev_target
-        elif c.ahead and c.ahead[1] < PEEK_S:
-            # stuck right behind: pull out towards the inside of the next corner
-            target = PEEK_DEV * (1.0 if self._line_at(s1 + 80.0) >= 0 else -1.0)
-        else:
-            target = 0.0
-        step = LINE_RATE * self.dt
-        dev += max(-step, min(step, target - dev))
-        c.lateral = self._line_at(s1) + dev
+        if self.t >= c.dev_until and c.ahead and c.ahead[1] < PEEK_S:
+            # stuck right behind: pull out towards the inside of the next corner for a while
+            # (a fixed time, so it doesn't twitch in and out as the gap wobbles)
+            c.dev_target = PEEK_DEV * (1.0 if self._line_at(s1 + 80.0) >= 0 else -1.0)
+            c.dev_until = self.t + PEEK_HOLD_S
+        target = c.dev_target if self.t < c.dev_until else 0.0
+        line1 = self._line_at(s1)
+        target = max(-LAT_MAX - line1, min(LAT_MAX - line1, target))   # stay on the tarmac
+        # steer smoothly: the sideways speed builds up and dies away (an S-shaped move across)
+        want = max(-LINE_RATE, min(LINE_RATE, LAT_GAIN * (target - dev)))
+        dv = LAT_ACC * self.dt
+        c.dev_rate += max(-dv, min(dv, want - c.dev_rate))
+        dev += c.dev_rate * self.dt
+        c.lateral = line1 + dev
 
     # ------------------------------------------------------------------ main step
     def step(self) -> None:

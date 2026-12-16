@@ -61,7 +61,21 @@ def _solve(track: Track) -> list[float]:
                 target = (tx - cx[j]) * nx[j] + (ty - cy[j]) * ny[j]
                 w[j] = max(-lim, min(lim, w[j] + 0.6 * (target - w[j])))
         prev = w
-    return [_sample(prev, i / n) / hw for i in range(n)]
+    line = [_sample(prev, i / n) / hw for i in range(n)]
+    for _ in range(2):          # round off the corners of the piecewise-linear fit: the drawn
+        line = _smooth(line, 8)  # heading follows the line's slope, so it must change smoothly
+    return line
+
+
+def _smooth(v: list[float], w: int) -> list[float]:
+    """Moving average over +-w samples round a closed loop."""
+    n = len(v)
+    acc = sum(v[i % n] for i in range(-w, w + 1))
+    out = []
+    for i in range(n):
+        out.append(acc / (2 * w + 1))
+        acc += v[(i + w + 1) % n] - v[(i - w) % n]
+    return out
 
 
 def _sample(w: list[float], f: float) -> float:
