@@ -25,6 +25,7 @@ import random
 from dataclasses import dataclass, field
 
 from .entities import Entry
+from ..cache import cached
 from .physics import speed_profile
 from .track import Track
 from .control import SC, SC_IN, VSC, RaceControl
@@ -179,6 +180,13 @@ class CarState:
         return self.entry.number
 
 
+def _profile(track, phys, mass, corner_skill, brake_skill) -> list[float]:
+    """speed_profile, cached per track and car/driver (seconds each on the Pi)."""
+    return cached("profile", (track.id, track.digest, phys, mass, tuple(corner_skill), brake_skill),
+                  lambda: speed_profile(track, phys, mass, corner_skill, brake_skill),
+                  ("formulazero.sim.physics", "formulazero.sim.track"))
+
+
 class Race:
     def __init__(self, track: Track, entries: list[Entry], laps: int | None = None, seed: int | None = None,
                  grid: list[int] | str = "pace", hz: int = 50):
@@ -198,8 +206,8 @@ class Race:
         L = track.length
         by_num = {e.number: e for e in entries}
         mass = 800.0 + FUEL_START_KG / 2   # profiles at mid-race fuel; fuel effect applied as a factor
-        profiles = {e.number: speed_profile(track, e.team.physics(), mass, e.driver.corner_skill,
-                                            e.driver.brake_skill) for e in entries}
+        profiles = {e.number: _profile(track, e.team.physics(), mass, e.driver.corner_skill,
+                                       e.driver.brake_skill) for e in entries}
         if grid == "random":
             order = self._random_grid(entries)
         elif grid == "pace":

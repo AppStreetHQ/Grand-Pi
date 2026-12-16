@@ -113,15 +113,30 @@ def turn_labels(track: Track, avoid: list[tuple[float, float]] = ()) -> pygame.S
     """A transparent 480x270 layer with small turn numbers (T1, T2... as commentary uses) just off
     the track by each apex, inside the bend if there's room there, each on a small dark backing.
     Drawn over the hi-res track layer so nothing covers them; ``avoid`` = other markers drawn
-    on top later (flag posts), which labels keep clear of."""
+    on top later (flag posts), which labels keep clear of. Spots are cached (slow on the Pi)."""
+    from ..cache import cached
     from .hud import Fonts, text          # (hud imports this module)
     font = Fonts().small
     out = pygame.Surface((W, H), pygame.SRCALPHA)
+    spots = cached("labels", (track.id, track.digest, tuple(avoid)), lambda: _label_spots(track, avoid, font),
+                   (__name__, "formulazero.sim.track"))
+    for name, cx, cy in spots:
+        img_w, img_h = font.size(name)
+        tx, ty = round(cx - img_w / 2), round(cy - img_h / 2) - 1
+        # Silkscreen's ink sits 4-8 px below the text origin at size 8: back just that
+        pygame.draw.rect(out, (14, 14, 24, 200), (tx - 2, ty + 3, img_w + 3, 7))
+        text(out, font, name, (210, 214, 228), (tx, ty))
+    return out
+
+
+def _label_spots(track: Track, avoid, font) -> list[tuple[str, float, float]]:
+    """Where each turn label goes: (name, centre x, centre y) in map px."""
     proj = Projection(track)
     hw = proj.half_w
     pts = [proj.at(i)[:2] for i in range(0, track.n, 4)]
     bays = [(x, y) for _, x, y, _ in retirement_bays(track)]
     placed: list[tuple[float, float]] = []
+    spots = []
     for name, _, _, apex in track.corners():
         inside = 1.0 if track.curvature[apex] > 0 else -1.0
         img_w, img_h = font.size(name)
@@ -149,12 +164,9 @@ def turn_labels(track: Track, avoid: list[tuple[float, float]] = ()) -> pygame.S
         if best is None:
             continue
         _, cx, cy = best
-        tx, ty = round(cx - img_w / 2), round(cy - img_h / 2) - 1
-        # Silkscreen's ink sits 4-8 px below the text origin at size 8: back just that
-        pygame.draw.rect(out, (14, 14, 24, 200), (tx - 2, ty + 3, img_w + 3, 7))
-        text(out, font, name, (210, 214, 228), (tx, ty))
+        spots.append((name, cx, cy))
         placed.append((cx, cy))
-    return out
+    return spots
 
 
 def _shade(c, d):

@@ -112,15 +112,17 @@ class Hud:
         text(surf, self.f.small, line, (120, 240, 255), (8, 253))
 
     RADIO_W, RADIO_H = 150, 24      # one line of message; two lines add 9 px
-    _radio_spots: dict = {}
-
     def _radio_spot(self) -> tuple[int, int]:
         """Top-left of the radio box: the spot over the least circuit (ideally none), nearest the
-        bottom-left, clear of the banner and the commentary ticker."""
+        bottom-left, clear of the banner and the commentary ticker. Cached per track."""
+        from ..cache import cached
+        tr = self.race.track
+        return cached("radio", (tr.id, tr.digest, self.RADIO_W, self.RADIO_H), self._find_radio_spot,
+                      (__name__, "formulazero.render.venue", "formulazero.sim.track"))
+
+    def _find_radio_spot(self) -> tuple[int, int]:
         from .venue import Projection
         tr = self.race.track
-        if tr.id in Hud._radio_spots:
-            return Hud._radio_spots[tr.id]
         proj = Projection(tr)
         pts = [proj.at(i)[:2] for i in range(0, tr.n, 8)]
         hw = proj.half_w + 2
@@ -134,7 +136,6 @@ class Hud:
                 key = (len(near) + (50 if stand else 0), (x - 4) + (248 - h - y))
                 if best is None or key < best[0]:
                     best = (key, (x, y))
-        Hud._radio_spots[tr.id] = best[1]
         return best[1]
 
     def radio_line(self, surf, now_real):

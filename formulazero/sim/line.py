@@ -18,7 +18,6 @@ STEPS = (120, 60, 30, 15)   # metres between line points, coarse to fine
 ITERS = 300
 LIMIT = 0.72       # stay this far across (in half-widths) so the car body stays off the kerbs
 
-_cache: dict[tuple[str, int], list[float]] = {}
 
 
 def half_width_m(track: Track) -> float:
@@ -30,10 +29,9 @@ def half_width_m(track: Track) -> float:
 
 
 def racing_line(track: Track) -> list[float]:
-    key = (track.id, track.n)
-    if key not in _cache:
-        _cache[key] = _solve(track)
-    return _cache[key]
+    from ..cache import cached
+    return cached("line", (track.id, track.digest, track.n), lambda: _solve(track),
+                  (__name__, "formulazero.sim.track"))
 
 
 def _solve(track: Track) -> list[float]:
