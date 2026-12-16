@@ -454,8 +454,8 @@ def _wing(bk, x0, x1, y):
     a glass-fronted body whose roof rises from a thin leading edge to a thick, upswept tip."""
     s = bk.surf
     w = x1 - x0
-    glass, glass_d = (120, 160, 190), (80, 110, 140)
-    roof, roof_d = (236, 238, 242), (188, 192, 200)
+    glass, glass_d = (46, 62, 80), (32, 44, 58)          # dark tinted glass (Nige)
+    roof, roof_d = (84, 88, 96), (58, 60, 66)            # dark grey roof
     for k in range(w + 1):
         t = k / max(1, w)
         top = y - (5 + 6 * math.sin(math.pi * min(1.0, t * 1.15)) ** 1.2)   # swoop up then down
