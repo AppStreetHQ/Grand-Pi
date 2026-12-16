@@ -1,7 +1,7 @@
 import unittest
 
 from formulazero.sim.entities import default_entries
-from formulazero.sim.race import DNF, FINISHED, POINTS, Race
+from formulazero.sim.race import DNF, FINISHED, FL_POINT, POINTS, Race
 from formulazero.sim.track import load_track
 
 
@@ -31,6 +31,8 @@ class RaceTests(unittest.TestCase):
         res = self.race.results()
         finishers = [x for x in res if x["status"] == FINISHED]
         expected = sum(POINTS[: min(len(finishers), len(POINTS))])
+        if any(x["fastest"] and x["pos"] <= len(POINTS) and x["status"] == FINISHED for x in res):
+            expected += FL_POINT
         self.assertEqual(sum(x["points"] for x in res), expected)
 
     def test_gaps_increase_down_the_order(self):

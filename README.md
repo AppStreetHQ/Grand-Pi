@@ -24,6 +24,9 @@ python3 -m formulazero sim --track boulevard     # Blaze Bay GP: long seafront s
 python3 -m formulazero sim --track airfield      # Drizzleton GP: fast old-airfield circuit
 python3 -m formulazero sim --fast --quiet       # just the results
 python3 -m formulazero batch --races 20 --laps 15   # balancing: points/wins/podiums over many seeds
+python3 -m formulazero season                   # championship standings so far
+python3 -m formulazero season next              # race the next round headless and record it (run = all the rest)
+python3 -m formulazero season reset             # start the championship again
 python3 -m formulazero track check              # validate every track folder
 python3 -m formulazero track info               # lengths, ideal lap times, car spread
 python3 -m unittest discover -s tests
@@ -36,9 +39,20 @@ python3 -m venv .venv && .venv/bin/pip install pygame-ce
 .venv/bin/python -m formulazero display                     # Neon Strip in a window, real time
 .venv/bin/python -m formulazero display --track grauwald-ring --laps 10 --speed 4 --fps
 .venv/bin/python -m formulazero display --fullscreen --loop  # what the Pi runs: race after race
+.venv/bin/python -m formulazero display --fullscreen --season  # the championship, round after round
 ```
 
-Keys: SPACE pause, UP/DOWN double/halve the speed, R new race, F fullscreen, Q quit.
+Keys: SPACE pause, UP/DOWN double/halve the speed, R new race, N next screen (season), F fullscreen, Q quit.
+
+### Championship
+`data/seasons/season-1.json` holds the line-up and calendar (all five venues, in order). Points are
+25-18-15-12-10-8-6-4-2-1 plus 1 for the fastest lap if that driver finishes in the top ten; ties are
+split on countback (most wins, then most 2nds...). Progress is saved after every round to
+`~/.local/share/formulazero/seasons/<id>.json` (outside the repo, so updates never wipe it; `FZ_DATA`
+overrides), with each round's seed so it can be replayed. In `--season` mode each round shows its
+results for 30 s, then the Drivers' and Constructors' standings for 30 s, then the next venue; after
+the last round the final standings and champions stay up. Pages and code can read it all with
+`Championship.load("season-1").summary()` (formulazero/sim/championship.py).
 Venue art is baked once to `tracks/<id>/background.png` (`python -m formulazero bake` to redo it);
 drop in a hand-drawn PNG of the same size to replace it. On the Pi, `deploy/formulazero.service`
 starts the display on HDMI at boot.

@@ -6,8 +6,12 @@ at 480x270 and scaled up by the GPU with nearest-neighbour filtering, while the 
 Safety Car) are hi-res sprites at the screen's native resolution, rotated and placed by the GPU
 with sub-pixel precision, so they glide around the pixel world.
 
+Season mode (--season): races the championship's rounds in calendar order, each followed by
+its results and then the standings, saving them after every round; a restart carries on at the
+next round. N skips ahead (results -> standings -> next round).
+
 Keys: SPACE pause, UP/DOWN speed x2 / /2, R restart (new random race, or the same race again
-if a --seed was given), F fullscreen, Q/ESC quit.
+if a --seed was given; not in season mode), N next screen (season mode), F fullscreen, Q/ESC quit.
 """
 from __future__ import annotations
 
@@ -23,6 +27,7 @@ from pygame._sdl2 import video
 from ..sim.entities import default_entries
 from ..sim.race import DNF, RUNNING, Race
 from ..sim.track import load_track
+from . import standings
 from .hud import Hud
 from .sprites import car_hires_pixel, make_car_hires, sc_hires_pixel
 from .trackhd import track_layer
@@ -33,7 +38,8 @@ from .venue import TRACK_W, W, H, Projection, background, retirement_bays, turn_
 FPS = 30
 PRE_GRID_S = 2.0       # show the grid before the lights
 LIGHT_STEP_S = 1.0     # one red light per second
-RESULTS_S = 30.0       # how long the results stay up in --loop mode
+RESULTS_S = 30.0       # how long the results stay up in --loop / --season mode
+STANDINGS_S = 30.0     # then the championship standings (season mode)
 HUD_HZ = 15            # the pixel HUD is redrawn and re-uploaded this often
 HEADING_TAU_S = 0.08   # drawn heading eases towards the path direction (no angle flicker)
 PATH_DS = 3.0          # metres either side of a car used to find its path direction
@@ -69,11 +75,14 @@ def _car_surface(body: str, accent: str, helmet: str, scale: float, kind: str = 
 
 
 class Display:
-    def __init__(self, track_id: str, laps: int | None, seed: int, speed: float, grid: str = "pace"):
+    def __init__(self, track_id: str, laps: int | None, seed: int, speed: float, grid: str = "pace",
+                 champ=None):
         self.track = load_track(track_id)
         self.laps, self.seed, self.speed, self.grid = laps, seed, speed, grid
         self.fixed_seed = seed is not None      # back-to-back testing: replay the same race
-        self.entries = default_entries()
+        self.champ = champ                      # season mode: the championship this round counts for
+        self.round_no = champ.done + 1 if champ else 1
+        self.entries = champ.entries() if champ else default_entries()
         self.proj = Projection(self.track)
         self.new_race(seed)
 
@@ -105,7 +114,9 @@ class Display:
         self.race = Race(self.track, self.entries, laps=self.laps, seed=seed, grid=self.grid)
         self.seed = self.race.seed
         print(f"{self.track.name}: {self.race.laps} laps, seed {self.seed}", flush=True)
-        self.hud = Hud(self.race)
+        self.hud = Hud(self.race, self.round_no, self.champ.total if self.champ else 1)
+        self.recorded = False
+        self.standings_at = None    # season mode: when the standings screen went up
         self.phase_t = 0.0          # real seconds spent in pre-race
         self.finished_at = None
         self.parked: dict[int, tuple[float, float, float]] = {}
@@ -157,6 +168,9 @@ class Display:
         if race.finished:
             if self.finished_at is None:
                 self.finished_at = time.monotonic()
+            if self.champ is not None and not self.recorded:
+                self.champ.record(race)
+                self.recorded = True
             return
         target = race.t + real_dt * self.speed
         while race.t < target and not race.finished:
@@ -300,6 +314,10 @@ class Display:
             lit = max(0, min(5, int((self.phase_t - PRE_GRID_S) / LIGHT_STEP_S) + 1)) if self.phase_t >= PRE_GRID_S else 0
             out = self.phase_t >= PRE_GRID_S + 5 * LIGHT_STEP_S
             self.hud.start_lights(s, lit, out)
+        elif self.standings_at is not None:
+            nxt = self.champ.next_round()
+            standings.draw(s, self.hud.f, self.champ, self.hud.accent,
+                           load_track(nxt[1]).name if nxt else None)
         elif race.finished:
             self.hud.results(s)
         if self.hud_tex is None:
@@ -313,7 +331,7 @@ def _scale_for(size: tuple[int, int]) -> float:
 
 
 def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, loop=False,
-        grid="pace", show_fps=False, max_fps: int = FPS) -> int:
+        grid="pace", show_fps=False, max_fps: int = FPS, season: str | None = None) -> int:
     if os.environ.get("SDL_VIDEODRIVER") == "kmsdrm":
         # Pi Zero 2 W (vc4, Mesa): without these the frames never reach HDMI and the screen stays black
         os.environ.setdefault("SDL_RENDER_DRIVER", "opengles2")
@@ -324,7 +342,18 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                           fullscreen_desktop=fullscreen)
     renderer = video.Renderer(window, vsync=True)
     pygame.mouse.set_visible(not fullscreen)
-    d = Display(track_id, laps, seed, speed, grid)
+    champ = None
+    if season:
+        from ..sim.championship import Championship
+        champ = Championship.load(season)
+        if champ.complete:
+            print(f"{champ.season.name} is complete (fz season reset to start again): showing the final standings")
+            track_id = champ.season.calendar[-1]
+        else:
+            track_id = champ.next_round()[1]
+    d = Display(track_id, laps, seed, speed, grid, champ=champ)
+    if champ is not None and champ.complete:
+        d.standings_at = time.monotonic()
     size = window.size
     d.prepare(renderer, _scale_for(size))
     clock = pygame.time.Clock()
@@ -347,8 +376,13 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                     d.speed = min(64.0, d.speed * 2)
                 elif ev.key == pygame.K_DOWN:
                     d.speed = max(0.25, d.speed / 2)
-                elif ev.key == pygame.K_r:
+                elif ev.key == pygame.K_r and champ is None:
                     d.new_race(d.seed if d.fixed_seed else None)
+                elif ev.key == pygame.K_n and champ is not None and d.race.finished:
+                    if d.standings_at is None:
+                        d.standings_at = time.monotonic()
+                    elif not champ.complete:
+                        d.standings_at = -1.0           # move on now
                 elif ev.key == pygame.K_f:
                     fullscreen = not fullscreen
                     if fullscreen:
@@ -360,7 +394,15 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
             d.prepare(renderer, _scale_for(size))
         if not paused:
             d.advance(min(real_dt, 0.1))
-        if loop and d.finished_at and time.monotonic() - d.finished_at > RESULTS_S:
+        if champ is not None:
+            now = time.monotonic()
+            if d.finished_at and d.standings_at is None and now - d.finished_at > RESULTS_S:
+                d.standings_at = now
+            if d.standings_at is not None and not champ.complete and \
+                    (d.standings_at < 0 or now - d.standings_at > STANDINGS_S):
+                d = Display(champ.next_round()[1], laps, None, d.speed, grid, champ=champ)
+                d.prepare(renderer, _scale_for(size))
+        elif loop and d.finished_at and time.monotonic() - d.finished_at > RESULTS_S:
             d.new_race(d.seed if d.fixed_seed else None)
         d.draw(time.monotonic(), size)
         if show_fps:

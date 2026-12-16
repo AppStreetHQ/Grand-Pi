@@ -1,0 +1,216 @@
+"""Championship: a season's rounds played one after another, with Drivers' and Constructors' standings.
+
+The season file (data/seasons/<id>.json) says who races and where (line-up + calendar). What has
+happened so far lives in a separate progress file, so pulling a new version of the repo never wipes
+a championship in progress:
+
+    ~/.local/share/formulazero/seasons/<id>.json     (XDG_DATA_HOME respected, FZ_DATA overrides)
+
+Each finished round is stored with its seed, so any round can be replayed exactly with --seed.
+Standings are worked out from the stored rounds every time (nothing to get out of step).
+Ties are split F1-style on countback: most wins, then most 2nd places, and so on.
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+from .entities import Entry, Library, Season, data_dir
+from .race import FINISHED, Race
+
+
+def progress_dir() -> Path:
+    if os.environ.get("FZ_DATA"):
+        return Path(os.environ["FZ_DATA"]) / "seasons"
+    base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+    return base / "formulazero" / "seasons"
+
+
+def season_path(season_id: str) -> Path:
+    return data_dir() / "seasons" / f"{season_id}.json"
+
+
+@dataclass
+class Standing:
+    pos: int
+    id: str
+    code: str               # driver code or team short name
+    name: str
+    team: str               # team name (same as name for constructors)
+    colour: str
+    points: int
+    results: list[int | None]    # finishing position per round played (None = DNF / not entered)
+    wins: int
+    gained: int = 0              # points scored in the latest round
+    moved: int = 0               # places gained (+) or lost (-) in the latest round
+
+
+@dataclass
+class Championship:
+    season: Season
+    lib: Library
+    rounds: list[dict] = field(default_factory=list)   # finished rounds, in order
+    path: Path | None = None
+
+    # ------------------------------------------------------------------ loading / saving
+    @classmethod
+    def load(cls, season_id: str = "season-1") -> "Championship":
+        season = Season.load(season_path(season_id))
+        lib = Library.load(data_dir() / "library")
+        path = progress_dir() / f"{season_id}.json"
+        rounds = []
+        if path.exists():
+            try:
+                rounds = json.loads(path.read_text()).get("rounds", [])
+            except (OSError, ValueError):
+                rounds = []
+        return cls(season, lib, rounds, path)
+
+    def save(self) -> None:
+        if self.path is None:
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"season": self.season.id, "rounds": self.rounds}, indent=1))
+        tmp.replace(self.path)
+
+    def reset(self) -> None:
+        self.rounds = []
+        self.save()
+
+    # ------------------------------------------------------------------ calendar
+    @property
+    def total(self) -> int:
+        return len(self.season.calendar)
+
+    @property
+    def done(self) -> int:
+        return len(self.rounds)
+
+    @property
+    def complete(self) -> bool:
+        return self.done >= self.total
+
+    def next_round(self) -> tuple[int, str] | None:
+        """(round number from 1, track id) of the next round to race, or None when the season is over."""
+        if self.complete:
+            return None
+        return self.done + 1, self.season.calendar[self.done]
+
+    def entries(self) -> list[Entry]:
+        return self.season.entries(self.lib)
+
+    # ------------------------------------------------------------------ results
+    def record(self, race: Race, round_no: int | None = None) -> dict:
+        """Store a finished race as the next round (or replace round_no if given)."""
+        assert race.finished, "only finished races count"
+        by_number = {c.number: c.entry for c in race.cars}
+        rows = []
+        for r in race.results():
+            e = by_number[r["number"]]
+            rows.append(dict(pos=r["pos"], driver=e.driver.id, team=e.team.id, code=e.driver.code,
+                             status=r["status"], laps=r["laps"], points=r["points"], fastest=r["fastest"],
+                             best_lap=r["best_lap"], dnf_reason=r["dnf_reason"]))
+        rec = dict(round=round_no or self.done + 1, track=race.track.id, name=race.track.name,
+                   laps=race.laps, seed=race.seed, at=time.strftime("%Y-%m-%d %H:%M"), results=rows)
+        if round_no is not None and round_no <= self.done:
+            self.rounds[round_no - 1] = rec
+        else:
+            self.rounds.append(rec)
+        self.save()
+        return rec
+
+    # ------------------------------------------------------------------ standings
+    def _driver_table(self, rounds: list[dict]) -> list[Standing]:
+        teams_of = {}
+        for team_id, driver_ids in self.season.lineup:
+            for d in driver_ids:
+                teams_of[d] = team_id
+        rows: dict[str, Standing] = {}
+        for d, t in teams_of.items():
+            drv, team = self.lib.drivers[d], self.lib.teams[t]
+            rows[d] = Standing(0, d, drv.code, drv.name, team.name, team.primary, 0, [], 0)
+        for k, rnd in enumerate(rounds):
+            seen = set()
+            for r in rnd["results"]:
+                st = rows.get(r["driver"])
+                if st is None:               # a one-off stand-in driver: still scores
+                    drv, team = self.lib.drivers.get(r["driver"]), self.lib.teams.get(r["team"])
+                    st = rows[r["driver"]] = Standing(
+                        0, r["driver"], r["code"], drv.name if drv else r["code"],
+                        team.name if team else r["team"], team.primary if team else "#888888",
+                        0, [None] * k, 0)
+                st.points += r["points"]
+                st.results.append(r["pos"] if r["status"] == FINISHED else None)
+                st.wins += r["pos"] == 1 and r["status"] == FINISHED
+                seen.add(r["driver"])
+            for d, st in rows.items():
+                if d not in seen:
+                    st.results.append(None)
+        return _rank(list(rows.values()))
+
+    def _team_table(self, rounds: list[dict]) -> list[Standing]:
+        rows: dict[str, Standing] = {}
+        for team_id, _ in self.season.lineup:
+            t = self.lib.teams[team_id]
+            rows[team_id] = Standing(0, team_id, t.short, t.name, t.name, t.primary, 0, [], 0)
+        for rnd in rounds:
+            for r in rnd["results"]:
+                st = rows.get(r["team"])
+                if st is None:
+                    continue
+                st.points += r["points"]
+                if r["status"] == FINISHED:
+                    st.wins += r["pos"] == 1
+                    st.results.append(r["pos"])      # both cars count on countback
+        return _rank(list(rows.values()))
+
+    def drivers(self) -> list[Standing]:
+        return self._with_changes(self._driver_table)
+
+    def constructors(self) -> list[Standing]:
+        return self._with_changes(self._team_table)
+
+    def summary(self) -> dict:
+        """Everything a page needs, JSON-ready: calendar (with each raced round's results),
+        Drivers' and Constructors' standings, the next round and, once the season is over, the champions."""
+        cal = []
+        for k, tid in enumerate(self.season.calendar):
+            rnd = self.rounds[k] if k < self.done else None
+            cal.append(dict(round=k + 1, track=tid, raced=rnd is not None,
+                            name=rnd["name"] if rnd else None, result=rnd))
+        drivers, teams = self.drivers(), self.constructors()
+        nxt = self.next_round()
+        return dict(season=self.season.id, name=self.season.name, rounds=self.total, done=self.done,
+                    complete=self.complete, calendar=cal,
+                    next=dict(round=nxt[0], track=nxt[1]) if nxt else None,
+                    drivers=[asdict(s) for s in drivers], constructors=[asdict(s) for s in teams],
+                    champions=dict(driver=asdict(drivers[0]), constructor=asdict(teams[0]))
+                    if self.complete and self.rounds else None)
+
+    def _with_changes(self, table) -> list[Standing]:
+        now = table(self.rounds)
+        if not self.rounds:
+            return now
+        before = {s.id: s for s in table(self.rounds[:-1])}
+        for s in now:
+            b = before.get(s.id)
+            s.gained = s.points - (b.points if b else 0)
+            s.moved = (b.pos - s.pos) if (b and len(self.rounds) > 1) else 0
+        return now
+
+
+def _rank(rows: list[Standing]) -> list[Standing]:
+    def countback(s: Standing):
+        counts = [0] * 30
+        for p in s.results:
+            if p is not None and p <= 30:
+                counts[p - 1] += 1
+        return [-c for c in counts]
+    rows.sort(key=lambda s: (-s.points, countback(s), s.code))
+    for i, s in enumerate(rows, start=1):
+        s.pos = i
+    return rows

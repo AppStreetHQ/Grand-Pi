@@ -2,6 +2,7 @@
 
     python -m formulazero sim   [--track neon-strip] [--laps N (20)] [--seed S (random)] [--speed X | --fast] [--every SEC]
     python -m formulazero batch [--track ID] [--races N] [--laps N] [--seed S]
+    python -m formulazero season [status|next|run|reset] [--season season-1] [--laps N] [--seed S]
     python -m formulazero track check [ID ...]
     python -m formulazero track info  [ID ...]
 """
@@ -169,6 +170,63 @@ def cmd_batch(args) -> int:
     return 0
 
 
+def render_standings(champ, colour: bool) -> str:
+    c = (lambda code: code) if colour else (lambda code: "")
+    nxt = champ.next_round()
+    head = (f"after round {champ.done}/{champ.total}" if champ.done else "no rounds raced yet")
+    out = [f"{c(BOLD)}{champ.season.name.upper()} STANDINGS{c(RESET)}  {c(DIM)}{head}{c(RESET)}"]
+    if champ.rounds:
+        out.append(c(DIM) + "  ".join(f"R{r['round']} {r['name']} (seed {r['seed']})" for r in champ.rounds) + c(RESET))
+    out.append("")
+    out.append(f"{'POS':>3}  {'DRIVER':<18} {'TEAM':<20} {'PTS':>4} {'WINS':>4}  "
+               + " ".join(f"R{i + 1:<2}" for i in range(champ.done)))
+    for s in champ.drivers():
+        res = " ".join(f"{(str(p) if p else 'DNF'):>3}" for p in s.results)
+        arrow = f" {GREEN}▲{s.moved}{RESET}" if s.moved > 0 and colour else (f" {RED}▼{-s.moved}{RESET}" if s.moved < 0 and colour else "")
+        out.append(f"{s.pos:>3}  {c(_rgb(s.colour))}▌{c(RESET)}{s.name[:17]:<17} {s.team[:20]:<20} "
+                   f"{c(YELLOW)}{s.points:>4}{c(RESET)} {s.wins:>4}  {res}{arrow}")
+    out.append("")
+    out.append(f"{'POS':>3}  {'CONSTRUCTOR':<39} {'PTS':>4} {'WINS':>4}")
+    for s in champ.constructors():
+        out.append(f"{s.pos:>3}  {c(_rgb(s.colour))}▌{c(RESET)}{s.name[:38]:<38} {c(YELLOW)}{s.points:>4}{c(RESET)} {s.wins:>4}")
+    out.append("")
+    if nxt:
+        out.append(f"next: round {nxt[0]}, {load_track(nxt[1]).name}")
+    elif champ.rounds:
+        d, t = champ.drivers()[0], champ.constructors()[0]
+        out.append(f"{c(BOLD)}CHAMPIONS: {d.name} ({d.points} pts) and {t.name} ({t.points} pts){c(RESET)}")
+    return "\n".join(out)
+
+
+def cmd_season(args) -> int:
+    from .sim.championship import Championship
+    champ = Championship.load(args.season)
+    colour = _colour_ok() and not args.no_colour
+    if args.action == "reset":
+        champ.reset()
+        print(f"{champ.season.name}: progress cleared ({champ.path})")
+        return 0
+    if args.action in ("next", "run"):
+        todo = 1 if args.action == "next" else champ.total - champ.done
+        for k in range(todo):
+            nxt = champ.next_round()
+            if nxt is None:
+                print("The season is over (fz season reset to start again).")
+                break
+            rnd, tid = nxt
+            race = Race(load_track(tid), champ.entries(), laps=args.laps,
+                        seed=args.seed if (args.seed is not None and k == 0) else None, hz=args.hz)
+            sys.stderr.write(f"round {rnd}/{champ.total}: {race.track.name}, {race.laps} laps, seed {race.seed}...")
+            sys.stderr.flush()
+            race.run()
+            sys.stderr.write("\n")
+            champ.record(race)
+            print(render_results(race, colour))
+            print()
+    print(render_standings(champ, colour))
+    return 0
+
+
 def cmd_track(args) -> int:
     ids = args.ids or list_tracks()
     entries = default_entries()
@@ -210,7 +268,8 @@ def cmd_display(args) -> int:
             print(p)
         return 0
     return app.run(args.track, laps=args.laps, seed=args.seed, speed=args.speed, fullscreen=args.fullscreen,
-                   loop=args.loop, grid=args.grid, show_fps=args.fps, max_fps=args.max_fps)
+                   loop=args.loop, grid=args.grid, show_fps=args.fps, max_fps=args.max_fps,
+                   season=args.season)
 
 
 def cmd_bake(args) -> int:
@@ -256,6 +315,15 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--grid", default="pace", choices=["pace", "random"])
     b.set_defaults(func=cmd_batch)
 
+    se = sub.add_parser("season", help="championship: standings, race the next round(s) headless, reset")
+    se.add_argument("action", nargs="?", default="status", choices=["status", "next", "run", "reset"])
+    se.add_argument("--season", default="season-1")
+    se.add_argument("--laps", type=int, default=DEFAULT_LAPS)
+    se.add_argument("--seed", type=int, default=None, help="seed for the next round (default random)")
+    se.add_argument("--hz", type=int, default=50)
+    se.add_argument("--no-colour", action="store_true")
+    se.set_defaults(func=cmd_season)
+
     t = sub.add_parser("track", help="validate or describe tracks")
     t.add_argument("action", choices=["check", "info"])
     t.add_argument("ids", nargs="*")
@@ -272,6 +340,8 @@ def main(argv: list[str] | None = None) -> int:
     dsp.add_argument("--fullscreen", action="store_true")
     dsp.add_argument("--loop", action="store_true", help="start another race after the results")
     dsp.add_argument("--fps", action="store_true", help="show frame rate")
+    dsp.add_argument("--season", nargs="?", const="season-1", default=None,
+                     help="championship mode: race the season's rounds in order with standings (default season-1)")
     dsp.add_argument("--shots", default="", help="headless: comma-separated race times to screenshot")
     dsp.add_argument("--out", default=".", help="screenshot folder")
     dsp.set_defaults(func=cmd_display)
