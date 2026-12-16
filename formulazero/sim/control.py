@@ -41,6 +41,7 @@ QUEUE_PX = 14.0            # ...but at least this much on the map (world px), so
 UNLAP_GAP_M = 20.0         # an unlapping car is done when it is this close behind the queue
 WINDOW_S = 8.0             # incidents this close together are judged together
 VSC_AT, SC_AT = 0.7, 1.0   # severity thresholds
+SC_MAX_WAIT_LAPS = 2       # extra laps the Safety Car waits for stragglers, at most
 NO_SC_LAPS = 2             # no Safety Car this close to the end (VSC/yellows instead)
 
 # incident kind: (local yellow seconds, severity)
@@ -148,6 +149,7 @@ class RaceControl:
         self.unlapping: set[int] = set()
         self._chasing: set[int] = set()
         self._unlap_called = False
+        self._waits = 0
         ppm = (tr.render or {}).get("px_per_m")
         self.queue_m = max(QUEUE_M, QUEUE_PX / ppm) if ppm else QUEUE_M
         self.rng = random.Random(race.seed * 7 + 12345)
@@ -231,6 +233,7 @@ class RaceControl:
         self._set(SC, 0.0)
         self.sc_laps_left = self.rng.randint(2, 4) + 1   # the lap it comes out on does not count
         self._unlap_called = False
+        self._waits = 0
         self._cancel_moves()
         self.race.emit("sc", "SAFETY CAR DEPLOYED")
 
@@ -258,9 +261,15 @@ class RaceControl:
             if lead:
                 q = [c for c in race.order() if c.status == "RUN" and not c.in_pit]
                 L = race.track.length
-                self._chasing = {c.number for k, c in enumerate(q)
-                                 if lead.s - c.s - k * self.queue_m > 150.0
-                                 and (lead.s - c.s < L or c.number in self.unlapping)}
+                # still catching up: a big hole to the car ahead, judged car by car, not by slot
+                # down the whole queue (a long queue concertinas and never looked formed up).
+                # Gaps in time, not metres: in metres they stretch on the straights and close
+                # in the slow bends, so they are compared with the queue's typical time gap.
+                tg = [(c, (a.s - c.s) / max(c.v, 10.0)) for a, c in zip(q, q[1:])]
+                typical = sorted(g for _, g in tg)[len(tg) // 2] if tg else 0.0
+                limit = max(2.0 * typical, typical + 2.0)
+                self._chasing = {c.number for c, g in tg
+                                 if g > limit and (lead.s - c.s < L or c.number in self.unlapping)}
             if self.unlapping and lead:
                 L = race.track.length
                 lead_lap = [c.s for c in race.cars if c.status == "RUN" and not c.in_pit and c.s > lead.s - L
@@ -281,7 +290,8 @@ class RaceControl:
         """The race leader has crossed the line."""
         race = self.race
         if self.mode == SC:
-            if self._unlap_called and (self.unlapping or len(self._chasing) > 1):
+            if self._unlap_called and (self.unlapping or self._chasing) and self._waits < SC_MAX_WAIT_LAPS:
+                self._waits += 1
                 return                      # wait for the field to form up behind the Safety Car
             self.sc_laps_left -= 1
             if not self._unlap_called:
