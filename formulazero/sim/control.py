@@ -37,7 +37,8 @@ SC_SPEED = 0.55            # leader behind the Safety Car
 SC_CATCH = 0.75            # the rest closing up to the queue
 UNLAP_SPEED = 0.90         # lapped cars waved past the queue
 SC_CHASE = 0.90            # cars well adrift of the queue hurry to catch it
-QUEUE_M = 18.0             # spacing in the Safety Car queue
+QUEUE_M = 18.0             # least spacing in the Safety Car queue (m)
+QUEUE_PX = 14.0            # ...but at least this much on the map (world px), so cars don't overlap
 UNLAP_GAP_M = 20.0         # an unlapping car is done when it is this close behind the queue
 WINDOW_S = 8.0             # incidents this close together are judged together
 VSC_AT, SC_AT = 0.7, 1.0   # severity thresholds
@@ -134,6 +135,8 @@ class RaceControl:
         self.unlapping: set[int] = set()
         self._chasing: set[int] = set()
         self._unlap_called = False
+        ppm = (tr.render or {}).get("px_per_m")
+        self.queue_m = max(QUEUE_M, QUEUE_PX / ppm) if ppm else QUEUE_M
         self.rng = random.Random(race.seed * 7 + 12345)
         self._recent: list[tuple[float, float]] = []    # (time, severity)
         self.history: list[tuple[float, str]] = []      # (time, mode) changes, for stats
@@ -243,7 +246,7 @@ class RaceControl:
                 q = [c for c in race.order() if c.status == "RUN" and not c.in_pit]
                 L = race.track.length
                 self._chasing = {c.number for k, c in enumerate(q)
-                                 if lead.s - c.s - k * QUEUE_M > 150.0
+                                 if lead.s - c.s - k * self.queue_m > 150.0
                                  and (lead.s - c.s < L or c.number in self.unlapping)}
             if self.unlapping and lead:
                 L = race.track.length

@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from .entities import Entry
 from .physics import speed_profile
 from .track import Track
-from .control import RaceControl
+from .control import SC, SC_IN, VSC, RaceControl
 from .zones import find_zones, reference_profile
 from .line import racing_line
 
@@ -47,6 +47,9 @@ PASS_SIDE = 0.95               # attacker pulls this far alongside the defender
 PEEK_DEV, PEEK_S = 0.35, 0.25  # a car stuck close behind pulls out to look for a way by
 PEEK_HOLD_S = 1.5
 LAT_GAIN, LAT_ACC = 3.0, 5.0   # steering: 1/s towards the target, half-widths/s^2
+WEAVE_DEV, WEAVE_HZ = 0.40, 0.5  # tyre-warming weave under SC/VSC: size, frequency
+WEAVE_EVERY_S, WEAVE_FOR_S = 14.0, 6.0   # each car weaves for this long in every so often
+WEAVE_CURV = 1 / 250           # only where the track is fairly straight
 LAT_MAX = 0.9                  # furthest across a car drives on purpose (half-widths)
 AVOID_DEV = 0.7                # swerve round a car spinning in front
 PASS_TIME_S = 2.0              # window for a committed move (cars alongside)
@@ -511,6 +514,12 @@ class Race:
             c.dev_target = PEEK_DEV * (1.0 if self._line_at(s1 + 80.0) >= 0 else -1.0)
             c.dev_until = self.t + PEEK_HOLD_S
         target = c.dev_target if self.t < c.dev_until else 0.0
+        if self.t >= c.dev_until and self.control.mode in (SC, SC_IN, VSC) \
+                and abs(self.track.curvature[self.track.idx(s1 % self.track.length)]) < WEAVE_CURV:
+            # behind the Safety Car / under VSC: now and then weave to keep the tyres warm
+            ph = self.t + c.number * 3.7
+            if ph % WEAVE_EVERY_S < WEAVE_FOR_S:
+                target = WEAVE_DEV * math.sin(2 * math.pi * WEAVE_HZ * ph)
         line1 = self._line_at(s1)
         target = max(-LAT_MAX - line1, min(LAT_MAX - line1, target))   # stay on the tarmac
         # steer smoothly: the sideways speed builds up and dies away (an S-shaped move across)
@@ -599,6 +608,14 @@ class Race:
                 if c.number in self.control.unlapping and a.number not in self.control.unlapping:
                     continue  # waved past the Safety Car queue to unlap itself
                 min_gap = max(MIN_GAP_M, MIN_GAP_S * vc)
+                if self.control.mode == SC and dist < L / 2 and c.number not in self.control.unlapping:
+                    # Safety Car queue: keep a few car lengths back (so they don't overlap on screen);
+                    # on the "in this lap" lap they close up again, ready for the restart
+                    q = self.control.queue_m
+                    if dist < q:
+                        new_s[c.number] = max(c.s, new_s[c.number] - min(q - dist, 0.5 * vc * dt))
+                        new_v[c.number] = min(new_v[c.number], new_v[a.number])
+                    continue
                 if dist > L / 2 or gap_t > ATTACK_S:
                     continue
                 lapping = c.s > a.s + L / 2      # c is a lap (or more) ahead of a: blue flags

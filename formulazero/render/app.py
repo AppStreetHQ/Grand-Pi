@@ -207,7 +207,7 @@ class Display:
             car(self.car_tex[c.number], x, y, hd)
         ctl = race.control
         if ctl.sc_leader is not None:
-            s_sc = race.car(ctl.sc_leader).s + 45.0
+            s_sc = race.car(ctl.sc_leader).s + max(45.0, ctl.queue_m)
             x, y, hd = pose("sc", s_sc, race.line_at(s_sc), 0.0, 30.0)
             car(self.sc_tex[int(race.t * 4) % 2], x, y, hd)
         lead = order[0]
