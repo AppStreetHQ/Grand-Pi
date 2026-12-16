@@ -100,6 +100,22 @@ def draw(bk) -> None:
         for i in range(0, bk.track.n, 6):
             x, y = bk.proj.xy(bk.track.xs[i], bk.track.ys[i])
             pygame.draw.circle(s, (100, 138, 76), (x, y), hw + bank)
+        # the bank also runs behind every outer grandstand, out to the screen edge when it's
+        # close, so no field pokes a point in between stands
+        for st in scn.get("stands_px", []):
+            if len(st) == 4:
+                x0, y0, x1, y1 = st[0] - 10, st[1] - 10, st[0] + 19, st[2] + 10
+            else:
+                x0, y0, x1, y1 = st[0] - 10, st[2] - 22, st[1] + 10, st[2] + 10
+            if x0 < 25:
+                x0 = 0
+            if x1 > TRACK_W - 25:
+                x1 = TRACK_W
+            if y0 < 25:
+                y0 = 0
+            if y1 > H - 25:
+                y1 = H
+            pygame.draw.rect(s, (100, 138, 76), (x0, y0, x1 - x0, y1 - y0), border_radius=6)
         for _ in range(1600):
             x, y = rnd.randrange(TRACK_W), rnd.randrange(H)
             if tuple(s.get_at((x, y)))[:3] == (100, 138, 76):
