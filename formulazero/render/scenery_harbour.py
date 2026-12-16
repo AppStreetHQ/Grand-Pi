@@ -12,6 +12,8 @@ Layout hints come from ``render.scenery`` in track.json (all optional, in world 
 ``anchored_px``  superyachts at anchor [x, y, length]
 ``landmark_px``  [x, y] base centre of the domed casino hotel and its garden
 ``plazas_px``    circles [x, y, r] kept free of buildings (squares, gardens)
+``supercars_px`` parked supercars [x, y] (left end of the car, at road level), any not clear of
+                 the circuit and its retirement bays are skipped
 """
 from __future__ import annotations
 
@@ -129,6 +131,9 @@ def draw(bk, variant: str = "harbour-town") -> None:
     if lm:
         plazas.append((lm[0], lm[1] - 8, 27) if riviera else (lm[0], lm[1] - 6, 17))
     gs = scn.get("grandstand_px", [0, 0, -100])
+    cars = [(int(cx), int(cy)) for cx, cy in scn.get("supercars_px", [])
+            if not any(bk.near(cx + dx, cy - 1, hw + 4) for dx in (0, 4, 8))]
+    plazas += [(cx + 4, cy - 1, 6) for cx, cy in cars]
 
     def blocked(x, y, pad=0.0):
         if bk.near(x, y, clear + pad) or in_rects(x, y + 2):
@@ -169,10 +174,12 @@ def draw(bk, variant: str = "harbour-town") -> None:
         sprites.append((y, kind, (int(x), int(y))))
     if lm:
         sprites.append((lm[1], "casino" if riviera else "landmark", (int(lm[0]), int(lm[1]))))
+    for i, (cx, cy) in enumerate(cars):
+        sprites.append((cy + 0.5, "supercar", (cx, cy, SUPERCAR_COLOURS[(i * 3) % len(SUPERCAR_COLOURS)])))
     sprites.sort(key=lambda t: t[0])
     for _, kind, a in sprites:
         {"house": _house, "block": _block, "pine": _pine, "cypress": _cypress, "palm": _palm,
-         "landmark": _landmark, "casino": _casino}[kind](bk, *a)
+         "landmark": _landmark, "casino": _casino, "supercar": _supercar}[kind](bk, *a)
 
     bk.posts(250, (255, 246, 210), (90, 92, 100))       # street lamps along the barriers
     bk.grandstand(roof=(30, 120, 190))
@@ -443,3 +450,32 @@ def _casino(bk, x, y):
     pygame.draw.line(s, (236, 220, 140), (x - 2, y - 7), (x + 2, y - 7))
     pygame.draw.line(s, (200, 190, 170), (x - 6, y), (x + 6, y))                # steps
     pygame.draw.line(s, (230, 222, 204), (x - 5, y - 1), (x + 5, y - 1))
+
+
+SUPERCAR_COLOURS = [(255, 40, 30), (255, 200, 0), (255, 120, 0), (40, 200, 90), (30, 150, 255),
+                    (240, 240, 245), (20, 22, 28), (200, 40, 200)]
+
+
+def _supercar(bk, x, y, body):
+    """A generic, unbadged mid-engined supercar, side-on, 9 px long, nose to the right."""
+    dark = _shade(body, -70)
+    hi = _shade(body, 60)
+    glass = (40, 56, 76)
+    # low wedge: body line, sloping roof and windscreen, wheels
+    for dx in range(0, 9):
+        bk.px(x + dx, y - 1, body)
+    for dx in range(1, 8):
+        bk.px(x + dx, y - 2, body if dx not in (3, 4, 5) else glass)
+    bk.px(x + 3, y - 3, hi)
+    bk.px(x + 4, y - 3, body)
+    bk.px(x, y - 2, dark)                    # rear wing
+    bk.px(x, y - 3, dark)
+    bk.px(x + 1, y - 3, dark)
+    bk.px(x + 8, y - 1, (255, 250, 220))     # headlight
+    bk.px(x, y - 1, (200, 30, 30))           # tail light
+    for wx in (x + 1, x + 6):                # wheels
+        bk.px(wx, y, (18, 18, 22))
+        bk.px(wx + 1, y, (60, 60, 66))
+    for dx in range(0, 9):                   # shadow on the paving
+        if bk.surf.get_at((x + dx, y + 1))[:3] != (18, 18, 22):
+            bk.px(x + dx, y + 1, _shade(tuple(bk.surf.get_at((x + dx, y + 1)))[:3], -30))
