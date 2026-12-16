@@ -221,10 +221,10 @@ def draw(bk) -> None:
     for x0, y0, x1, y1 in scn.get("carparks_px", []):
         keep.append((x0 - 1, y0 - 1, x1 + 1, y1 + 1))
     for x0, x1, y in scn.get("marquees_px", []):
-        keep.append((x0 - 3, y - 16, x1 + 3, y + 3))
+        keep.append((x0 - 4, y - 19, x1 + 4, y + 3))
     hp = scn.get("helipad_px")
     if hp:
-        keep.append((hp[0] - 26, hp[1] - 15, hp[0] + 30, hp[1] + 14))
+        keep.append((hp[0] - 30, hp[1] - 16, hp[0] + 34, hp[1] + 14))   # pad + helis + tree room
 
     placed: list[tuple[float, float, float, float]] = []   # props already put down
 
@@ -437,24 +437,26 @@ CAR_COLOURS = [(200, 40, 40), (230, 230, 232), (30, 30, 36), (60, 90, 170), (150
 
 def _marquee(bk, x0, x1, y, stripe):
     """A big hospitality marquee: white walls with doorways, a striped ridged roof and a row of
-    flags along the ridge."""
+    flags along the ridge. Taller the wider it is."""
     s = bk.surf
     w = x1 - x0
-    pygame.draw.rect(s, (236, 238, 240), (x0, y - 6, w, 6))
-    pygame.draw.line(s, (200, 204, 210), (x1 - 1, y - 6), (x1 - 1, y - 1))
+    wall, pitch = (7, 6) if w >= 34 else (6, 5)
+    pygame.draw.rect(s, (236, 238, 240), (x0, y - wall, w, wall))
+    pygame.draw.line(s, (200, 204, 210), (x1 - 1, y - wall), (x1 - 1, y - 1))
     for dx in range(4, w - 3, 7):                              # open doorways
         pygame.draw.line(s, (60, 60, 70), (x0 + dx, y - 3), (x0 + dx, y - 1))
-    for k in range(5):                                         # roof, stripes running down it
+    for k in range(pitch):                                     # roof, stripes running down it
         for dx in range(k, w + 2 - k):
-            bk.px(x0 - 1 + dx, y - 7 - k, stripe if (dx // 2) % 2 == 0 else (250, 250, 252))
+            bk.px(x0 - 1 + dx, y - wall - 1 - k, stripe if (dx // 2) % 2 == 0 else (250, 250, 252))
     for dx in range(0, w, 2):                                  # scalloped valance
-        bk.px(x0 + dx, y - 6, stripe)
-    for fx in (x0 + 5, (x0 + x1) // 2, x1 - 6):                # flags along the ridge
-        pygame.draw.line(s, (90, 90, 96), (fx, y - 12), (fx, y - 15))
+        bk.px(x0 + dx, y - wall, stripe)
+    ridge = y - wall - pitch
+    for fx in (x0 + 6, (x0 + x1) // 2, x1 - 7):                # flags along the ridge
+        pygame.draw.line(s, (90, 90, 96), (fx, ridge), (fx, ridge - 3))
         for k in range(1, 4):
-            bk.px(fx + k, y - 15, stripe)
+            bk.px(fx + k, ridge - 3, stripe)
             if k < 3:
-                bk.px(fx + k, y - 14, _shade(stripe, -30))
+                bk.px(fx + k, ridge - 2, _shade(stripe, -30))
     pygame.draw.line(s, (78, 110, 60), (x0, y + 1), (x1, y + 1))
 
 
