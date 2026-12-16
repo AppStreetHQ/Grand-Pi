@@ -260,14 +260,48 @@ class _Baker:
         gs = self.scn.get("grandstand_px")
         if not gs:
             return
-        x0, x1, gy = gs
-        pygame.draw.rect(self.surf, (60, 62, 80), (x0, gy - 8, x1 - x0, 7))
+        self.stand(gs[0], gs[1], gs[2], roof)
+
+    def _track_dist(self, x: float, y: float) -> float:
+        return min(math.hypot(px - x, py - y) for px, py, _ in self.coarse)
+
+    def stand(self, x0, x1, gy, roof, vertical=False):
+        """A grandstand of seated crowd under a roof strip, its seats facing the nearer side of the
+        track (the roof is the back). Horizontal: spans x0..x1, base at gy, 10 px deep.
+        vertical=True: x0 is its left edge, (x1, gy) its top and bottom, 9 px wide."""
         crowd = [(230, 60, 60), (240, 200, 60), (90, 160, 255), (240, 240, 240), (60, 200, 120), (40, 40, 50)]
-        for x in range(x0 + 1, x1):
-            for y in range(gy - 7, gy - 1):
-                if (x + y) % 2 == 0:
-                    self.surf.set_at((x, y), self.rnd.choice(crowd))
-        pygame.draw.rect(self.surf, roof, (x0, gy - 10, x1 - x0, 2))
+        s = self.surf
+        if not vertical:
+            cx = (x0 + x1) / 2
+            faces_down = self._track_dist(cx, gy + 8) < self._track_dist(cx, gy - 18)
+            pygame.draw.rect(s, (60, 62, 80), (x0, gy - 10, x1 - x0, 10))
+            seats = range(gy - 8, gy) if faces_down else range(gy - 10, gy - 2)
+            for x in range(x0 + 1, x1):
+                for y in seats:
+                    if (x + y) % 2 == 0:
+                        s.set_at((x, y), self.rnd.choice(crowd))
+            # roof at the back, a pale front rail on the track side
+            if faces_down:
+                pygame.draw.rect(s, roof, (x0, gy - 10, x1 - x0, 2))
+                pygame.draw.line(s, (200, 204, 214), (x0, gy - 1), (x1 - 1, gy - 1))
+            else:
+                pygame.draw.rect(s, roof, (x0, gy - 2, x1 - x0, 2))
+                pygame.draw.line(s, (200, 204, 214), (x0, gy - 10), (x1 - 1, gy - 10))
+        else:
+            x, y0, y1 = x0, x1, gy
+            cy = (y0 + y1) / 2
+            faces_right = self._track_dist(x + 16, cy) < self._track_dist(x - 8, cy)
+            pygame.draw.rect(s, (60, 62, 80), (x, y0, 9, y1 - y0))
+            for yy in range(y0 + 1, y1 - 1):
+                for xx in (range(x + 2, x + 8) if faces_right else range(x, x + 6)):
+                    if (xx + yy) % 2 == 0:
+                        s.set_at((xx, yy), self.rnd.choice(crowd))
+            if faces_right:
+                pygame.draw.rect(s, roof, (x, y0, 2, y1 - y0))
+                pygame.draw.line(s, (200, 204, 214), (x + 8, y0), (x + 8, y1 - 1))
+            else:
+                pygame.draw.rect(s, roof, (x + 7, y0, 2, y1 - y0))
+                pygame.draw.line(s, (200, 204, 214), (x, y0), (x, y1 - 1))
 
     def posts(self, every_m, light, pole):
         """Lamp posts along the circuit: small side-on street lamps set back past the runoff,

@@ -216,6 +216,27 @@ def draw(bk) -> None:
             return False
         return not any(a <= x <= c and b <= y <= d for a, b, c, d in keep)
 
+    # hardstanding concourses with spectators round grandstands outside the circuit
+    for st in stands:
+        if len(st) == 4:
+            x, y0, y1 = st[0], st[1], st[2]
+            pad = pygame.Rect(x - 6, y0 - 4, 21, y1 - y0 + 8)
+        else:
+            x0, x1, y = st
+            pad = pygame.Rect(x0 - 4, y - 16, x1 - x0 + 8, 22)
+        if (int(pad.centerx), int(pad.centery)) in infield:
+            continue
+        for yy in range(pad.top, pad.bottom):
+            for xx in range(pad.left, pad.right):
+                if 0 <= xx < TRACK_W and 0 <= yy < H and not bk.near(xx, yy, hw + 3.6):
+                    s.set_at((xx, yy), (176, 174, 166) if (xx + yy) % 7 else (164, 162, 154))
+        for _ in range(pad.w * pad.h // 14):
+            xx, yy = rnd.randrange(pad.left, pad.right), rnd.randrange(pad.top, pad.bottom)
+            if 0 <= xx < TRACK_W and 0 <= yy < H and not bk.near(xx, yy, hw + 4.5):
+                s.set_at((xx, yy), rnd.choice([(230, 60, 60), (240, 240, 240), (40, 40, 50), (60, 110, 200),
+                                               (240, 200, 60)]))
+        keep.append((pad.left, pad.top, pad.right, pad.bottom + 8))
+
     sprites = []
     for x, y in oaks:
         if free(x, y) and free(x, y - 7):
@@ -238,7 +259,7 @@ def draw(bk) -> None:
             for x in range(x0, x1 - 8, 11):
                 sprites.append((y, "marquee", (x, y)))
         if hp:
-            for dx, dy in ((-17, -6), (14, -6), (-15, 9), (13, 9)):
+            for dx, dy in ((-18, -6), (17, -6), (-18, 10), (17, 10)):
                 sprites.append((hp[1] + dy, "heli", (hp[0] + dx, hp[1] + dy)))
     if wing:
         sprites.append((wing[2], "wing", tuple(wing)))
@@ -253,15 +274,21 @@ def draw(bk) -> None:
         sprites.append((tw[1], "tower", (int(tw[0]), int(tw[1]))))
     if camp:
         x0, y0, x1, y1 = camp
-        for y in range(y0 + 6, y1, 8):
-            for x in range(x0 + 1, x1 - 8, 11):
-                if free(x + 4, y, -4) or True:
-                    if bk.near(x + 4, y - 2, hw + 5):
-                        continue
-                    if rnd.random() < 0.7:
-                        sprites.append((y, "caravan", (x + rnd.randint(0, 2), y)))
-                    elif rnd.random() < 0.8:
-                        sprites.append((y, "tent", (x + 3, y)))
+        for y in range(y0 + 6, y1, 7):
+            x = x0 + 1
+            while x < x1 - 8:
+                if bk.near(x + 4, y - 2, hw + 5):
+                    x += 6
+                    continue
+                r = rnd.random()
+                if r < 0.25:
+                    sprites.append((y, "caravan", (x + rnd.randint(0, 1), y)))
+                    x += 13
+                elif r < 0.9:
+                    sprites.append((y, "tent", (x + 3, y)))
+                    x += rnd.choice([7, 8, 9])
+                else:
+                    x += 6
     sprites.sort(key=lambda t: t[0])
     for _, kind, a in sprites:
         {"oak": _oak, "bale": _bale, "hangar": _hangar, "tower": _tower,
@@ -270,9 +297,9 @@ def draw(bk) -> None:
 
     for st in stands:
         if len(st) == 4:
-            _vstand(bk, st[0], st[1], st[2])
+            bk.stand(st[0], st[1], st[2], (200, 30, 50), vertical=True)
         else:
-            _stand(bk, *st)
+            bk.stand(st[0], st[1], st[2], (200, 30, 50))
     if not wing:
         bk.grandstand(roof=(200, 30, 50))
     bk.start_finish()
@@ -333,34 +360,31 @@ def _tower(bk, x, y):
 
 
 def _caravan(bk, x, y):
+    """A motorhome, side-on, nose to the right: boxy body, sleeper over the cab, sloping windscreen."""
     s = bk.surf
-    body = bk.rnd.choice([(240, 238, 228), (232, 226, 206), (226, 230, 236)])
-    stripe = bk.rnd.choice([(200, 60, 50), (60, 110, 170), (80, 140, 90), (210, 150, 50)])
-    pygame.draw.rect(s, body, (x, y - 4, 8, 4))
-    pygame.draw.line(s, stripe, (x, y - 2), (x + 7, y - 2))
-    bk.px(x + 2, y - 3, (70, 90, 110))
-    bk.px(x + 5, y - 3, (70, 90, 110))
-    bk.px(x + 3, y, (30, 30, 34))                                                 # wheel
-    bk.px(x + 8, y - 1, (120, 120, 120))                                          # tow hitch
-    pygame.draw.line(s, (80, 100, 64), (x, y + 1), (x + 8, y + 1))               # shadow
+    body = bk.rnd.choice([(240, 238, 228), (232, 228, 212), (226, 230, 236)])
+    stripe = bk.rnd.choice([(200, 60, 50), (60, 110, 170), (80, 140, 90), (210, 150, 50), (120, 120, 130)])
+    pygame.draw.rect(s, body, (x, y - 5, 9, 4))           # living box
+    pygame.draw.line(s, body, (x + 6, y - 6), (x + 9, y - 6))   # sleeper over the cab
+    pygame.draw.line(s, body, (x + 9, y - 4), (x + 10, y - 2))  # cab nose
+    bk.px(x + 10, y - 3, body)
+    bk.px(x + 9, y - 4, (70, 96, 120))                   # windscreen
+    pygame.draw.line(s, stripe, (x, y - 3), (x + 9, y - 3))
+    bk.px(x + 2, y - 4, (70, 90, 110))
+    bk.px(x + 4, y - 4, (70, 90, 110))
+    bk.px(x + 6, y - 2, _shade(body, -50))                # door
+    for wx in (x + 2, x + 8):                             # wheels
+        bk.px(wx, y - 1, (30, 30, 34))
+    bk.px(x + 10, y - 2, (250, 240, 200))                 # headlight
+    pygame.draw.line(s, (80, 100, 64), (x, y), (x + 10, y))     # shadow
 
 
 def _tent(bk, x, y):
-    c = bk.rnd.choice([(220, 90, 40), (60, 130, 200), (70, 150, 80), (230, 200, 60)])
+    c = bk.rnd.choice([(220, 90, 40), (60, 130, 200), (70, 150, 80), (230, 200, 60), (200, 50, 60),
+                       (150, 80, 170), (40, 170, 170), (240, 240, 236), (120, 140, 60)])
     for k in range(4):
         for dx in range(-3 + k, 4 - k):
             bk.px(x + dx, y - k, c if dx <= 0 else _shade(c, -40))
-
-
-def _stand(bk, x0, x1, gy):
-    s = bk.surf
-    pygame.draw.rect(s, (60, 62, 80), (x0, gy - 8, x1 - x0, 7))
-    crowd = [(230, 60, 60), (240, 200, 60), (90, 160, 255), (240, 240, 240), (60, 200, 120), (40, 40, 50)]
-    for x in range(x0 + 1, x1):
-        for y in range(gy - 7, gy - 1):
-            if (x + y) % 2 == 0:
-                s.set_at((x, y), bk.rnd.choice(crowd))
-    pygame.draw.rect(s, (200, 30, 50), (x0, gy - 10, x1 - x0, 2))
 
 
 def _marquee(bk, x, y):
@@ -409,15 +433,3 @@ def _wing(bk, x0, x1, y):
     pygame.draw.line(s, (90, 92, 98), (x0, y), (x1, y))
     for k in range(4, w - 2, 9):                                             # team banners on top
         bk.px(x0 + k, y - 4, bk.rnd.choice([(220, 40, 40), (40, 120, 220), (250, 200, 40), (40, 170, 90)]))
-
-
-def _vstand(bk, x, y0, y1):
-    """An upright grandstand beside a vertical stretch of track."""
-    s = bk.surf
-    pygame.draw.rect(s, (60, 62, 80), (x, y0, 8, y1 - y0))
-    crowd = [(230, 60, 60), (240, 200, 60), (90, 160, 255), (240, 240, 240), (60, 200, 120), (40, 40, 50)]
-    for yy in range(y0 + 1, y1 - 1):
-        for xx in range(x + 1, x + 7):
-            if (xx + yy) % 2 == 0:
-                s.set_at((xx, yy), bk.rnd.choice(crowd))
-    pygame.draw.rect(s, (200, 30, 50), (x + 7, y0, 2, y1 - y0))
