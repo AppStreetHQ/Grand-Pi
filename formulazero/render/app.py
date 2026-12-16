@@ -24,7 +24,7 @@ from ..sim.entities import default_entries
 from ..sim.race import DNF, RUNNING, Race
 from ..sim.track import load_track
 from .hud import Hud
-from .sprites import make_car_hires
+from .sprites import car_hires_pixel, make_car_hires, sc_hires_pixel
 from .trackhd import track_layer
 from .venue import TRACK_W, W, H, Projection, background
 
@@ -45,14 +45,17 @@ def _texture(renderer, surf, smooth: bool):
     return tex
 
 
-def _car_surface(body: str, accent: str, helmet: str, scale: float) -> pygame.Surface:
-    """Hi-res car sprite, cached on disk (drawing them is slow-ish on the Pi Zero)."""
-    key = hashlib.sha1(f"v1:{body}:{accent}:{helmet}:{scale:.3f}".encode()).hexdigest()[:16]
+def _car_surface(body: str, accent: str, helmet: str, scale: float, kind: str = "f1") -> pygame.Surface:
+    """Hi-res car sprite, cached on disk (drawing them is slow-ish on the Pi Zero).
+    kind "sc" is the Safety Car (a road-going sports coupe), otherwise a race car."""
+    tag = "v1" if kind == "f1" else f"{kind}-v1"
+    key = hashlib.sha1(f"{tag}:{body}:{accent}:{helmet}:{scale:.3f}".encode()).hexdigest()[:16]
     path = CACHE / f"{key}.png"
     try:
         return pygame.image.load(str(path))
     except (FileNotFoundError, pygame.error):
-        surf = make_car_hires(body, accent, helmet, scale)
+        surf = make_car_hires(body, accent, helmet, scale,
+                              pixel=sc_hires_pixel if kind == "sc" else car_hires_pixel)
         try:
             CACHE.mkdir(parents=True, exist_ok=True)
             pygame.image.save(surf, str(path))
@@ -82,7 +85,9 @@ class Display:
         self.bg_tex.blend_mode = 0   # opaque
         self.car_tex = {e.number: _texture(renderer, _car_surface(e.team.primary, e.team.accent, e.driver.helmet, scale), True)
                         for e in self.entries}
-        self.sc_tex = _texture(renderer, _car_surface("#e8e8e8", "#ff8c00", "#ff8c00", scale), True)
+        # two frames of the Safety Car, its light bar flashing between them
+        self.sc_tex = [_texture(renderer, _car_surface("#d8dce2", a, a, scale, kind="sc"), True)
+                       for a in ("#ff7a00", "#ffc428")]
         tri = pygame.Surface((5, 3), pygame.SRCALPHA)
         pygame.draw.polygon(tri, (255, 230, 90), [(0, 0), (4, 0), (2, 2)])
         self.lead_tex = _texture(renderer, tri, smooth=False)
@@ -174,10 +179,9 @@ class Display:
             car(self.car_tex[c.number], x, y, hd)
         ctl = race.control
         if ctl.sc_leader is not None:
-            x, y, hd = self.proj.at(race.car(ctl.sc_leader).s + 45.0, 0.0)
-            car(self.sc_tex, x, y, hd)
-            if int(race.t * 4) % 2:
-                box(x - 0.75, y - 0.75, 1.5, 1.5, (255, 160, 0, 255))
+            s_sc = race.car(ctl.sc_leader).s + 45.0
+            x, y, hd = self.proj.at(s_sc, race.line_at(s_sc))
+            car(self.sc_tex[int(race.t * 4) % 2], x, y, hd)
         lead = order[0]
         if lead.status == RUNNING:
             x, y, _ = self.proj.at(lead.s, lead.lateral)

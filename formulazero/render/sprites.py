@@ -136,7 +136,69 @@ def car_hires_pixel(lx: float, ly: float, body, accent, helmet):
     return None
 
 
-def make_car_hires(body_hex: str, accent_hex: str, helmet_hex: str, scale: float) -> pygame.Surface:
+def _sc_half_width(lx: float) -> float:
+    """Plan-view half-width of the Safety Car body: round nose, front arches, a pinched waist,
+    wide rear arches over the engine, rounded tail."""
+    pts = ((-5.3, 1.7), (-5.1, 2.3), (-4.4, 2.6), (-3.0, 2.7), (-1.6, 2.5), (-0.4, 2.3),
+           (1.2, 2.3), (2.6, 2.45), (3.6, 2.45), (4.6, 2.15), (5.1, 1.6), (5.3, 0.9))
+    if lx < pts[0][0] or lx > pts[-1][0]:
+        return -1.0
+    for (x0, w0), (x1, w1) in zip(pts, pts[1:]):
+        if lx <= x1:
+            return w0 + (w1 - w0) * (lx - x0) / (x1 - x0)
+    return -1.0
+
+
+def sc_hires_pixel(lx: float, ly: float, body, accent, _unused=None):
+    """The Safety Car: a classic rear-engined sports coupe from above (fictional, no badges):
+    round headlights in sloping front wings, short bonnet, windscreen, roof with a light bar,
+    a long fastback rear window over louvred engine cover, wide hips and a full-width tail light."""
+    ay = abs(ly)
+    hw = _sc_half_width(lx)
+    if lx >= 0.9 and 1.15 <= lx <= 1.55 and 2.2 <= ay <= 2.75:       # door mirrors
+        return _shade(body, -30)
+    if hw < 0 or ay > hw:
+        return None
+    edge = hw - ay
+    if edge < 0.18:
+        return _shade(body, -55)                                     # outline / shadowed sides
+    # round headlights set in the front wings
+    if (lx - 4.15) ** 2 + (ay - 1.55) ** 2 <= 0.5 ** 2:
+        return (255, 246, 214) if (lx - 4.25) ** 2 + (ay - 1.5) ** 2 <= 0.3 ** 2 else (150, 150, 160)
+    # full-width tail light
+    if -5.15 <= lx <= -4.85 and ay <= hw - 0.3:
+        return (200, 26, 34)
+    # windscreen, raked back
+    if 0.9 <= lx <= 2.0 and ay <= 1.75 - (lx - 0.9) * 0.25:
+        return (40, 52, 70) if ay > 0.25 or lx < 1.7 else (70, 86, 108)
+    # roof, with the light bar across it
+    if -1.1 <= lx < 0.9 and ay <= 1.65:
+        if 0.0 <= lx <= 0.5 and ay <= 1.45:
+            if lx < 0.07 or lx > 0.43 or ay > 1.36:
+                return (36, 36, 42)
+            other = (255, 196, 40) if accent[1] < 150 else (255, 122, 0)   # flashing pattern
+            return accent if int((ly + 1.45) / 0.58) % 2 == 0 else other
+        return _shade(body, 22) if ay < 0.9 else body
+    # long sloping rear window
+    if -2.7 <= lx < -1.1 and ay <= 1.45 - (-1.1 - lx) * 0.25:
+        return (40, 52, 70)
+    # louvred engine lid
+    if -4.6 <= lx < -2.7 and ay <= 1.05:
+        return _shade(body, -40) if (int((lx + 4.6) / 0.32) % 2 == 0 and lx < -3.2) else _shade(body, 10)
+    # wheel-arch highlights on the hips and front wings
+    if (-3.9 <= lx <= -2.1 or 2.6 <= lx <= 3.8) and edge < 0.6:
+        return _shade(body, 30)
+    # orange livery stripes down the sides
+    if 0.25 < edge < 0.5 and -2.0 < lx < 2.4:
+        return accent
+    # front bonnet dips between the raised wings
+    if 2.0 < lx < 4.9 and ay < 0.9:
+        return _shade(body, -12)
+    return _shade(body, 15) if ay < 0.35 else body
+
+
+def make_car_hires(body_hex: str, accent_hex: str, helmet_hex: str, scale: float,
+                   pixel=car_hires_pixel) -> pygame.Surface:
     """The car drawn at output resolution (scale = screen px per world px), facing +x, with
     anti-aliased edges. The GPU rotates it each frame, so cars turn and move smoothly."""
     body, accent, helmet = hex_rgb(body_hex), hex_rgb(accent_hex), hex_rgb(helmet_hex)
@@ -151,7 +213,7 @@ def make_car_hires(body_hex: str, accent_hex: str, helmet_hex: str, scale: float
                 for sx in range(n):
                     lx = (px + (sx + 0.5) / n) / scale - CAR_LEN / 2
                     ly = (py + (sy + 0.5) / n) / scale - CAR_WID / 2
-                    col = car_hires_pixel(lx, ly, body, accent, helmet)
+                    col = pixel(lx, ly, body, accent, helmet)
                     if col is not None:
                         hits += 1
                         acc[0] += col[0]

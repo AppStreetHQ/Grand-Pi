@@ -488,6 +488,10 @@ class Race:
             a.dev_target = a.lateral - self._line_at(a.s) - side * 0.15
             a.dev_until = self.t + PASS_TIME_S
 
+    def line_at(self, s: float) -> float:
+        """Racing line at lap distance s, in half-widths (for drawing)."""
+        return self._line_at(s)
+
     def _line_at(self, s: float) -> float:
         return self._line[self.track.idx(s % self.track.length)]
 
