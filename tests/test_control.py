@@ -11,15 +11,17 @@ class ControlTests(unittest.TestCase):
         for tid in ("neon-strip", "grauwald-ring"):
             r = Race(load_track(tid), default_entries(), laps=2, seed=1, hz=25)
             secs = r.control.sectors
-            self.assertTrue(3 <= len(secs) <= 8, (tid, len(secs)))      # a few posts, not one per bend
-            self.assertTrue({"corner", "straight"} <= {s.kind for s in secs})
+            self.assertTrue(3 <= len(secs) <= len(r.track.corners()), (tid, len(secs)))  # <= one per turn
             self.assertEqual(r.control.flags(), ["G"] * len(secs))
             n = r.track.n                                            # contiguous, whole lap covered
             for a, b in zip(secs, secs[1:] + secs[:1]):
                 self.assertEqual(a.end, b.start)
             self.assertEqual(sum((s.end - s.start) % n for s in secs), n)
-            for z in r.zones:                                        # every apex in a corner sector
-                self.assertEqual(secs[r.control.sector_at(z.apex_i)].kind, "corner", (tid, z.name))
+            for name, _, _, apex in r.track.corners():               # every turn has its post's sector
+                self.assertIn(name[1:], secs[r.control.sector_at(apex)].name.replace("T", " ").replace("/", " ").split()
+                              if "/" not in secs[r.control.sector_at(apex)].name else
+                              [str(k) for k in range(int(secs[r.control.sector_at(apex)].name.split("/")[0][1:]),
+                                                     int(secs[r.control.sector_at(apex)].name.split("/")[1]) + 1)], (tid, name))
 
     def test_safety_car_freezes_order_and_bunches(self):
         r = Race(load_track("grauwald-ring"), default_entries(), laps=12, seed=2, hz=25)

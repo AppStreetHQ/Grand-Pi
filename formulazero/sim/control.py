@@ -29,7 +29,7 @@ GREEN, VSC, VSC_ENDING, SC, SC_IN = "GREEN", "VSC", "VSC ENDING", "SC", "SC IN"
 
 CORNER_EXIT_M = 70         # a corner's marshal sector runs this far past the apex
 MIN_STRAIGHT_M = 120       # shorter gaps between corners are folded into the corner
-MIN_SECTOR_M = 450         # corners in quick succession share one marshal sector (one flag post)
+MIN_SECTOR_M = 250         # corners in quick succession share one marshal sector (one flag post)
 YELLOW_LIFT = 0.96         # speed factor through a yellow sector
 VSC_SPEED = 0.62           # VSC delta as a fraction of the car's normal speed
 SC_SPEED = 0.55            # leader behind the Safety Car
@@ -64,67 +64,34 @@ class Sector:
     mid: int
 
 
-def marshal_sectors(n: int, zones) -> tuple[list[Sector], list[int]]:
-    """Corner sectors from the braking zones, straights in between. Overlapping or close corners
-    become one sector, and short sections run together, so there are few posts (Nige: not too
-    many flag markers) but each yellow still covers the stretch around its incident."""
+def marshal_sectors(n: int, zones, corners=()) -> tuple[list[Sector], list[int]]:
+    """Marshal sectors, one flag post each, following the numbered turns: a post stands just
+    before each turn's braking point and its sector runs to the next post (the turn, its exit
+    and the straight after). Turns closer together than MIN_SECTOR_M share one post."""
     from .zones import LEAD_IN_M
-    if not zones:
-        return [Sector("LAP", "straight", 0, 0, n // 2)], [0] * n
-    base = min((z.brake_i - LEAD_IN_M) % n for z in zones)
-    # corners as [start, end, names] in lap metres from base, unwrapped so end may pass n
-    spans = []
-    for z in zones:
-        a = ((z.brake_i - LEAD_IN_M) % n - base) % n
-        b = a + (z.apex_i + CORNER_EXIT_M - (z.brake_i - LEAD_IN_M)) % n
-        spans.append([a, b, [z.name]])
-    spans.sort()
-    corners: list[list] = []
-    for a, b, nm in spans:                       # overlapping or near-touching corners: one sector
-        if corners and a <= corners[-1][1] + MIN_STRAIGHT_M:
-            c = corners[-1]
-            c[1] = max(c[1], b)
-            c[2] += [x for x in nm if x not in c[2]]
+    entries = []                                  # (entry index, turn name), in lap order
+    for name, a, b, apex in corners:
+        brakes = [z.brake_i for z in zones if z.name == name]
+        # the braking point, if the turn has one; a flat-out turn: a little before it starts
+        e = min(brakes, key=lambda bi: (apex - bi) % n) if brakes else a - 60
+        entries.append(((e - LEAD_IN_M) % n, name))
+    if not entries:                               # no turns at all: braking zones, or one sector
+        entries = [((z.brake_i - LEAD_IN_M) % n, z.name) for z in zones] or [(0, "LAP")]
+    entries.sort()
+    groups: list[list] = []                       # [start, [names]]
+    for e, name in entries:
+        if groups and (e - groups[-1][0]) % n < MIN_SECTOR_M:
+            groups[-1][1].append(name)
         else:
-            corners.append([a, b, nm])
-    if len(corners) > 1 and corners[-1][1] + MIN_STRAIGHT_M >= n + corners[0][0]:
-        last = corners.pop()                     # wraps round into the first corner
-        corners[0] = [last[0] - n, max(corners[0][1], last[1] - n), last[2] + [x for x in corners[0][2] if x not in last[2]]]
-    # sections: corner, straight, corner, ... (lap metres from base)
-    secs = []                                    # [start, end, kind, names]
-    for k, (a, b, nm) in enumerate(corners):
-        secs.append([a, b, "corner", nm])
-        na = corners[(k + 1) % len(corners)][0] + (n if k == len(corners) - 1 else 0)
-        if na > b:
-            secs.append([b, na, "straight", []])
-    # run the shortest section into its shorter neighbour until every section is a decent length:
-    # fewer posts, and each sector still a sensible stretch either side of its incident
-    merged = [list(x) for x in secs]
-    while len(merged) > 3:
-        k = min(range(len(merged)), key=lambda q: merged[q][1] - merged[q][0])
-        if merged[k][1] - merged[k][0] >= MIN_SECTOR_M:
-            break
-        p, q = (k - 1) % len(merged), (k + 1) % len(merged)
-        ln = lambda x: merged[x][1] - merged[x][0]
-        j2 = p if ln(p) <= ln(q) else q
-        a, b = (j2, k) if j2 == p else (k, j2)          # a comes just before b round the lap
-        A, B = merged[a], merged[b]
-        span_b = B[1] - B[0]
-        joined = [A[0], A[0] + (A[1] - A[0]) + span_b, "corner" if "corner" in (A[2], B[2]) else "straight",
-                  A[3] + [x for x in B[3] if x not in A[3]]]
-        merged[a] = joined
-        del merged[b]
+            groups.append([e, [name]])
+    if len(groups) > 1 and (groups[0][0] - groups[-1][0]) % n < MIN_SECTOR_M:
+        last = groups.pop()                       # the last turn runs into the first
+        groups[0] = [last[0], last[1] + groups[0][1]]
     out: list[Sector] = []
-    names = [nm for _, _, _, nm in merged]
-    for k, (a, b, kind, nm) in enumerate(merged):
-        if nm:
-            name = nm[0] if len(nm) == 1 else f"{nm[0]}/{nm[-1][1:]}"
-        else:                                    # a straight: named by the turns either side
-            before = next((names[(k - d) % len(merged)] for d in range(1, len(merged)) if names[(k - d) % len(merged)]), ["T?"])
-            after = next((names[(k + d) % len(merged)] for d in range(1, len(merged)) if names[(k + d) % len(merged)]), ["T?"])
-            name = f"{before[-1]}-{after[0]}"
-        start, end = (base + round(a)) % n, (base + round(b)) % n
-        out.append(Sector(name, kind, start, end, (start + round((b - a) / 2)) % n))
+    for k, (start, names) in enumerate(groups):
+        end = groups[(k + 1) % len(groups)][0]
+        name = names[0] if len(names) == 1 else f"{names[0]}/{names[-1][1:]}"
+        out.append(Sector(name, "corner", start, end, (start + ((end - start) % n or n) // 2) % n))
     smap = [0] * n
     for k, sec in enumerate(out):
         i = sec.start
@@ -140,7 +107,7 @@ class RaceControl:
     def __init__(self, race: "Race"):
         self.race = race
         tr = race.track
-        self.sectors, self._smap = marshal_sectors(tr.n, race.zones)
+        self.sectors, self._smap = marshal_sectors(tr.n, race.zones, tr.corners())
         self.yellow_until = [0.0] * len(self.sectors)
         self.mode = GREEN
         self.mode_until = 0.0
