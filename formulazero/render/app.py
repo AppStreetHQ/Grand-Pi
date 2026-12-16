@@ -1,30 +1,63 @@
 """The race display: runs the sim in real time (or faster) and draws it at 30 fps.
 
 On the Pi this goes straight to HDMI via SDL's KMS/DRM backend (no desktop needed); on a Mac it
-opens a window. The game draws at 480x270 and SDL scales it up with nearest-neighbour filtering.
+opens a window. Drawing is split in two, like PicoTank: the world and the HUD are pixel art drawn
+at 480x270 and scaled up by the GPU with nearest-neighbour filtering, while the cars (and the
+Safety Car) are hi-res sprites at the screen's native resolution, rotated and placed by the GPU
+with sub-pixel precision, so they glide around the pixel world.
 
 Keys: SPACE pause, UP/DOWN speed x2 / /2, R restart (new random race, or the same race again
 if a --seed was given), F fullscreen, Q/ESC quit.
 """
 from __future__ import annotations
 
+import hashlib
 import math
 import os
 import time
+from pathlib import Path
 
 import pygame
+from pygame._sdl2 import video
 
 from ..sim.entities import default_entries
 from ..sim.race import DNF, RUNNING, Race
 from ..sim.track import load_track
 from .hud import Hud
-from .sprites import make_car_sprites, sprite_for
+from .sprites import make_car_hires
 from .venue import TRACK_W, W, H, Projection, background
 
 FPS = 30
 PRE_GRID_S = 2.0       # show the grid before the lights
 LIGHT_STEP_S = 1.0     # one red light per second
 RESULTS_S = 30.0       # how long the results stay up in --loop mode
+HUD_HZ = 15            # the pixel HUD is redrawn and re-uploaded this often
+WINDOW_SCALE = 3       # windowed size: 480x270 x this
+CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "formulazero" / "cars"
+
+
+def _texture(renderer, surf, smooth: bool):
+    """Upload a surface; smooth = linear filtering (hi-res sprites), else nearest (pixel art)."""
+    os.environ["SDL_RENDER_SCALE_QUALITY"] = "1" if smooth else "0"   # read when the texture is made
+    tex = video.Texture.from_surface(renderer, surf)
+    tex.blend_mode = 1   # SDL_BLENDMODE_BLEND
+    return tex
+
+
+def _car_surface(body: str, accent: str, helmet: str, scale: float) -> pygame.Surface:
+    """Hi-res car sprite, cached on disk (drawing them is slow-ish on the Pi Zero)."""
+    key = hashlib.sha1(f"v1:{body}:{accent}:{helmet}:{scale:.3f}".encode()).hexdigest()[:16]
+    path = CACHE / f"{key}.png"
+    try:
+        return pygame.image.load(str(path))
+    except (FileNotFoundError, pygame.error):
+        surf = make_car_hires(body, accent, helmet, scale)
+        try:
+            CACHE.mkdir(parents=True, exist_ok=True)
+            pygame.image.save(surf, str(path))
+        except OSError:
+            pass
+        return surf
 
 
 class Display:
@@ -34,17 +67,21 @@ class Display:
         self.fixed_seed = seed is not None      # back-to-back testing: replay the same race
         self.entries = default_entries()
         self.proj = Projection(self.track)
-        self.bg = None
-        self.sprites = {}
         self.new_race(seed)
 
-    def prepare(self):
-        """Needs a display surface (for convert)."""
-        bg = background(self.track)
-        self.bg = bg.convert() if pygame.display.get_surface() else bg
-        for e in self.entries:
-            self.sprites[e.number] = make_car_sprites(e.team.primary, e.team.accent, e.driver.helmet)
-        self.sc_sprites = make_car_sprites("#e8e8e8", "#ff8c00", "#ff8c00")
+    def prepare(self, renderer, scale: float):
+        """Make the textures for this renderer; scale = screen px per world px."""
+        self.renderer, self.scale = renderer, scale
+        self.bg_tex = _texture(renderer, background(self.track), smooth=False)
+        self.car_tex = {e.number: _texture(renderer, _car_surface(e.team.primary, e.team.accent, e.driver.helmet, scale), True)
+                        for e in self.entries}
+        self.sc_tex = _texture(renderer, _car_surface("#e8e8e8", "#ff8c00", "#ff8c00", scale), True)
+        tri = pygame.Surface((5, 3), pygame.SRCALPHA)
+        pygame.draw.polygon(tri, (255, 230, 90), [(0, 0), (4, 0), (2, 2)])
+        self.lead_tex = _texture(renderer, tri, smooth=False)
+        self.hud_surf = pygame.Surface((W, H), pygame.SRCALPHA)
+        self.hud_tex = None
+        self.hud_at = -1.0
 
     def new_race(self, seed: int | None):
         self.race = Race(self.track, self.entries, laps=self.laps, seed=seed, grid=self.grid)
@@ -87,9 +124,28 @@ class Display:
             race.step()
 
     # ------------------------------------------------------------------ drawing
-    def draw(self, surf: pygame.Surface, now_real: float):
-        race = self.race
-        surf.blit(self.bg, (0, 0))
+    def draw(self, now_real: float, out_size: tuple[int, int]):
+        race, r = self.race, self.renderer
+        k = self.scale
+        ox = (out_size[0] - W * k) / 2          # letterbox if the screen isn't 16:9
+        oy = (out_size[1] - H * k) / 2
+        r.draw_color = (0, 0, 0, 255)
+        r.clear()
+        self.bg_tex.draw(dstrect=pygame.FRect(ox, oy, W * k, H * k))
+
+        def box(x, y, w, h, col):
+            r.draw_color = col
+            r.fill_rect(pygame.FRect(ox + x * k, oy + y * k, w * k, h * k))
+
+        def car(tex, x, y, heading):
+            w, h = tex.width, tex.height
+            tex.draw(dstrect=pygame.FRect(ox + x * k - w / 2, oy + y * k - h / 2, w, h),
+                     angle=math.degrees(heading), origin=(w / 2, h / 2))
+
+        # marshal posts: a green or yellow square per section
+        for (x, y), fl in zip(self.flag_posts, race.control.flags()):
+            box(x - 3, y - 3, 6, 6, (15, 15, 20, 255))
+            box(x - 2, y - 2, 4, 4, (255, 220, 0, 255) if fl == "Y" else (40, 200, 80, 255))
         # retired cars parked off the circuit, with a marshal's yellow flag
         for c in race.cars:
             if c.status == DNF:
@@ -97,15 +153,9 @@ class Display:
                     x, y, hd = self.proj.at(c.s % self.track.length, 2.4)
                     self.parked[c.number] = (x, y, hd + 0.9)
                 x, y, hd = self.parked[c.number]
-                spr = sprite_for(self.sprites[c.number], hd)
-                surf.blit(spr, (x - spr.get_width() / 2, y - spr.get_height() / 2))
-                fx, fy = int(x + 6), int(y - 2)
-                pygame.draw.line(surf, (200, 200, 200), (fx, fy - 5), (fx, fy))
-                pygame.draw.rect(surf, (255, 220, 0), (fx + 1, fy - 5, 3, 3))
-        # marshal posts: a green or yellow square per corner and straight
-        for (x, y), fl in zip(self.flag_posts, race.control.flags()):
-            pygame.draw.rect(surf, (15, 15, 20), (x - 3, y - 3, 6, 6))
-            pygame.draw.rect(surf, (255, 220, 0) if fl == "Y" else (40, 200, 80), (x - 2, y - 2, 4, 4))
+                car(self.car_tex[c.number], x, y, hd)
+                box(x + 6, y - 7, 0.5, 5, (200, 200, 200, 255))
+                box(x + 6.5, y - 7, 3, 2.5, (255, 220, 0, 255))
         # cars on track, back of the field first so leaders draw on top
         order = race.order()
         for c in reversed(order):
@@ -114,48 +164,69 @@ class Display:
             if c.in_pit:
                 continue   # no pit lane drawn in v1: the car is simply away from the track
             x, y, hd = self.proj.at(c.s, c.lateral)
-            spr = sprite_for(self.sprites[c.number], hd)
-            surf.blit(spr, (round(x - spr.get_width() / 2), round(y - spr.get_height() / 2)))
+            car(self.car_tex[c.number], x, y, hd)
         ctl = race.control
         if ctl.sc_leader is not None:
-            sc_s = race.car(ctl.sc_leader).s + 45.0
-            x, y, hd = self.proj.at(sc_s, 0.0)
-            spr = sprite_for(self.sc_sprites, hd)
-            surf.blit(spr, (round(x - spr.get_width() / 2), round(y - spr.get_height() / 2)))
+            x, y, hd = self.proj.at(race.car(ctl.sc_leader).s + 45.0, 0.0)
+            car(self.sc_tex, x, y, hd)
             if int(race.t * 4) % 2:
-                pygame.draw.rect(surf, (255, 160, 0), (round(x) - 1, round(y) - 1, 2, 2))
+                box(x - 0.75, y - 0.75, 1.5, 1.5, (255, 160, 0, 255))
         lead = order[0]
         if lead.status == RUNNING:
             x, y, _ = self.proj.at(lead.s, lead.lateral)
-            pygame.draw.polygon(surf, (255, 230, 90), [(x - 2, y - 12), (x + 2, y - 12), (x, y - 10)])
-        self.hud.banner(surf)
-        self.hud.tower(surf)
-        self.hud.ticker_line(surf, now_real)
-        # start sequence / results
+            self.lead_tex.draw(dstrect=pygame.FRect(ox + (x - 2.5) * k, oy + (y - 13) * k, 5 * k, 3 * k))
+        # the pixel HUD, redrawn a few times a second
+        if self.hud_tex is None or now_real - self.hud_at >= 1.0 / HUD_HZ or now_real < self.hud_at:
+            self._draw_hud(now_real)
+            self.hud_at = now_real
+        self.hud_tex.draw(dstrect=pygame.FRect(ox, oy, W * k, H * k))
+
+    def _draw_hud(self, now_real: float):
+        s = self.hud_surf
+        s.fill((0, 0, 0, 0))
+        race = self.race
+        self.hud.banner(s)
+        self.hud.tower(s)
+        self.hud.ticker_line(s, now_real)
         if self.phase_t < PRE_GRID_S + 5 * LIGHT_STEP_S + 0.6:
             lit = max(0, min(5, int((self.phase_t - PRE_GRID_S) / LIGHT_STEP_S) + 1)) if self.phase_t >= PRE_GRID_S else 0
             out = self.phase_t >= PRE_GRID_S + 5 * LIGHT_STEP_S
-            self.hud.start_lights(surf, lit, out)
+            self.hud.start_lights(s, lit, out)
         elif race.finished:
-            self.hud.results(surf)
+            self.hud.results(s)
+        if self.hud_tex is None:
+            self.hud_tex = _texture(self.renderer, s, smooth=False)
+        else:
+            self.hud_tex.update(s)
+
+
+def _scale_for(size: tuple[int, int]) -> float:
+    return min(size[0] / W, size[1] / H)
 
 
 def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, loop=False,
         grid="pace", show_fps=False) -> int:
+    if os.environ.get("SDL_VIDEODRIVER") == "kmsdrm":
+        # Pi Zero 2 W (vc4, Mesa): without these the frames never reach HDMI and the screen stays black
+        os.environ.setdefault("SDL_RENDER_DRIVER", "opengles2")
+        os.environ.setdefault("SDL_VIDEO_DOUBLE_BUFFER", "1")
     pygame.display.init()
     pygame.font.init()
-    flags = pygame.SCALED | (pygame.FULLSCREEN if fullscreen else 0)
-    screen = pygame.display.set_mode((W, H), flags, vsync=1)
-    pygame.display.set_caption("FormulaZero")
+    window = video.Window("FormulaZero", size=(W * WINDOW_SCALE, H * WINDOW_SCALE),
+                          fullscreen_desktop=fullscreen)
+    renderer = video.Renderer(window, vsync=True)
     pygame.mouse.set_visible(not fullscreen)
     d = Display(track_id, laps, seed, speed, grid)
-    d.prepare()
+    size = window.size
+    d.prepare(renderer, _scale_for(size))
     clock = pygame.time.Clock()
     paused = False
+    fps_font = d.hud.f.small
     while True:
         real_dt = clock.tick(FPS) / 1000.0
         for ev in pygame.event.get():
-            if ev.type == pygame.QUIT or (ev.type == pygame.KEYDOWN and ev.key in (pygame.K_q, pygame.K_ESCAPE)):
+            if ev.type in (pygame.QUIT, pygame.WINDOWCLOSE) or \
+                    (ev.type == pygame.KEYDOWN and ev.key in (pygame.K_q, pygame.K_ESCAPE)):
                 pygame.quit()
                 return 0
             if ev.type == pygame.KEYDOWN:
@@ -168,29 +239,39 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                 elif ev.key == pygame.K_r:
                     d.new_race(d.seed if d.fixed_seed else None)
                 elif ev.key == pygame.K_f:
-                    pygame.display.toggle_fullscreen()
+                    fullscreen = not fullscreen
+                    if fullscreen:
+                        window.set_fullscreen(desktop=True)
+                    else:
+                        window.set_windowed()
+        if window.size != size:                      # resized / fullscreen toggled: new car sprites
+            size = window.size
+            d.prepare(renderer, _scale_for(size))
         if not paused:
             d.advance(min(real_dt, 0.1))
         if loop and d.finished_at and time.monotonic() - d.finished_at > RESULTS_S:
             d.new_race(d.seed if d.fixed_seed else None)
-        d.draw(screen, time.monotonic())
+        d.draw(time.monotonic(), size)
         if show_fps:
-            pygame.draw.rect(screen, (0, 0, 0), (TRACK_W - 64, 4, 60, 10))
-            screen.blit(d.hud.f.small.render(f"{clock.get_fps():4.1f}fps x{d.speed:g}", False, (0, 255, 0)),
-                        (TRACK_W - 62, 2))
-        pygame.display.flip()
+            img = fps_font.render(f"{clock.get_fps():4.1f}fps x{d.speed:g}", False, (0, 255, 0), (0, 0, 0))
+            tex = _texture(renderer, img, smooth=False)
+            k = d.scale
+            tex.draw(dstrect=pygame.FRect((TRACK_W - 64) * k, 4 * k, img.get_width() * k, img.get_height() * k))
+        renderer.present()
 
 
 def screenshots(track_id: str, times: list[float], out_dir: str, laps=None, seed=1, grid="pace",
                 scale: int = 4) -> list[str]:
-    """Headless: run the race and save frames at the given race times (negative = start lights)."""
+    """Headless: run the race and save frames at the given race times (negative = start lights),
+    rendered exactly as on screen at 480x270 x scale."""
     os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
     pygame.display.init()
     pygame.font.init()
-    pygame.display.set_mode((W, H))
+    size = (W * scale, H * scale)
+    window = video.Window("FormulaZero", size=size, hidden=True)
+    renderer = video.Renderer(window)
     d = Display(track_id, laps, seed, 1.0, grid)
-    d.prepare()
-    surf = pygame.Surface((W, H))
+    d.prepare(renderer, float(scale))
     paths = []
     start_t = PRE_GRID_S + 5 * LIGHT_STEP_S + 0.6
     real = 0.0
@@ -204,9 +285,10 @@ def screenshots(track_id: str, times: list[float], out_dir: str, laps=None, seed
                 real += d.race.dt
                 if int(d.race.t * 50) % 25 == 0:
                     d.hud.ticker.update(d.race, real)   # keep the ticker paced in race time
-        d.draw(surf, real)
+        d.hud_tex = None                                  # force a fresh HUD for this frame
+        d.draw(real, size)
         p = os.path.join(out_dir, f"{track_id}-{k:02d}-t{int(t)}.png")
-        pygame.image.save(pygame.transform.scale(surf, (W * scale, H * scale)), p)
+        pygame.image.save(renderer.to_surface(), p)
         paths.append(p)
     pygame.quit()
     return paths

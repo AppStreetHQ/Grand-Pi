@@ -63,3 +63,100 @@ def make_car_sprites(body_hex: str, accent_hex: str, helmet_hex: str) -> list[py
 def sprite_for(sprites: list[pygame.Surface], heading: float) -> pygame.Surface:
     k = int(round(heading / (2 * math.pi) * ANGLES)) % ANGLES
     return sprites[k]
+
+
+# ---------------------------------------------------------------- hi-res cars
+CAR_LEN, CAR_WID = 13.0, 8.0     # canvas around the silhouette, in world pixels
+SUBSAMPLES = 3                    # per axis, for smooth (anti-aliased) edges
+
+
+def _rrect(lx, ly, x0, x1, y0, y1, r):
+    """Inside an axis-aligned rectangle with rounded corners (radius r)?"""
+    if not (x0 <= lx <= x1 and y0 <= ly <= y1):
+        return False
+    cx = min(max(lx, x0 + r), x1 - r)
+    cy = min(max(ly, y0 + r), y1 - r)
+    return (lx - cx) ** 2 + (ly - cy) ** 2 <= r * r
+
+
+def _shade(c, d):
+    return tuple(max(0, min(255, v + d)) for v in c)
+
+
+def car_hires_pixel(lx: float, ly: float, body, accent, helmet):
+    """A more detailed plan view of the same car for hi-res drawing (lx forward, ly right, in
+    world pixels; same footprint as car_pixel): tapered nose, rounded tyres, suspension arms,
+    coke-bottle sidepods, cockpit, helmet and T-cam."""
+    ay = abs(ly)
+    dark = tuple(v // 3 for v in body)
+    # front wing with dark endplates
+    if 5.0 <= lx <= 6.2 and ay <= 3.3:
+        if ay >= 3.0 or lx >= 6.0:
+            return (30, 30, 36)
+        return accent
+    # tyres
+    if _rrect(lx, ay, 2.2, 4.3, 2.0, 3.25, 0.45) or _rrect(lx, ay, -4.9, -2.4, 2.0, 3.55, 0.5):
+        return (58, 58, 64) if abs(ay - 2.6) < 0.12 else TYRE
+    # suspension arms
+    if ay <= 2.05 and (abs(lx - 3.0) < 0.12 or abs(lx - 3.6) < 0.12 or abs(lx + 3.3) < 0.12 or abs(lx + 3.9) < 0.12):
+        return (40, 40, 46)
+    # nose: tapers to a rounded tip
+    if 1.0 <= lx <= 5.4:
+        hw = 0.95 - (lx - 1.0) / 4.4 * 0.55
+        if ay <= hw:
+            return _shade(body, 40) if ay < 0.2 else body
+    if 5.4 < lx <= 5.75 and (lx - 5.4) ** 2 + ly * ly <= 0.4 ** 2:
+        return body
+    # cockpit, helmet, halo
+    if (lx - 0.25) ** 2 / 1.1 ** 2 + ly ** 2 / 0.72 ** 2 <= 1.0:
+        if (lx - 0.05) ** 2 + ly ** 2 <= 0.5 ** 2:
+            return _shade(helmet, 50) if lx > 0.25 and ly < -0.1 else helmet
+        return COCKPIT
+    # T-cam / airbox, in the helmet colour
+    if -2.0 <= lx <= -1.2 and ay <= 0.38:
+        return helmet
+    # sidepods: coke-bottle shape
+    if -3.7 <= lx <= 1.0:
+        if lx > -0.6:
+            hw = 1.0 + (1.0 - lx) / 1.6 * 0.9
+        elif lx > -2.2:
+            hw = 1.9
+        else:
+            hw = 1.9 - (-2.2 - lx) / 1.5 * 1.0
+        if ay <= hw:
+            if ay > hw - 0.25:
+                return _shade(body, -35)
+            return _shade(body, 25) if 0.9 < ay < 1.3 and lx < 0.2 else body
+    # engine cover
+    if -5.0 <= lx < -3.7 and ay <= 0.9 - (-3.7 - lx) / 1.3 * 0.35:
+        return _shade(body, 30) if ay < 0.15 else body
+    # rear wing with endplates
+    if -6.2 <= lx < -5.0 and ay <= 2.9:
+        return (30, 30, 36) if ay >= 2.65 else dark
+    return None
+
+
+def make_car_hires(body_hex: str, accent_hex: str, helmet_hex: str, scale: float) -> pygame.Surface:
+    """The car drawn at output resolution (scale = screen px per world px), facing +x, with
+    anti-aliased edges. The GPU rotates it each frame, so cars turn and move smoothly."""
+    body, accent, helmet = hex_rgb(body_hex), hex_rgb(accent_hex), hex_rgb(helmet_hex)
+    w, h = max(4, round(CAR_LEN * scale)), max(4, round(CAR_WID * scale))
+    surf = pygame.Surface((w, h), pygame.SRCALPHA)
+    n = SUBSAMPLES
+    for py in range(h):
+        for px in range(w):
+            acc = [0, 0, 0]
+            hits = 0
+            for sy in range(n):
+                for sx in range(n):
+                    lx = (px + (sx + 0.5) / n) / scale - CAR_LEN / 2
+                    ly = (py + (sy + 0.5) / n) / scale - CAR_WID / 2
+                    col = car_hires_pixel(lx, ly, body, accent, helmet)
+                    if col is not None:
+                        hits += 1
+                        acc[0] += col[0]
+                        acc[1] += col[1]
+                        acc[2] += col[2]
+            if hits:
+                surf.set_at((px, py), (acc[0] // hits, acc[1] // hits, acc[2] // hits, 255 * hits // (n * n)))
+    return surf
