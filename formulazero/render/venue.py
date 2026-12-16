@@ -60,6 +60,86 @@ class Projection:
         return px - math.sin(hd) * off, py + math.cos(hd) * off, hd
 
 
+# Retirement bays: clear patches of runoff beside the track (no buildings or trees) where a car
+# that stops is parked, so it stays easy to see. Placed automatically about every BAY_EVERY_M on
+# the outside of a bend where there's room; a track can list its own in track.json as
+# render.scenery.bays = [[lap metres, side], ...] (side +1 right / -1 left of the direction of travel).
+BAY_EVERY_M = 450.0
+BAY_R = 7.0               # radius of the clear patch (world px)
+BAY_OFF = 6.5             # its centre, this far outside the track edge (world px)
+
+
+def retirement_bays(track: Track) -> list[tuple[float, float, float, float]]:
+    """(lap metres, x, y, heading) of each bay centre, in world px."""
+    proj = Projection(track)
+    hw = proj.half_w
+    scn = (track.render or {}).get("scenery", {})
+
+    def centre(sm, side):
+        x, y, hd = proj.at(sm % track.length)
+        d = hw + BAY_OFF
+        return x - math.sin(hd) * d * side, y + math.cos(hd) * d * side, hd
+
+    if "bays" in scn:
+        return [(sm,) + centre(sm, side) for sm, side in scn["bays"]]
+    pts = [proj.at(i)[:2] for i in range(0, track.n, 4)]
+    gs = scn.get("grandstand_px")
+
+    def ok(x, y):
+        if not (BAY_R + 2 <= x <= TRACK_W - BAY_R - 2 and BAY_R + 22 <= y <= 230 - BAY_R):
+            return False                    # on the map, clear of the banner and the ticker
+        if gs and gs[0] - BAY_R - 4 <= x <= gs[1] + BAY_R + 4 and gs[2] - 12 - BAY_R <= y <= gs[2] + BAY_R + 2:
+            return False
+        lim = (hw + BAY_OFF - 0.5) ** 2    # no nearer any part of the circuit than its own edge
+        return all((px - x) ** 2 + (py - y) ** 2 >= lim for px, py in pts)
+
+    bays, last = [], -1e9
+    for sm in range(0, int(track.length), 25):
+        if sm - last < BAY_EVERY_M or track.length - sm + (bays[0][0] if bays else 0) < BAY_EVERY_M * 0.6:
+            continue
+        outside = -1.0 if track.curvature[track.idx(sm)] > 0 else 1.0
+        for side in (outside, -outside):
+            x, y, hd = centre(sm, side)
+            if ok(x, y):
+                bays.append((float(sm), x, y, hd))
+                last = sm
+                break
+    return bays
+
+
+def turn_labels(bg: pygame.Surface, track: Track, zones) -> pygame.Surface:
+    """A copy of the background with small turn numbers (T1, T2... as commentary uses) just off
+    the track by each apex: on the inside of the bend if there's room there, else the outside."""
+    from .hud import Fonts, text          # (hud imports this module)
+    font = Fonts().small
+    out = bg.copy()
+    proj = Projection(track)
+    hw = proj.half_w
+    pts = [proj.at(i)[:2] for i in range(0, track.n, 4)]
+    bays = [(x, y) for _, x, y, _ in retirement_bays(track)]
+    placed: list[tuple[float, float]] = []
+    for z in zones:
+        inside = 1.0 if track.curvature[z.apex_i] > 0 else -1.0
+        img_w, img_h = font.size(z.name)
+        for side, dist in [(inside, hw + d) for d in (5, 8, 11)] + [(-inside, hw + d) for d in (12, 15)]:
+            x, y, hd = proj.at(z.apex_i)
+            cx, cy = x - math.sin(hd) * dist * side, y + math.cos(hd) * dist * side
+            r = max(img_w, img_h) / 2 + 1
+            if not (r <= cx <= TRACK_W - r and 22 + r <= cy <= 232 - r):
+                continue
+            if any((px - cx) ** 2 + (py - cy) ** 2 < (hw + r - 0.5) ** 2 for px, py in pts):
+                continue
+            if any((bx - cx) ** 2 + (by - cy) ** 2 < (BAY_R + r) ** 2 for bx, by in bays + placed):
+                continue
+            tx, ty = round(cx - img_w / 2), round(cy - img_h / 2) - 1
+            for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                text(out, font, z.name, (14, 14, 24), (tx + dx, ty + dy))
+            text(out, font, z.name, (200, 204, 220), (tx, ty))
+            placed.append((cx, cy))
+            break
+    return out
+
+
 def _shade(c, d):
     return tuple(max(0, min(255, v + d)) for v in c)
 
@@ -76,8 +156,13 @@ class _Baker:
         self.pts = [self.proj.xy(track.xs[i], track.ys[i]) + (i,) for i in range(0, n, step)]
         self.coarse = self.pts[::4]
         self.half = self.proj.half_w
+        self.bays = [(x, y) for _, x, y, _ in retirement_bays(track)]
 
     def near(self, x: float, y: float, r: float) -> bool:
+        """Is (x, y) within r of the circuit, or inside a retirement bay (keep scenery off both)?"""
+        for bx, by in self.bays:
+            if (bx - x) ** 2 + (by - y) ** 2 < (BAY_R + 2) ** 2:
+                return True
         r2 = r * r
         for px, py, _ in self.coarse:
             if (px - x) ** 2 + (py - y) ** 2 < r2:
@@ -102,6 +187,8 @@ class _Baker:
             if abs(self.track.curvature[i]) > 1 / 160:
                 col = (220, 40, 50) if (i // 30) % 2 else (240, 240, 240)
                 d.circle(self.surf, col, (x, y), kerb_r)
+        for x, y in self.bays:                       # clear runoff pads for stopped cars
+            d.circle(self.surf, runoff, (x, y), BAY_R)
         for x, y, _ in self.pts:
             d.circle(self.surf, asphalt, (x, y), hw)
         for x, y, _ in self.pts[::3]:

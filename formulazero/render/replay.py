@@ -59,7 +59,7 @@ class Incidents:
     @staticmethod
     def _boxes(pts) -> list[tuple[float, float, int]]:
         """Candidate inset positions (top-left, world px) with how much circuit each would hide."""
-        cands = [(4, 24), (TRACK_W - BOX_W - 4, 4), (TRACK_W - BOX_W - 4, H - BOX_H - 22),
+        cands = [(4, 40), (TRACK_W - BOX_W - 4, 4), (TRACK_W - BOX_W - 4, H - BOX_H - 22),
                  (4, H - BOX_H - 22), ((TRACK_W - BOX_W) / 2, 4)]
         out = []
         for x, y in cands:

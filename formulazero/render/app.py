@@ -28,7 +28,7 @@ from .sprites import car_hires_pixel, make_car_hires, sc_hires_pixel
 from .trackhd import track_layer
 from .replay import BOX_H, BOX_W, BURST_PX, BURST_S, ZOOM, Incidents, burst_surface
 from ..sim.line import half_width_m
-from .venue import TRACK_W, W, H, Projection, background
+from .venue import TRACK_W, W, H, Projection, background, retirement_bays, turn_labels
 
 FPS = 30
 PRE_GRID_S = 2.0       # show the grid before the lights
@@ -83,7 +83,7 @@ class Display:
         # Pixel-art venue scaled up (nearest) with the hi-res track surface on top, baked into
         # one opaque screen-size texture: no extra draw or blending per frame on the Pi's GPU.
         size = (round(W * scale), round(H * scale))
-        world = pygame.transform.scale(background(self.track), size)
+        world = pygame.transform.scale(turn_labels(background(self.track), self.track, self.race.zones), size)
         world.blit(track_layer(self.track, scale), (0, 0))
         self.bg_tex = _texture(renderer, world, smooth=False)
         self.bg_tex.blend_mode = 0   # opaque
@@ -112,7 +112,24 @@ class Display:
         self.max_slope = 0.25 / half_width_m(self.track)
         self.drawn_at = None
         self.flag_posts = self._flag_posts()
+        self.bays = retirement_bays(self.track)
         self.incidents = Incidents([self.proj.at(i)[:2] for i in range(0, self.track.n, 10)])
+
+    def _park(self, s: float) -> tuple[float, float, float]:
+        """Where a stopped car is put: the next retirement bay it could roll to (or the nearest),
+        angled off the track, nudged along if another car is already there."""
+        L = self.track.length
+        if not self.bays:
+            x, y, hd = self.proj.at(s, 2.4)
+            return x, y, hd + 0.9, None
+        ahead = [b for b in self.bays if (b[0] - s) % L < 250.0]
+        bay = min(ahead, key=lambda b: (b[0] - s) % L) if ahead else \
+            min(self.bays, key=lambda b: min((b[0] - s) % L, (s - b[0]) % L))
+        n = sum(1 for p in self.parked.values() if p[3] == bay[0])
+        _, x, y, hd = bay
+        x += math.cos(hd) * (n % 3 - 1) * 5 * (1 if n else 0)
+        y += math.sin(hd) * (n % 3 - 1) * 5 * (1 if n else 0)
+        return x, y, hd + 0.5, bay[0]
 
     def _flag_posts(self) -> list[tuple[int, int]]:
         """Screen position of each marshal sector's flag post: at the start of the sector (warning
@@ -193,9 +210,8 @@ class Display:
         for c in race.cars:
             if c.status == DNF:
                 if c.number not in self.parked:
-                    x, y, hd = self.proj.at(c.s % self.track.length, 2.4)
-                    self.parked[c.number] = (x, y, hd + 0.9)
-                x, y, hd = self.parked[c.number]
+                    self.parked[c.number] = self._park(c.s % self.track.length)
+                x, y, hd = self.parked[c.number][:3]
                 car(self.car_tex[c.number], x, y, hd)
                 box(x + 6, y - 7, 0.5, 5, (200, 200, 200, 255))
                 box(x + 6.5, y - 7, 3, 2.5, (255, 220, 0, 255))
