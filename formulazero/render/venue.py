@@ -3,7 +3,7 @@
 The result is cached as ``tracks/<id>/background.png`` so the Pi only pays for it once. Hand-drawn
 art can replace that file later; the renderer just loads whatever is there.
 Scenery styles are procedural for now: ``neon-city`` (night street circuit), ``forest`` and
-``harbour-town`` / ``riviera`` / ``caspian`` (waterfront street circuits, in scenery_harbour.py).
+``airfield`` (scenery_airfield.py), ``harbour-town`` / ``riviera`` / ``caspian`` (waterfront street circuits, in scenery_harbour.py).
 """
 from __future__ import annotations
 
@@ -30,6 +30,7 @@ CIRCUIT = {
     "harbour-town": dict(runoff=(138, 140, 148), barrier=(226, 228, 234), asphalt=(56, 58, 66), sheen=(64, 66, 76)),
     "riviera": dict(runoff=(138, 140, 148), barrier=(226, 228, 234), asphalt=(56, 58, 66), sheen=(64, 66, 76)),
     "caspian": dict(runoff=(138, 140, 148), barrier=(226, 228, 234), asphalt=(56, 58, 66), sheen=(64, 66, 76)),
+    "airfield": dict(runoff=(150, 150, 146), barrier=(220, 222, 228), asphalt=(58, 60, 66), sheen=(66, 68, 74)),
 }
 DEFAULT_CIRCUIT = CIRCUIT["neon-city"]
 
@@ -429,11 +430,12 @@ class _Baker:
 
     def bake(self) -> pygame.Surface:
         style = self.scn.get("style", "neon-city")
-        from . import scenery_harbour
+        from . import scenery_airfield, scenery_harbour
         styles = {"neon-city": self.neon_city, "forest": self.forest,
                   "harbour-town": lambda: scenery_harbour.draw(self, "harbour-town"),
                   "riviera": lambda: scenery_harbour.draw(self, "riviera"),
-                  "caspian": lambda: scenery_harbour.draw(self, "caspian")}
+                  "caspian": lambda: scenery_harbour.draw(self, "caspian"),
+                  "airfield": lambda: scenery_airfield.draw(self)}
         styles.get(style, self.neon_city)()
         return self.surf
 

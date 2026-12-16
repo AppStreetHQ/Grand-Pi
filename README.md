@@ -21,6 +21,7 @@ python3 -m formulazero sim                      # Neon Strip, full distance, liv
 python3 -m formulazero sim --track grauwald-ring --laps 10 --seed 42 --speed 50
 python3 -m formulazero sim --track harbour       # Moneyco GP: tight harbour street circuit
 python3 -m formulazero sim --track boulevard     # Blaze Bay GP: long seafront straight, twisty old town
+python3 -m formulazero sim --track airfield      # Drizzleton GP: fast old-airfield circuit
 python3 -m formulazero sim --fast --quiet       # just the results
 python3 -m formulazero batch --races 20 --laps 15   # balancing: points/wins/podiums over many seeds
 python3 -m formulazero track check              # validate every track folder
