@@ -33,6 +33,7 @@ from .zones import find_zones, reference_profile
 from .line import half_width_m, racing_line
 
 POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1]
+FL_POINT = 1          # bonus for the fastest lap, if that driver finishes in the points
 
 FUEL_START_KG = 105.0
 FUEL_PACE_PER_KG = 0.00030     # speed factor lost per kg of fuel
@@ -923,6 +924,8 @@ class Race:
         rows = self.tower()
         for i, r in enumerate(rows):
             r["points"] = POINTS[i] if i < len(POINTS) and r["status"] == FINISHED else 0
+            if r["fastest"] and r["points"]:
+                r["points"] += FL_POINT
         return rows
 
     def leader_lap(self) -> int:

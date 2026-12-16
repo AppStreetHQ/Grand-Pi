@@ -1,0 +1,66 @@
+import os
+import tempfile
+import unittest
+
+from formulazero.sim.championship import Championship, Standing, _rank
+from formulazero.sim.race import Race
+from formulazero.sim.track import load_track
+
+
+class ChampionshipTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls._old = os.environ.get("FZ_DATA")
+        os.environ["FZ_DATA"] = cls.tmp.name
+        cls.champ = Championship.load("season-1")
+        cls.races = []
+        for seed in (3, 4):
+            rnd, tid = cls.champ.next_round()
+            race = Race(load_track(tid), cls.champ.entries(), laps=2, seed=seed, hz=25)
+            race.run()
+            cls.champ.record(race)
+            cls.races.append(race)
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls._old is None:
+            os.environ.pop("FZ_DATA", None)
+        else:
+            os.environ["FZ_DATA"] = cls._old
+        cls.tmp.cleanup()
+
+    def test_calendar_order(self):
+        self.assertEqual([r["track"] for r in self.champ.rounds], self.champ.season.calendar[:2])
+        self.assertEqual(self.champ.next_round(), (3, self.champ.season.calendar[2]))
+
+    def test_points_add_up(self):
+        total = sum(r["points"] for race in self.races for r in race.results())
+        self.assertEqual(sum(s.points for s in self.champ.drivers()), total)
+        self.assertEqual(sum(s.points for s in self.champ.constructors()), total)
+        self.assertEqual(len(self.champ.drivers()), 22)
+        self.assertEqual(len(self.champ.constructors()), 11)
+
+    def test_standings_sorted_and_gained(self):
+        d = self.champ.drivers()
+        self.assertEqual([s.pos for s in d], list(range(1, 23)))
+        self.assertEqual([s.points for s in d], sorted((s.points for s in d), reverse=True))
+        last = {r["driver"]: r["points"] for r in self.champ.rounds[-1]["results"]}
+        for s in d:
+            self.assertEqual(s.gained, last[s.id])
+
+    def test_saved_and_reloaded(self):
+        again = Championship.load("season-1")
+        self.assertEqual(again.done, 2)
+        self.assertEqual([s.id for s in again.drivers()], [s.id for s in self.champ.drivers()])
+        self.assertEqual(again.rounds[0]["seed"], 3)
+
+    def test_countback(self):
+        a = Standing(0, "a", "AAA", "A", "T", "#fff", 30, [1, 9], 1)
+        b = Standing(0, "b", "BBB", "B", "T", "#fff", 30, [2, 2], 0)
+        c = Standing(0, "c", "CCC", "C", "T", "#fff", 30, [2, 3], 0)
+        self.assertEqual([s.id for s in _rank([c, b, a])], ["a", "b", "c"])
+
+
+if __name__ == "__main__":
+    unittest.main()
