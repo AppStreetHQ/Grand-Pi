@@ -54,11 +54,12 @@ class Display:
         self.flag_posts = self._flag_posts()
 
     def _flag_posts(self) -> list[tuple[int, int]]:
-        """Screen position of each marshal sector's flag square: beside the track, on the outside."""
+        """Screen position of each marshal sector's flag post: at the start of the sector (warning
+        of what's coming up), beside the track on the outside of the bend."""
         tr, n = self.track, self.track.n
         posts = []
         for sec in self.race.control.sectors:
-            s = sec.mid
+            s = (sec.start + 15) % n
             ax, ay, _ = self.proj.at((s - 40) % n)
             bx, by, _ = self.proj.at((s + 40) % n)
             mx, my = (ax + bx) / 2, (ay + by) / 2           # chord midpoint lies inside the bend

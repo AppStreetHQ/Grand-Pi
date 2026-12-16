@@ -533,6 +533,8 @@ class Race:
                     continue
                 if a.off and self.t < a.error_until and dist < L / 2:
                     continue  # a is off line after a mistake: drive past
+                if c.number in self.control.unlapping and a.number not in self.control.unlapping:
+                    continue  # waved past the Safety Car queue to unlap itself
                 min_gap = max(MIN_GAP_M, MIN_GAP_S * vc)
                 if dist > L / 2 or gap_t > ATTACK_S:
                     continue
