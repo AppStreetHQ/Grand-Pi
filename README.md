@@ -76,7 +76,8 @@ tracks/<id>/track.json       one folder per venue (art layers to follow)
   defending, composure, pressure (choking when attacked or leading late), aggression
   (raciness: going for the win vs banking points) and starts.
 - Grid: `--grid pace` (default, a noisy pace order standing in for qualifying) or `random`.
-- Deterministic for a given seed.
+- Races default to 20 laps and a fresh random seed each time; the seed is printed and shown on
+  the results screen. Pass `--seed N` to replay a race exactly (back-to-back testing).
 
 Tuning constants live at the top of `formulazero/sim/race.py` and in the rating-to-physics
 mappings in `formulazero/sim/entities.py`.

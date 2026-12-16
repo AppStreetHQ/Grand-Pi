@@ -155,10 +155,12 @@ class CarState:
 
 
 class Race:
-    def __init__(self, track: Track, entries: list[Entry], laps: int | None = None, seed: int = 1,
+    def __init__(self, track: Track, entries: list[Entry], laps: int | None = None, seed: int | None = None,
                  grid: list[int] | str = "pace", hz: int = 50):
         self.track = track
         self.laps = laps or track.default_laps
+        if seed is None:
+            seed = new_seed()       # a different race every time, unless a seed is given
         self.seed = seed
         self.rng = random.Random(seed)
         self.dt = 1.0 / hz
@@ -785,6 +787,11 @@ class Race:
     def run(self, until: float | None = None) -> None:
         while not self.finished and (until is None or self.t < until):
             self.step()
+
+
+def new_seed() -> int:
+    """A fresh race seed (from the OS), short enough to read off the screen and type back in."""
+    return random.SystemRandom().randrange(1, 1_000_000)
 
 
 def fmt_lap(t: float | None) -> str:

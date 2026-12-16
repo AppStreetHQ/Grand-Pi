@@ -202,6 +202,7 @@ class Hud:
         pygame.draw.rect(surf, (12, 12, 24), (x0, y0, bw, bh))
         pygame.draw.rect(surf, self.accent, (x0, y0, bw, bh), 1)
         text(surf, f.bold, f"{race.track.name.upper()}  RESULT", (255, 255, 255), (x0 + 8, y0 + 5))
+        text(surf, f.small, f"SEED {race.seed}", DIMC, (x0 + bw - 8, y0 + 5), right=True)
         res = race.results()
         for k, r in enumerate(res[:10]):
             y = y0 + 20 + k * 11

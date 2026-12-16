@@ -3,7 +3,8 @@
 On the Pi this goes straight to HDMI via SDL's KMS/DRM backend (no desktop needed); on a Mac it
 opens a window. The game draws at 480x270 and SDL scales it up with nearest-neighbour filtering.
 
-Keys: SPACE pause, UP/DOWN speed x2 / /2, R restart (new seed), F fullscreen, Q/ESC quit.
+Keys: SPACE pause, UP/DOWN speed x2 / /2, R restart (new random race, or the same race again
+if a --seed was given), F fullscreen, Q/ESC quit.
 """
 from __future__ import annotations
 
@@ -30,6 +31,7 @@ class Display:
     def __init__(self, track_id: str, laps: int | None, seed: int, speed: float, grid: str = "pace"):
         self.track = load_track(track_id)
         self.laps, self.seed, self.speed, self.grid = laps, seed, speed, grid
+        self.fixed_seed = seed is not None      # back-to-back testing: replay the same race
         self.entries = default_entries()
         self.proj = Projection(self.track)
         self.bg = None
@@ -44,9 +46,10 @@ class Display:
             self.sprites[e.number] = make_car_sprites(e.team.primary, e.team.accent, e.driver.helmet)
         self.sc_sprites = make_car_sprites("#e8e8e8", "#ff8c00", "#ff8c00")
 
-    def new_race(self, seed: int):
-        self.seed = seed
+    def new_race(self, seed: int | None):
         self.race = Race(self.track, self.entries, laps=self.laps, seed=seed, grid=self.grid)
+        self.seed = self.race.seed
+        print(f"{self.track.name}: {self.race.laps} laps, seed {self.seed}", flush=True)
         self.hud = Hud(self.race)
         self.phase_t = 0.0          # real seconds spent in pre-race
         self.finished_at = None
@@ -163,13 +166,13 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                 elif ev.key == pygame.K_DOWN:
                     d.speed = max(0.25, d.speed / 2)
                 elif ev.key == pygame.K_r:
-                    d.new_race(d.seed + 1)
+                    d.new_race(d.seed if d.fixed_seed else None)
                 elif ev.key == pygame.K_f:
                     pygame.display.toggle_fullscreen()
         if not paused:
             d.advance(min(real_dt, 0.1))
         if loop and d.finished_at and time.monotonic() - d.finished_at > RESULTS_S:
-            d.new_race(d.seed + 1)
+            d.new_race(d.seed if d.fixed_seed else None)
         d.draw(screen, time.monotonic())
         if show_fps:
             pygame.draw.rect(screen, (0, 0, 0), (TRACK_W - 64, 4, 60, 10))

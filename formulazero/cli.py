@@ -1,6 +1,6 @@
 """FormulaZero command line.
 
-    python -m formulazero sim   [--track neon-strip] [--laps N] [--seed S] [--speed X | --fast] [--every SEC]
+    python -m formulazero sim   [--track neon-strip] [--laps N (20)] [--seed S (random)] [--speed X | --fast] [--every SEC]
     python -m formulazero batch [--track ID] [--races N] [--laps N] [--seed S]
     python -m formulazero track check [ID ...]
     python -m formulazero track info  [ID ...]
@@ -82,6 +82,9 @@ def render_results(race: Race, colour: bool) -> str:
         out.append(f"{r['pos']:>3}  {c(_rgb(r['colour']))}▌{c(RESET)}{r['name'][:17]:<17} {r['team'][:20]:<20} "
                    f"{r['laps']:>4} {tg:>11} {fmt_lap(r['best_lap']):>9} {r['points']:>3}{fl}{note}")
     return "\n".join(out)
+
+
+DEFAULT_LAPS = 20    # sim and display; batch tuning runs use the track's full race distance
 
 
 def cmd_sim(args) -> int:
@@ -229,8 +232,8 @@ def main(argv: list[str] | None = None) -> int:
 
     s = sub.add_parser("sim", help="run one race headless with a live terminal leaderboard")
     s.add_argument("--track", default="neon-strip")
-    s.add_argument("--laps", type=int, default=None, help="default: the track's race distance")
-    s.add_argument("--seed", type=int, default=1)
+    s.add_argument("--laps", type=int, default=DEFAULT_LAPS)
+    s.add_argument("--seed", type=int, default=None, help="default: a new random race each time")
     s.add_argument("--hz", type=int, default=50)
     s.add_argument("--grid", default="pace", choices=["pace", "random"], help="grid order (default: pace, a stand-in for qualifying)")
     s.add_argument("--speed", type=float, default=20.0, help="times real time (default 20x)")
@@ -256,8 +259,9 @@ def main(argv: list[str] | None = None) -> int:
 
     dsp = sub.add_parser("display", help="show the race on screen (pygame-ce)")
     dsp.add_argument("--track", default="neon-strip")
-    dsp.add_argument("--laps", type=int, default=None)
-    dsp.add_argument("--seed", type=int, default=1)
+    dsp.add_argument("--laps", type=int, default=DEFAULT_LAPS)
+    dsp.add_argument("--seed", type=int, default=None,
+                     help="default: a new random race each time; give one to replay a race")
     dsp.add_argument("--speed", type=float, default=1.0, help="times real time (UP/DOWN keys change it)")
     dsp.add_argument("--grid", default="pace", choices=["pace", "random"])
     dsp.add_argument("--fullscreen", action="store_true")
