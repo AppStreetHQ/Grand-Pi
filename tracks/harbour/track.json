@@ -6,7 +6,7 @@
   "notes": "Original, fictional harbour street circuit. Tight streets round a marina and a hillside town, with two real passing places: the hairpin at the end of the hilltop straight (T6) and T1 at the end of the harbour run and start/finish straight. Centreline authored as closed Catmull-Rom control points in metres (corner vertices with fillet radii, resampled every ~25 m); S/F line is the first point.",
   "vibe": {
     "time_of_day": "day",
-    "theme": "harbour street circuit, marina, hillside town"
+    "theme": "harbour street circuit, marina, Riviera apartment blocks, casino"
   },
   "geometry": {
     "direction": "cw",
@@ -880,7 +880,7 @@
     ],
     "track_width_px": 14,
     "scenery": {
-      "style": "harbour",
+      "style": "riviera",
       "accent": "#ffd23c",
       "accent2": "#3cb4ff",
       "grandstand_px": [

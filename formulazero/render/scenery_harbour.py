@@ -1,4 +1,4 @@
-"""Pixel-art scenery for the ``harbour`` style: a sunny harbour street circuit.
+"""Pixel-art scenery for the ``harbour-town`` and ``riviera`` styles: sunny harbour street circuits.
 
 A marina full of moored yachts on pontoons, stone quays, a hillside town of pastel houses with
 terracotta roofs, umbrella pines, cypresses and palms along the waterfront, a grand domed casino
@@ -44,8 +44,14 @@ def _mix(a, b, t):
     return tuple(int(x + (y - x) * t) for x, y in zip(a, b))
 
 
-def draw(bk) -> None:
-    """Paint the venue into the baker's surface. ``bk`` is venue._Baker."""
+def draw(bk, variant: str = "harbour-town") -> None:
+    """Paint the venue into the baker's surface. ``bk`` is venue._Baker.
+
+    variant "harbour-town": low pastel houses with terracotta roofs and a small domed hotel.
+    variant "riviera": tall apartment blocks with balconies stacked up the hill and a grand
+    belle-epoque casino on its own square with gardens.
+    """
+    riviera = variant == "riviera"
     from .venue import TRACK_W, H, circuit_colours
 
     rnd, s, scn = bk.rnd, bk.surf, bk.scn
@@ -54,7 +60,7 @@ def draw(bk) -> None:
     # ------------------------------------------------------------------ ground: town paving, hill above
     for y in range(H):
         t = max(0.0, min(1.0, (110 - y) / 110))
-        base = _mix(GROUND, HILL, t * 0.75)
+        base = _mix(GROUND, HILL, t * (0.9 if riviera else 0.75))
         pygame.draw.line(s, base, (0, y), (TRACK_W - 1, y))
     for _ in range(4500):
         x, y = rnd.randrange(TRACK_W), rnd.randrange(H)
@@ -121,7 +127,7 @@ def draw(bk) -> None:
     plazas = [tuple(p) for p in scn.get("plazas_px", [])]
     lm = scn.get("landmark_px")
     if lm:
-        plazas.append((lm[0], lm[1] - 6, 17))
+        plazas.append((lm[0], lm[1] - 8, 27) if riviera else (lm[0], lm[1] - 6, 17))
     gs = scn.get("grandstand_px", [0, 0, -100])
 
     def blocked(x, y, pad=0.0):
@@ -135,20 +141,23 @@ def draw(bk) -> None:
 
     sprites = []          # (base y, kind, args), painter-sorted
     boxes = []
-    for _ in range(2600):
-        w = rnd.choice([7, 8, 9, 10, 11, 12, 14])
-        h = rnd.choice([7, 8, 9, 10, 11, 12, 14, 16])
-        x, y = rnd.randint(1, TRACK_W - w - 1), rnd.randint(4, H - 2)   # y = base (street level)
-        corners = [(x, y), (x + w, y), (x, y - h), (x + w, y - h), (x + w / 2, y - h / 2)]
-        if any(blocked(cx, cy) for cx, cy in corners):
-            continue
-        b = (x, y - h, x + w, y)
-        if any(not (b[2] + 1 < o[0] or b[0] > o[2] + 1 or b[3] < o[1] + 4 or b[1] + 4 > o[3]) for o in boxes):
-            continue
-        boxes.append(b)
-        sprites.append((y, "house", (x, y, w, h)))
-    taken = [(b[0], b[1], b[2], b[3]) for b in boxes]
-    for _ in range(3000):
+    if riviera:
+        _apartments(bk, blocked, sprites, boxes)
+    else:
+        for _ in range(2600):
+            w = rnd.choice([7, 8, 9, 10, 11, 12, 14])
+            h = rnd.choice([7, 8, 9, 10, 11, 12, 14, 16])
+            x, y = rnd.randint(1, TRACK_W - w - 1), rnd.randint(4, H - 2)   # y = base (street level)
+            corners = [(x, y), (x + w, y), (x, y - h), (x + w, y - h), (x + w / 2, y - h / 2)]
+            if any(blocked(cx, cy) for cx, cy in corners):
+                continue
+            b = (x, y - h, x + w, y)
+            if any(not (b[2] + 1 < o[0] or b[0] > o[2] + 1 or b[3] < o[1] + 4 or b[1] + 4 > o[3]) for o in boxes):
+                continue
+            boxes.append(b)
+            sprites.append((y, "house", (x, y, w, h)))
+    taken = [(b[0], b[3] - 5, b[2], b[3]) for b in boxes] if riviera else [tuple(b) for b in boxes]
+    for _ in range(1400 if riviera else 3000):
         x, y = rnd.uniform(2, TRACK_W - 3), rnd.uniform(6, H - 2)
         kind = rnd.choices(["pine", "cypress", "palm"], weights=[3, 3, 2 if y > 120 else 0.5])[0]
         hgt = {"pine": 7, "cypress": 11, "palm": 9}[kind]
@@ -159,11 +168,11 @@ def draw(bk) -> None:
         taken.append((x - 2, y - hgt, x + 2, y))
         sprites.append((y, kind, (int(x), int(y))))
     if lm:
-        sprites.append((lm[1], "landmark", (int(lm[0]), int(lm[1]))))
+        sprites.append((lm[1], "casino" if riviera else "landmark", (int(lm[0]), int(lm[1]))))
     sprites.sort(key=lambda t: t[0])
     for _, kind, a in sprites:
-        {"house": _house, "pine": _pine, "cypress": _cypress, "palm": _palm,
-         "landmark": _landmark}[kind](bk, *a)
+        {"house": _house, "block": _block, "pine": _pine, "cypress": _cypress, "palm": _palm,
+         "landmark": _landmark, "casino": _casino}[kind](bk, *a)
 
     bk.posts(250, (255, 246, 210), (90, 92, 100))       # street lamps along the barriers
     bk.grandstand(roof=(30, 120, 190))
@@ -293,3 +302,144 @@ def _landmark(bk, x, y):
     # entrance and steps
     pygame.draw.rect(s, (120, 90, 50), (x - 2, y - 9, 5, 3))
     pygame.draw.line(s, QUAY, (x - 4, y - 6), (x + 4, y - 6))
+
+
+# ---------------------------------------------------------------------- riviera
+APT_FACES = [(242, 232, 206), (236, 222, 186), (226, 196, 140), (248, 246, 238), (240, 214, 186),
+             (232, 206, 196), (220, 210, 180), (246, 238, 220)]
+APT_GLASS = [(64, 84, 108), (70, 104, 132), (54, 70, 92)]
+
+
+def _apartments(bk, blocked, sprites, boxes):
+    """Dense tall apartment blocks. Overlap freely up the hill (drawn back to front by base y), but
+    no two share a footprint, so each block's street front shows."""
+    from .venue import TRACK_W, H
+    rnd = bk.rnd
+    for _ in range(9000):
+        w = rnd.choice([8, 9, 10, 11, 12, 13, 14, 16, 18])
+        h = rnd.choice([14, 16, 18, 20, 22, 24, 26, 30])
+        x, y = rnd.randint(1, TRACK_W - w - 1), rnd.randint(6, H - 2)
+        pts = [(x, y), (x + w, y), (x, y - h), (x + w, y - h), (x + w / 2, y - h / 2),
+               (x, y - h / 2), (x + w, y - h / 2), (x + w / 2, y), (x + w / 2, y - h)]
+        if any(blocked(cx, cy) for cx, cy in pts):
+            continue
+        # footprint: the bottom 6 px of the facade must not overlap another block's footprint
+        if any(not (x + w + 1 < o[0] or x > o[2] + 1 or y < o[3] - 6 or y - 6 > o[3]) for o in boxes):
+            continue
+        # don't bury an earlier block completely behind this one
+        if any(o[0] >= x and o[2] <= x + w and o[1] >= y - h and o[3] <= y for o in boxes):
+            continue
+        boxes.append((x, y - h, x + w, y))
+        sprites.append((y, "block", (x, y, w, h)))
+
+
+def _block(bk, x, y, w, h):
+    """A Riviera apartment block, side-on: flat roof with a terrace, rows of balconies."""
+    rnd = bk.rnd
+    s = bk.surf
+    face = rnd.choice(APT_FACES)
+    glass = rnd.choice(APT_GLASS)
+    modern = rnd.random() < 0.3
+    top = y - h
+    pygame.draw.rect(s, face, (x, top + 1, w + 1, h))
+    pygame.draw.line(s, _shade(face, -38), (x + w, top + 1), (x + w, y))           # shaded side
+    pygame.draw.line(s, _shade(face, -60), (x, y), (x + w, y))
+    # flat roof: parapet, terrace bits (plant pots, parasols, a pool on the big ones)
+    pygame.draw.line(s, _shade(face, 14), (x, top), (x + w, top))
+    pygame.draw.line(s, _shade(face, -24), (x, top + 1), (x + w, top + 1))
+    if w >= 14 and rnd.random() < 0.35:
+        pygame.draw.line(s, (90, 200, 230), (x + 3, top), (x + 7, top))
+    elif rnd.random() < 0.5:
+        px = x + rnd.randint(2, w - 2)
+        col = rnd.choice([(230, 70, 60), (250, 250, 250), (40, 120, 190), (240, 190, 50)])
+        bk.px(px - 1, top - 1, col)
+        bk.px(px, top - 1, col)
+        bk.px(px + 1, top - 1, col)
+    # ground floor: shop fronts and awnings
+    gf = y - 3
+    aw = rnd.choice([(200, 50, 50), (40, 110, 170), (60, 140, 90), (230, 180, 40), (250, 250, 250)])
+    for ax in range(x + 1, x + w):
+        bk.px(ax, gf, aw if ax % 2 else _shade(aw, -30))
+        bk.px(ax, gf + 1, (40, 44, 52) if ax % 3 else _shade(face, -50))
+    # floors: windows on one row, balcony slab and railing on the next, every 3 px
+    rail = (250, 250, 250) if not modern else (150, 200, 220)
+    for fy in range(top + 3, gf - 1, 3):
+        for wx in range(x + 1, x + w):
+            if wx % 2 == 0 or modern:
+                bk.px(wx, fy, glass)
+            if rnd.random() < 0.06:
+                bk.px(wx, fy, (250, 220, 140))       # a lit or sunlit window
+        if fy + 1 < gf - 1:
+            pygame.draw.line(s, rail, (x + 1, fy + 1), (x + w - 1, fy + 1))
+            bk.px(x + w, fy + 1, _shade(rail, -60))   # balcony shadow on the side
+    if not modern and rnd.random() < 0.5:           # striped awnings on some balconies
+        c = rnd.choice([(60, 130, 90), (200, 80, 60), (60, 100, 160)])
+        fy = top + 3 + 3 * rnd.randint(0, max(0, (gf - top - 6) // 3))
+        for wx in range(x + 1, x + w, 2):
+            bk.px(wx, fy - 1, c)
+
+
+def _casino(bk, x, y):
+    """A grand belle-epoque casino (fictional) facing a square with a fountain and gardens.
+    (x, y) is the centre of the square's far edge, at the casino's front steps."""
+    s = bk.surf
+    stone, stone_d, stone_l = (246, 236, 212), (214, 198, 168), (255, 250, 236)
+    trim = (206, 176, 112)
+    roof, roof_l = (92, 112, 118), (128, 150, 156)          # slate-grey mansard
+    copper, copper_l = (92, 168, 148), (150, 212, 192)
+    # the square: pale paving, lawns, flower beds, palms, fountain
+    pygame.draw.ellipse(s, (226, 218, 198), (x - 26, y - 2, 53, 20))
+    for gx in (-18, 12):
+        pygame.draw.rect(s, (84, 150, 70), (x + gx, y + 4, 7, 9))
+        pygame.draw.rect(s, (104, 168, 84), (x + gx + 1, y + 5, 5, 7))
+        for k in range(0, 7, 2):
+            bk.px(x + gx + 1 + k % 5, y + 5 + k, (230, 70, 110))
+            bk.px(x + gx + 2 + (k + 2) % 4, y + 6 + k, (250, 210, 70))
+    pygame.draw.circle(s, (200, 190, 170), (x, y + 9), 5)
+    pygame.draw.circle(s, (80, 160, 220), (x, y + 9), 4)
+    pygame.draw.circle(s, (140, 200, 236), (x, y + 9), 2)
+    bk.px(x, y + 7, (240, 250, 255))
+    bk.px(x, y + 8, (240, 250, 255))
+    for px in (-24, -22, 22, 24):
+        _palm(bk, x + px, y + 10)
+    # main facade
+    top = y - 20
+    pygame.draw.rect(s, stone, (x - 18, top + 6, 37, 15))
+    pygame.draw.line(s, stone_d, (x + 18, top + 6), (x + 18, y))
+    pygame.draw.line(s, trim, (x - 18, top + 11), (x + 18, top + 11))          # cornice band
+    pygame.draw.line(s, trim, (x - 18, top + 6), (x + 18, top + 6))
+    for wx in range(x - 16, x + 17, 3):                                         # arched windows
+        if abs(wx - x) <= 3:
+            continue
+        bk.px(wx, top + 8, GLASS)
+        bk.px(wx, top + 9, GLASS)
+        bk.px(wx, top + 13, GLASS)
+        bk.px(wx, top + 14, GLASS)
+        bk.px(wx, top + 15, GLASS)
+        bk.px(wx, top + 7, stone_l)
+    pygame.draw.rect(s, roof, (x - 17, top + 3, 35, 3))                        # mansard roof
+    pygame.draw.line(s, roof_l, (x - 17, top + 3), (x + 17, top + 3))
+    for dx in range(-15, 16, 4):
+        bk.px(x + dx, top + 4, stone_l)                                         # dormers
+    # two corner pavilions with copper cupolas
+    for tx in (x - 21, x + 16):
+        pygame.draw.rect(s, stone, (tx, top + 1, 6, 20))
+        pygame.draw.line(s, stone_d, (tx + 5, top + 1), (tx + 5, y))
+        pygame.draw.ellipse(s, copper, (tx, top - 3, 6, 6))
+        pygame.draw.line(s, copper_l, (tx + 1, top - 2), (tx + 2, top - 2))
+        bk.px(tx + 2, top - 4, (250, 210, 80))
+        for wy in (top + 5, top + 9, top + 14):
+            bk.px(tx + 2, wy, GLASS)
+            bk.px(tx + 2, wy + 1, GLASS)
+    # central entrance pavilion, clock and dome
+    pygame.draw.rect(s, stone_l, (x - 4, top + 2, 9, 19))
+    pygame.draw.ellipse(s, copper, (x - 5, top - 5, 11, 9))
+    pygame.draw.line(s, copper_l, (x - 3, top - 4), (x - 1, top - 4))
+    pygame.draw.line(s, stone_l, (x - 5, top), (x + 5, top))
+    bk.px(x, top - 6, (250, 210, 80))
+    pygame.draw.circle(s, (250, 246, 230), (x, top + 5), 2)
+    bk.px(x, top + 5, (60, 50, 40))
+    pygame.draw.rect(s, (120, 86, 46), (x - 2, y - 7, 5, 6))                    # doors
+    pygame.draw.line(s, (236, 220, 140), (x - 2, y - 7), (x + 2, y - 7))
+    pygame.draw.line(s, (200, 190, 170), (x - 6, y), (x + 6, y))                # steps
+    pygame.draw.line(s, (230, 222, 204), (x - 5, y - 1), (x + 5, y - 1))
