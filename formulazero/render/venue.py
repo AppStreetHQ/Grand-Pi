@@ -107,12 +107,13 @@ def retirement_bays(track: Track) -> list[tuple[float, float, float, float]]:
     return bays
 
 
-def turn_labels(bg: pygame.Surface, track: Track) -> pygame.Surface:
-    """A copy of the background with small turn numbers (T1, T2... as commentary uses) just off
-    the track by each apex: on the inside of the bend if there's room there, else the outside."""
+def turn_labels(track: Track) -> pygame.Surface:
+    """A transparent 480x270 layer with small turn numbers (T1, T2... as commentary uses) just off
+    the track by each apex, inside the bend if there's room there, each on a small dark backing.
+    Drawn over the hi-res track layer so nothing covers them."""
     from .hud import Fonts, text          # (hud imports this module)
     font = Fonts().small
-    out = bg.copy()
+    out = pygame.Surface((W, H), pygame.SRCALPHA)
     proj = Projection(track)
     hw = proj.half_w
     pts = [proj.at(i)[:2] for i in range(0, track.n, 4)]
@@ -128,12 +129,12 @@ def turn_labels(bg: pygame.Surface, track: Track) -> pygame.Surface:
         best = None
         # every label gets placed: score spots round the apex (inside first, then further out,
         # then the outside) and take the best, rather than giving up when the first few clash
-        for dist in (5, 7, 9, 11, 14, 17, 20):
+        for dist in (6, 8, 10, 12, 15, 18, 21):
             for ang in range(0, 360, 20):
                 a = math.radians(ang)
                 ux, uy = nx * math.cos(a) + tx_ * math.sin(a), ny * math.cos(a) + ty_ * math.sin(a)
                 cx, cy = x + ux * (hw + dist), y + uy * (hw + dist)
-                if not (r <= cx <= TRACK_W - r and 22 + r <= cy <= 232 - r):
+                if not (img_w / 2 + 3 <= cx <= TRACK_W - img_w / 2 - 3 and 24 + r <= cy <= 232 - r):
                     continue
                 clash = sum(1 for px, py in pts if (px - cx) ** 2 + (py - cy) ** 2 < (hw + r - 0.5) ** 2)
                 clash += 3 * sum(1 for bx, by in bays if (bx - cx) ** 2 + (by - cy) ** 2 < (BAY_R + r) ** 2)
@@ -145,9 +146,9 @@ def turn_labels(bg: pygame.Surface, track: Track) -> pygame.Surface:
             continue
         _, cx, cy = best
         tx, ty = round(cx - img_w / 2), round(cy - img_h / 2) - 1
-        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-            text(out, font, name, (14, 14, 24), (tx + dx, ty + dy))
-        text(out, font, name, (200, 204, 220), (tx, ty))
+        # Silkscreen's ink sits 4-8 px below the text origin at size 8: back just that
+        pygame.draw.rect(out, (14, 14, 24, 200), (tx - 2, ty + 3, img_w + 3, 7))
+        text(out, font, name, (210, 214, 228), (tx, ty))
         placed.append((cx, cy))
     return out
 
