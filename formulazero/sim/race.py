@@ -2,9 +2,19 @@
 
 Each car follows its own precomputed speed profile (car + driver + track), scaled per lap by
 driver consistency, fuel load and tyre wear. Cars interact when they close up: dirty air costs
-corner speed, and a car can only get past at a braking zone (see zones.py: rated by the size of
-the stop and the straight before it), with the odds set by the zone, the speed delta (slipstream),
-the attacker's overtaking vs the defender's defending, late-braking skill, and how racy the attacker is. Drivers who choke make more mistakes under pressure.
+corner speed, the tow adds straight-line speed, and a slower car ahead holds you up.
+
+Incidents and passes are emergent rather than rolled outright. At every braking zone (zones.py)
+each driver commits to an entry speed: their ideal, minus a safety margin, plus a wobble whose size
+comes from their consistency and composure and grows under pressure, in dirty air, on worn tyres
+and when attacking or defending. Slightly hot gains time; too hot runs wide, goes off, or spins,
+and a big spin at a quick corner can end in the barrier. An overtake is a braking duel: the
+attacker's tow, how much later they brake than the defender, their craft against the defender's,
+the gap, and whether the defender covers the inside decide if they get it done, and an attacker
+who overcooks it can make contact. A car that goes off or spins is simply driven past.
+
+Every car has its own random stream (derived from the race seed and car number), so changing one
+driver only changes the races of the cars they actually interact with.
 
 The engine is deterministic for a given seed and never looks at the renderer.
 """
@@ -27,16 +37,37 @@ TYRE_WEAR_PER_LAP = 0.00045    # speed factor lost per lap on the same tyres (no
 MIN_GAP_M = 7.0                # closest a car can follow without being alongside (m, at low speed)
 MIN_GAP_S = 0.30               # ...and in time at speed
 DIRTY_AIR_S = 1.0              # following closer than this costs corner speed
-DIRTY_AIR_LOSS = 0.012         # max corner speed lost in dirty air
+DIRTY_AIR_LOSS = 0.008         # max corner speed lost in dirty air
 PASS_TIME_S = 2.0              # window for a committed move (cars alongside)
 PASS_BOOST = 0.025             # attacker gain / defender loss while alongside
-ATTEMPT = 0.24                 # chance per braking zone that a driver right behind has a look (x zone factor)
+ATTEMPT = 0.09                 # chance per braking zone that a driver right behind has a look (x zone factor)
 ATTEMPT_ZONE_MIN = 0.25        # zone factor for attempts = MIN + (1 - MIN) * zone rating
-PASS_ZONE = 0.22               # chance an attempted move sticks when evenly matched, x zone rating
-PASS_PER_MS = 0.15             # + per m/s of speed advantage
-PASS_BRAKE = 2.5               # + per unit of braking-skill advantage, x zone speed drop (late braking)
-PASS_CRAFT = 0.60              # + per unit of (attacker overtaking - defender defending), ratings / 100
-CONTACT = 0.06                 # chance a failed move ends in contact (scaled by raciness and skill)
+
+# corner execution: entry speed error eps, as a fraction of the corner's apex speed
+EXEC_SIGMA = (0.0140, 0.0100)  # wobble for the least / most consistent+composed driver
+EXEC_MARGIN = 1.60             # drivers aim this many sigmas under the limit (less if racy)
+EXEC_TOL = 0.020               # over the limit by up to this much (+ braking skill) still makes the corner
+EXEC_GAIN = 0.4                # time gained/lost per unit eps, as a fraction of the zone's time
+PRESSURE_SIGMA = 0.10          # x (choke - 1): wobble added when under pressure
+DIRTY_SIGMA = 0.0             # wobble added in dirty air
+TYRE_SIGMA = 0.25              # wobble added by end-of-race tyres
+ATTACK_SIGMA, ATTACK_MARGIN = 0.20, 0.9    # attacking: bigger wobble, closer to the limit
+DEFEND_SIGMA, DEFEND_MARGIN = 0.10, 0.4
+LAPSE = (0.0032, 0.0018)       # chance per corner of a lapse of concentration, least / most composed
+LAPSE_EPS = (0.010, 0.070)     # how much a lapse adds to the entry speed error (uniform)
+WIDE_X, OFF_X = 0.012, 0.026   # overshoot bands: runs wide / goes off / spins
+CRASH_BASE, CRASH_PER_X = 0.25, 8.0       # chance a spin ends in the barrier (x apex speed / 70 m/s)
+
+# braking duel (overtake) score: positive = the move sticks
+DUEL_TOW = 0.10                # per m/s of tow advantage, x how much straight there was to use it
+DUEL_BRAKE = 0.55              # per 1% of entry speed braked later than the defender
+DUEL_CRAFT = 1.0               # per unit of (overtaking - defending) / 100
+DUEL_GAP = 0.7                 # penalty at the edge of attack range (scales with the gap)
+DUEL_ZONE = 0.6                # bonus x zone rating (big stops leave room to get alongside)
+DUEL_BIAS = -0.55
+COVER = 0.45                   # defender covering the inside: penalty to the attacker...
+COVER_COST = 0.012             # ...and the defender's slower exit (speed factor through the zone)
+CONTACT_S = 0.35               # an attacker who overcooks it closer than this may hit the defender
 ATTACK_S = 0.6                 # within this many seconds a follower can attempt a move
 SLIP_S = 1.0                   # slipstream range (s)
 SLIP_GAIN = 0.025              # max straight-line speed gain in the tow
@@ -73,14 +104,20 @@ class CarState:
     best_sectors: list = field(default_factory=lambda: [None, None, None])
     pace: float = 1.0              # this lap's consistency factor
     dirty: float = 0.0             # dirty-air loss applied next tick
-    error_at: float | None = None  # lap distance of a pending mistake this lap
     error_until: float = 0.0
-    error_crash: bool = False
+    error_factor: float = 0.55     # speed factor while recovering from a mistake
+    off: bool = False              # off line (went off / spun): others drive past
     fail_at: float | None = None   # lap distance of a pending mechanical failure this lap
     manoeuvre: tuple | None = None  # (defender number, time the move must be done by)
     slip: float = 0.0
     pass_extra: float = 0.0
-    zone: int = -1                 # overtaking zone the car is in (-1 = none)
+    zone: int = -1                 # braking zone the car is in (-1 = none)
+    exec_zone: int = -1            # zone of the last corner execution, and its entry-speed error
+    eps: float = 0.0
+    zone_boost: float = 0.0        # speed factor change through the current zone
+    ahead: tuple | None = None     # (car ahead, gap s, its speed) when within attack range
+    behind_t: float = math.inf     # gap (s) to the car right behind
+    rng: random.Random | None = field(default=None, repr=False)
     finish_time: float | None = None
     dnf_reason: str = ""
     lateral: float = 0.0           # for the renderer: -1..1 across the track
@@ -128,6 +165,7 @@ class Race:
             prof = profiles[num]
             s0 = -(g.get("first_slot_m", 6.0) + pos * g.get("spacing_m", 8.0))
             c = CarState(e, prof, pos + 1, s0)
+            c.rng = random.Random(seed * 1_000_003 + e.number * 7919)
             c.lateral = -0.5 if pos % 2 == 0 else 0.5
             self.cars.append(c)
         self._pos: dict[int, int] = {}
@@ -136,9 +174,14 @@ class Race:
         self._reported: set[tuple[int, int]] = set()
         self._first_arrival: list[float] = [math.inf] * int((self.laps + 1) * L / GAP_BIN_M + 10)
         self._by_num = {c.number: c for c in self.cars}
-        self.zones, self._zmap = find_zones(reference_profile(list(profiles.values())))
+        ref = reference_profile(list(profiles.values()))
+        self.zones, self._zmap = find_zones(ref)
+        n = track.n
+        self._zone_time = [sum(1.0 / max(ref[i % n], 1.0) for i in range(z.brake_i, z.brake_i + (z.apex_i - z.brake_i) % n + 1))
+                           for z in self.zones]
         self.zone_stats = [[0, 0] for _ in self.zones]   # per zone: [attempts, successful moves]
         self._move_zone: dict[tuple[int, int], int] = {}
+        self.exec_stats: dict[str, int] = {}
         for c in self.cars:
             self._new_lap_rolls(c)
         self.emit("start", f"LIGHTS OUT AT {track.name.upper()}!")
@@ -165,11 +208,8 @@ class Race:
         return self._by_num[number]
 
     def _new_lap_rolls(self, c: CarState) -> None:
-        d, L, rng = c.entry.driver, self.track.length, self.rng
+        d, L, rng = c.entry.driver, self.track.length, c.rng
         c.pace = 1.0 + rng.gauss(0.0, d.lap_sigma)
-        err = d.error_per_lap * (d.choke if c.laps > 0 and self._under_pressure(c) else 1.0)
-        c.error_at = rng.uniform(0.05, 0.95) * L if rng.random() < err else None
-        c.error_crash = rng.random() < 0.07
         c.fail_at = rng.uniform(0, L) if rng.random() < c.entry.team.failure_per_lap else None
 
     def _target(self, c: CarState, lap_s: float) -> float:
@@ -180,8 +220,10 @@ class Race:
         v *= 1.0 - TYRE_WEAR_PER_LAP * c.laps
         if abs(self.track.curvature[i]) > 0.004:
             v *= 1.0 - c.dirty
+        if c.zone_boost and self._zmap[i] == c.exec_zone:
+            v *= 1.0 + c.zone_boost
         if self.t < c.error_until:
-            v *= 0.55
+            v *= c.error_factor
         return v
 
     def _attempts(self, c: CarState, a: CarState, gap_t: float, rating: float = 1.0) -> bool:
@@ -196,32 +238,142 @@ class Race:
             if pos <= 10 and d.raciness < 0.6:
                 willing *= 0.7                   # points collectors bank the result
         zone = ATTEMPT_ZONE_MIN + (1 - ATTEMPT_ZONE_MIN) * rating   # nobody fancies a move into a kink
-        return self.rng.random() < ATTEMPT * closeness * willing * zone
-
-    def _failed_move(self, c: CarState, a: CarState) -> None:
-        d = c.entry.driver
-        risk = CONTACT * (0.5 + d.raciness) * (1.2 - d.attack)
-        r = self.rng.random()
-        if r < risk * 0.08:
-            self._retire(c, "collision")
-            if self.rng.random() < 0.3:
-                self._retire(a, "collision damage")
-        elif r < risk:
-            c.error_until = self.t + self.rng.uniform(2.0, 4.0)
-            self.emit("contact", f"CONTACT! {c.code} TRIES A MOVE ON {a.code} AND SPINS", (c.number, a.number))
-        else:
-            c.error_until = self.t + 0.25           # lifted / ran slightly wide
+        return c.rng.random() < ATTEMPT * closeness * willing * zone
 
     def _under_pressure(self, c: CarState) -> bool:
-        L = self.track.length
-        for o in self.cars:
-            if o is c or o.status != RUNNING:
-                continue
-            behind = (c.s - o.s) % L
-            if behind < L / 2 and behind / max(o.v, 1.0) < 1.0 and o.s < c.s:
-                return True
+        """Someone within a second behind, or fighting for the podium in the closing laps."""
+        if c.behind_t < 1.0:
+            return True
         pos = self._pos.get(c.number, 22)
         return pos <= 3 and c.laps >= self.laps - 10
+
+    def _sigma(self, c: CarState, mode: str) -> tuple[float, float]:
+        """(mean, std-dev) of the driver's entry-speed error at the next corner."""
+        d = c.entry.driver
+        skill = (d.consistency + d.composure) / 200.0
+        sig = EXEC_SIGMA[0] + (EXEC_SIGMA[1] - EXEC_SIGMA[0]) * skill
+        k = 1.0
+        if c.laps > 0 and self._under_pressure(c):
+            k += PRESSURE_SIGMA * (d.choke - 1.0)
+        if c.dirty > 0:
+            k += DIRTY_SIGMA
+        k += TYRE_SIGMA * min(1.0, c.laps / self.laps)
+        margin = EXEC_MARGIN * (1.2 - 0.4 * d.raciness)
+        if mode == "attack":
+            k += ATTACK_SIGMA
+            margin -= ATTACK_MARGIN * (0.6 + 0.4 * d.raciness)
+        elif mode == "defend":
+            k += DEFEND_SIGMA
+            margin -= DEFEND_MARGIN
+        # margins are set against a typical driver's wobble, so a scrappy driver isn't also slower on
+        # average (raw pace comes from the ratings); they just make more mistakes
+        sig_mid = (EXEC_SIGMA[0] + EXEC_SIGMA[1]) / 2
+        return -margin * sig_mid, sig * k
+
+    def _execute(self, c: CarState, zi: int, mode: str = "normal") -> float:
+        """Commit to an entry speed for braking zone zi and live with the result.
+        Returns the overshoot beyond what the car can make (0 = made the corner)."""
+        z, d = self.zones[zi], c.entry.driver
+        mu, sig = self._sigma(c, mode)
+        eps = c.rng.gauss(mu, sig)
+        lapse = LAPSE[0] + (LAPSE[1] - LAPSE[0]) * d.composure / 100.0
+        if c.laps > 0 and self._under_pressure(c):
+            lapse *= d.choke
+        if c.rng.random() < lapse:
+            eps += c.rng.uniform(*LAPSE_EPS)
+        c.exec_zone, c.eps = zi, eps
+        tol = EXEC_TOL + 0.008 * d.braking / 100.0
+        x = eps - tol
+        self.exec_stats[mode] = self.exec_stats.get(mode, 0) + 1
+        if x <= 0.0:
+            tz = self._zone_time[zi]
+            dt_gain = -eps * tz * EXEC_GAIN               # hotter entry = less time in the zone
+            c.zone_boost = max(-0.2, min(0.1, tz / max(tz + dt_gain, 0.1 * tz) - 1.0))
+            return 0.0
+        c.zone_boost = 0.0
+        rng = c.rng
+        if x < WIDE_X:
+            c.error_until, c.error_factor, c.off = self.t + rng.uniform(0.6, 1.2), 0.80, False
+            self.emit("error", f"{c.code} RUNS WIDE AT {z.name}", (c.number,))
+        elif x < OFF_X:
+            c.error_until, c.error_factor, c.off = self.t + rng.uniform(1.5, 3.0), 0.50, True
+            c.lateral = 1.3 if rng.random() < 0.5 else -1.3
+            self.emit("error", f"{c.code} GOES OFF AT {z.name}", (c.number,))
+        else:
+            crash = min(0.9, (CRASH_BASE + CRASH_PER_X * (x - OFF_X)) * z.v_apex / 70.0)
+            if rng.random() < crash:
+                self._retire(c, f"crashed at {z.name}")
+                return x
+            c.error_until, c.error_factor, c.off = self.t + rng.uniform(4.0, 7.0), 0.12, True
+            c.lateral = 1.4 if rng.random() < 0.5 else -1.4
+            self.emit("spin", f"SPIN! {c.code} AT {z.name}", (c.number,))
+        return x
+
+    def _corner(self, c: CarState, zi: int, lap_s: float) -> None:
+        """c arrives at braking zone zi: attack the car ahead, defend, or just drive the corner."""
+        if c.manoeuvre and self.t < c.manoeuvre[1]:
+            self._execute(c, zi, "attack")
+            return
+        ah = c.ahead
+        if ah and ah[0].status == RUNNING and not (ah[0].manoeuvre and self.t < ah[0].manoeuvre[1]):
+            a, gap_t, va = ah
+            if self._attempts(c, a, gap_t, self.zones[zi].rating):
+                adv = self._target(c, lap_s) * (1 + SLIP_GAIN * max(0.0, 1 - gap_t / SLIP_S)) - va
+                self._duel(c, a, zi, gap_t, adv)
+                return
+        self._execute(c, zi, "defend" if c.behind_t < ATTACK_S else "normal")
+
+    def _duel(self, c: CarState, a: CarState, zi: int, gap_t: float, adv: float) -> None:
+        """c attacks a into braking zone zi."""
+        z, dc, da = self.zones[zi], c.entry.driver, a.entry.driver
+        self.zone_stats[zi][0] += 1
+        if a.exec_zone != zi or a.zone != zi:   # defender hasn't committed to this corner yet: it does now
+            self._execute(a, zi, "defend")
+            if a.status != RUNNING:
+                return
+        x = self._execute(c, zi, "attack")
+        if c.status != RUNNING:
+            return
+        if x > 0.0:
+            if gap_t < CONTACT_S and c.rng.random() < 0.25 + 0.5 * dc.raciness:
+                self._contact(c, a, z.name)
+            return
+        if a.off and self.t < a.error_until:
+            return                        # defender made a mistake: c simply drives past
+        cover = 0.0
+        if a.rng.random() < da.defence * (0.4 + 0.4 * da.raciness):
+            cover = COVER                 # defender covers the inside: harder to pass, slower exit
+            a.zone_boost -= COVER_COST
+        tow = DUEL_TOW * max(0.0, adv) * min(1.0, 0.2 + z.run_m / 600.0)
+        brake = DUEL_BRAKE * (c.eps - a.eps) * 100.0
+        craft = DUEL_CRAFT * (dc.attack - da.defence)
+        score = DUEL_BIAS + tow + brake + craft + DUEL_ZONE * z.rating - DUEL_GAP * gap_t / ATTACK_S - cover
+        if score > 0.0:
+            self.zone_stats[zi][1] += 1
+            self._move_zone[(c.number, a.number)] = zi
+            self._begin_pass(c, a)
+
+    def _contact(self, c: CarState, a: CarState, where: str) -> None:
+        if c.rng.random() < 0.12:
+            self._retire(c, f"collision at {where}")
+            if a.rng.random() < 0.35:
+                self._retire(a, "collision damage")
+            return
+        c.error_until, c.error_factor, c.off = self.t + c.rng.uniform(3.0, 5.0), 0.15, True
+        c.lateral = 1.4
+        if a.rng.random() < 0.4:
+            a.error_until, a.error_factor, a.off = self.t + a.rng.uniform(1.5, 3.5), 0.35, True
+            a.lateral = -1.3
+            self.emit("contact", f"CONTACT! {c.code} AND {a.code} TANGLE AT {where}", (c.number, a.number))
+        else:
+            self.emit("contact", f"CONTACT! {c.code} HITS {a.code} AT {where} AND SPINS", (c.number, a.number))
+
+    def _begin_pass(self, c: CarState, a: CarState, dist: float | None = None) -> None:
+        if dist is None:
+            dist = (a.s - c.s) % self.track.length
+        c.manoeuvre = (a.number, self.t + PASS_TIME_S)
+        c.pass_extra = (dist + MIN_GAP_M + 4.0) / PASS_TIME_S
+        c.lateral, a.lateral = 0.5, (a.lateral if a.off else -0.5)
 
     # ------------------------------------------------------------------ main step
     def step(self) -> None:
@@ -260,6 +412,10 @@ class Race:
             new_s[c.number] = c.s + v_move * dt
 
         # 2. interactions, resolved front-to-back in physical (on-track) order
+        for c in running:
+            c.slip = c.dirty = 0.0
+            c.ahead = None
+            c.behind_t = math.inf
         phys = sorted(running, key=lambda c: new_s[c.number] % L, reverse=True)
         if len(phys) > 1:
             # start at the car with the largest gap in front of it so its leader is already resolved
@@ -275,9 +431,8 @@ class Race:
                 lap_s = new_s[c.number] % L
                 i = tr.idx(lap_s)
                 cornering = abs(tr.curvature[i]) > 0.004
-                zone = self._zmap[i]
-                entering = zone >= 0 and zone != c.zone
-                c.zone = zone
+                if dist < L / 2:
+                    a.behind_t = min(a.behind_t, gap_t)
                 # dirty air in corners, slipstream on straights
                 c.dirty = DIRTY_AIR_LOSS * (1 - gap_t / DIRTY_AIR_S) if gap_t < DIRTY_AIR_S else 0.0
                 c.slip = SLIP_GAIN * (1 - gap_t / SLIP_S) if (gap_t < SLIP_S and not cornering) else 0.0
@@ -288,35 +443,18 @@ class Race:
                     c.manoeuvre = None
                 if a.manoeuvre and a.manoeuvre[0] == c.number and self.t < a.manoeuvre[1]:
                     continue
+                if a.off and self.t < a.error_until and dist < L / 2:
+                    continue  # a is off line after a mistake: drive past
                 min_gap = max(MIN_GAP_M, MIN_GAP_S * vc)
                 if dist > L / 2 or gap_t > ATTACK_S:
                     continue
                 lapping = c.s > a.s + L / 2      # c is a lap (or more) ahead of a: blue flags
-                d_c, d_a = c.entry.driver, a.entry.driver
                 if lapping:
-                    p = 0.25 if dist < min_gap * 1.5 else 0.0
+                    if dist < min_gap * 1.5 and a.rng.random() < 0.25:
+                        self._begin_pass(c, a, dist)
+                        continue
                 else:
-                    p = 0.0
-                    zn = self.zones[zone] if entering else None
-                    if zn and self._attempts(c, a, gap_t, zn.rating):   # one look per braking zone
-                        self.zone_stats[zone][0] += 1
-                        adv = self._target(c, lap_s) * (1 + c.slip) - self._target(a, new_s[a.number] % L)
-                        p = (zn.rating * (PASS_ZONE + PASS_PER_MS * max(0.0, adv))   # tow only pays off into a real stop
-                             + PASS_CRAFT * (d_c.attack - d_a.defence)
-                             + PASS_BRAKE * (d_c.brake_skill - d_a.brake_skill) * zn.drop)
-                        p = max(0.02, min(0.9, p))
-                        if rng.random() >= p:
-                            self._failed_move(c, a)
-                            p = 0.0
-                        else:
-                            self.zone_stats[zone][1] += 1
-                            self._move_zone[(c.number, a.number)] = zone
-                            p = 1.0
-                if p > 0 and (p >= 1.0 or rng.random() < min(p, 0.6)):
-                    c.manoeuvre = (a.number, self.t + PASS_TIME_S)
-                    c.pass_extra = (dist + MIN_GAP_M + 4.0) / PASS_TIME_S
-                    c.lateral, a.lateral = 0.5, -0.5
-                    continue
+                    c.ahead = (a, gap_t, new_v[a.number])
                 if dist >= min_gap:
                     continue
                 # blocked: hold station behind
@@ -331,7 +469,7 @@ class Race:
             s0, s1 = c.s, new_s[c.number]
             c.v = new_v[c.number]
             c.s = s1
-            if not (c.manoeuvre and self.t < c.manoeuvre[1]):
+            if not (c.manoeuvre and self.t < c.manoeuvre[1]) and not (c.off and self.t < c.error_until):
                 c.lateral *= 0.97
             if s1 <= s0:
                 continue
@@ -339,16 +477,20 @@ class Race:
             if c.status != RUNNING:
                 continue
             lap_s0, lap_s1 = s0 % L, s1 % L
-            if c.error_at is not None and lap_s0 <= c.error_at < lap_s1 and c.laps >= 1:
-                c.error_at = None
-                if c.error_crash:
-                    self._retire(c, "crashed out")
-                else:
-                    c.error_until = self.t + rng.uniform(1.2, 3.5)
-                    self.emit("error", f"{c.code} RUNS WIDE AND LOSES TIME", (c.number,))
+            if self.t >= c.error_until:
+                c.off = False
+            zi = self._zmap[tr.idx(lap_s1)]
+            if zi != c.zone:
+                c.zone = zi
+                if c.exec_zone >= 0 and zi != c.exec_zone:
+                    c.zone_boost = 0.0
+                if zi >= 0 and c.s > 0 and self.t >= c.error_until:
+                    self._corner(c, zi, lap_s1)
+                    if c.status != RUNNING:
+                        continue
             if c.fail_at is not None and lap_s0 <= c.fail_at < lap_s1 and c.laps >= 0 and c.s > 0:
                 c.fail_at = None
-                self._retire(c, rng.choice(["engine failure", "gearbox failure", "hydraulics", "power unit"]))
+                self._retire(c, c.rng.choice(["engine failure", "gearbox failure", "hydraulics", "power unit"]))
 
         # 4. gaps bookkeeping (first car to reach each distance bin)
         fa = self._first_arrival

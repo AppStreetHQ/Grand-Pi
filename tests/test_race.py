@@ -57,3 +57,26 @@ class RaceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EmergenceTests(unittest.TestCase):
+    def test_change_only_ripples_through_contact(self):
+        """Per-car random streams: tweaking a backmarker's braking leaves the front of the field's
+        opening laps untouched, because the leaders never meet that car early on."""
+        import dataclasses
+        from formulazero.sim.entities import default_entries
+        from formulazero.sim.race import Race
+        from formulazero.sim.track import load_track
+        t = load_track("grauwald-ring")
+        base = default_entries()
+        a = Race(t, base, laps=3, seed=5, hz=25)
+        last = a.grid_order[-1]
+        tweaked = [dataclasses.replace(e, driver=dataclasses.replace(e.driver, braking=max(0, e.driver.braking - 20)))
+                   if e.number == last else e for e in base]
+        b = Race(t, tweaked, laps=3, seed=5, hz=25)
+        self.assertEqual(a.grid_order[:5], b.grid_order[:5])
+        for _ in range(int(60 / a.dt)):
+            a.step()
+            b.step()
+        for n in a.grid_order[:3]:
+            self.assertAlmostEqual(a.car(n).s, b.car(n).s, places=6)

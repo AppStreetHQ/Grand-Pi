@@ -67,7 +67,7 @@ class Driver:
 
     @property
     def corner_skill(self) -> tuple[float, float, float]:
-        base = _lerp(0.988, 1.004, self.pace)
+        base = _lerp(0.9895, 1.004, self.pace)
         return tuple(base * _lerp(0.996, 1.002, r) for r in (self.slow, self.medium, self.fast))
 
     @property
