@@ -513,5 +513,18 @@ def _wing(bk, x0, x1, y):
         if k % 6 == 0:
             bk.px(x, y - 2, (60, 70, 84))                                    # pit garage doors
     pygame.draw.line(s, (90, 92, 98), (x0, y), (x1, y))
-    for k in range(4, w - 2, 9):                                             # team banners on top
-        bk.px(x0 + k, y - 4, bk.rnd.choice([(220, 40, 40), (40, 120, 220), (250, 200, 40), (40, 170, 90)]))
+    # people at the glass: loose, uneven groups along the paddock-club windows, always below
+    # the roof line (never on it)
+    rnd = bk.rnd
+    people = [(220, 40, 40), (240, 240, 240), (40, 120, 220), (250, 200, 40), (40, 170, 90), (250, 140, 40)]
+    k = rnd.randint(2, 6)
+    while k < w - 2:
+        t = k / max(1, w)
+        top = y - (5 + 6 * math.sin(math.pi * min(1.0, t * 1.15)) ** 1.2)
+        under = int(top) + 1 + int(2 * t) + 2                 # first glass row under the roof
+        for j in range(rnd.randint(2, 5)):
+            px = x0 + k + j
+            rows = [r for r in (y - 4, y - 3) if r >= under]
+            if px < x1 - 1 and rows and rnd.random() < 0.8:
+                bk.px(px, rnd.choice(rows), rnd.choice(people))
+        k += rnd.randint(7, 16)
