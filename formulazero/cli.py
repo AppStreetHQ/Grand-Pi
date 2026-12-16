@@ -210,7 +210,7 @@ def cmd_display(args) -> int:
             print(p)
         return 0
     return app.run(args.track, laps=args.laps, seed=args.seed, speed=args.speed, fullscreen=args.fullscreen,
-                   loop=args.loop, grid=args.grid, show_fps=args.fps)
+                   loop=args.loop, grid=args.grid, show_fps=args.fps, max_fps=args.max_fps)
 
 
 def cmd_bake(args) -> int:
@@ -262,6 +262,7 @@ def main(argv: list[str] | None = None) -> int:
     dsp.add_argument("--laps", type=int, default=DEFAULT_LAPS)
     dsp.add_argument("--seed", type=int, default=None,
                      help="default: a new random race each time; give one to replay a race")
+    dsp.add_argument("--max-fps", type=int, default=30, help="frame rate cap (try 60 on a 60 Hz screen)")
     dsp.add_argument("--speed", type=float, default=1.0, help="times real time (UP/DOWN keys change it)")
     dsp.add_argument("--grid", default="pace", choices=["pace", "random"])
     dsp.add_argument("--fullscreen", action="store_true")
