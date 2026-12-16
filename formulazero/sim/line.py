@@ -1,0 +1,73 @@
+"""The racing line: where a car on its own sits across the track (out-in-out through corners).
+
+Found once per track as a minimum-curvature path between the track edges: sample the centreline
+every STEP metres, let each point slide along its normal, and repeatedly pull it towards the point
+its neighbours would make it for a smooth curve, clamped inside the edges. The result is stored
+as a lateral offset in track half-widths (+ = right, as the renderer uses) for every metre.
+
+Only the drawn position uses it: the sim's lap-distance model already assumes cars take a good
+line. Cars leave it to overtake, defend or avoid trouble, and drift back onto it after.
+"""
+from __future__ import annotations
+
+import math
+
+from .track import Track
+
+STEPS = (120, 60, 30, 15)   # metres between line points, coarse to fine
+ITERS = 300
+LIMIT = 0.72       # stay this far across (in half-widths) so the car body stays off the kerbs
+
+_cache: dict[tuple[str, int], list[float]] = {}
+
+
+def half_width_m(track: Track) -> float:
+    """Half-width the line is laid out in: the drawn track's, which is wider than the real one."""
+    r = track.render or {}
+    if "px_per_m" in r:
+        return r.get("track_width_px", 14) / 2 / r["px_per_m"]
+    return track.geometry.get("width_m", 14) / 2 if hasattr(track, "geometry") else 7.0
+
+
+def racing_line(track: Track) -> list[float]:
+    key = (track.id, track.n)
+    if key not in _cache:
+        _cache[key] = _solve(track)
+    return _cache[key]
+
+
+def _solve(track: Track) -> list[float]:
+    """Coarse to fine: a coarse grid settles the overall shape fast, finer ones add the detail."""
+    n = track.n
+    hw = half_width_m(track)
+    lim = LIMIT * hw
+    prev: list[float] | None = None
+    for step in STEPS:
+        m = max(8, n // step)
+        idx = [int(j * n / m) for j in range(m)]
+        cx = [track.xs[i] for i in idx]
+        cy = [track.ys[i] for i in idx]
+        nx = [-math.sin(track.heading[i]) for i in idx]
+        ny = [math.cos(track.heading[i]) for i in idx]
+        w = [0.0] * m if prev is None else [_sample(prev, j / m) for j in range(m)]
+        for _ in range(ITERS):
+            for j in range(m):
+                a, b, c, d = (j - 2) % m, (j - 1) % m, (j + 1) % m, (j + 2) % m
+                # where P_j sits for no change in curvature: (4(Pb + Pc) - (Pa + Pd)) / 6
+                tx = (4 * (cx[b] + nx[b] * w[b] + cx[c] + nx[c] * w[c])
+                      - (cx[a] + nx[a] * w[a] + cx[d] + nx[d] * w[d])) / 6
+                ty = (4 * (cy[b] + ny[b] * w[b] + cy[c] + ny[c] * w[c])
+                      - (cy[a] + ny[a] * w[a] + cy[d] + ny[d] * w[d])) / 6
+                target = (tx - cx[j]) * nx[j] + (ty - cy[j]) * ny[j]
+                w[j] = max(-lim, min(lim, w[j] + 0.6 * (target - w[j])))
+        prev = w
+    return [_sample(prev, i / n) / hw for i in range(n)]
+
+
+def _sample(w: list[float], f: float) -> float:
+    """Linear interpolation round a closed loop; f is the fraction of a lap."""
+    m = len(w)
+    x = f * m
+    j = int(x) % m
+    t = x - int(x)
+    return w[j] * (1 - t) + w[(j + 1) % m] * t

@@ -29,6 +29,7 @@ from .physics import speed_profile
 from .track import Track
 from .control import RaceControl
 from .zones import find_zones, reference_profile
+from .line import racing_line
 
 POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1]
 
@@ -39,6 +40,12 @@ MIN_GAP_M = 7.0                # closest a car can follow without being alongsid
 MIN_GAP_S = 0.30               # ...and in time at speed
 DIRTY_AIR_S = 1.0              # following closer than this costs corner speed
 DIRTY_AIR_LOSS = 0.008         # max corner speed lost in dirty air
+# where cars sit across the track (drawn only): the racing line, plus a deviation for passing,
+# defending, avoiding or looking for a way by; in track half-widths
+LINE_RATE = 1.4                # how fast a car moves across, half-widths per second
+PASS_SIDE = 0.95               # attacker pulls this far alongside the defender
+PEEK_DEV, PEEK_S = 0.35, 0.25  # a car stuck close behind pulls out to look for a way by
+AVOID_DEV = 0.7                # swerve round a car spinning in front
 PASS_TIME_S = 2.0              # window for a committed move (cars alongside)
 PASS_BOOST = 0.025             # attacker gain / defender loss while alongside
 ATTEMPT = 0.16                 # chance per braking zone that a driver right behind has a look (x zone factor)
@@ -145,6 +152,8 @@ class CarState:
     finish_time: float | None = None
     dnf_reason: str = ""
     lateral: float = 0.0           # for the renderer: -1..1 across the track
+    dev_target: float = 0.0        # wanted offset from the racing line, until dev_until
+    dev_until: float = -1.0
     started: bool = False
 
     @property
@@ -202,6 +211,7 @@ class Race:
         self._by_num = {c.number: c for c in self.cars}
         ref = reference_profile(list(profiles.values()))
         self.zones, self._zmap = find_zones(ref)
+        self._line = racing_line(track)
         n = track.n
         self._zone_time = [sum(1.0 / max(ref[i % n], 1.0) for i in range(z.brake_i, z.brake_i + (z.apex_i - z.brake_i) % n + 1))
                            for z in self.zones]
@@ -461,13 +471,41 @@ class Race:
                 return                                  # the next car is dealing with o, not h
             o.error_until = max(o.error_until, self.t + o.rng.uniform(0.4, 1.0))
             o.error_factor = 0.7                        # avoiding action costs a little time
+            side = -1.0 if h.lateral > o.lateral else 1.0  # swerve away from where h ended up
+            o.dev_target = max(-0.9, min(0.9, o.lateral + side * AVOID_DEV)) - self._line_at(o.s)
+            o.dev_until = self.t + 1.2
 
     def _begin_pass(self, c: CarState, a: CarState, dist: float | None = None) -> None:
         if dist is None:
             dist = (a.s - c.s) % self.track.length
         c.manoeuvre = (a.number, self.t + PASS_TIME_S)
         c.pass_extra = (dist + MIN_GAP_M + 4.0) / PASS_TIME_S
-        c.lateral, a.lateral = 0.5, (a.lateral if a.off else -0.5)
+        # the attacker pulls alongside on the side with more room; the defender squeezes a little
+        side = 1.0 if a.lateral <= 0 else -1.0
+        want = max(-0.85, min(0.85, a.lateral + side * PASS_SIDE))
+        c.dev_target, c.dev_until = want - self._line_at(c.s), self.t + PASS_TIME_S
+        if not a.off:
+            a.dev_target = a.lateral - self._line_at(a.s) - side * 0.15
+            a.dev_until = self.t + PASS_TIME_S
+
+    def _line_at(self, s: float) -> float:
+        return self._line[self.track.idx(s % self.track.length)]
+
+    def _move_across(self, c: CarState, s0: float, s1: float) -> None:
+        """Follow the racing line, leaving it while passing, defending, avoiding or peeking."""
+        if not c.started or (c.off and self.t < c.error_until):
+            return                                    # on the grid, or off the road: stays where it went
+        dev = c.lateral - self._line_at(s0)
+        if self.t < c.dev_until:
+            target = c.dev_target
+        elif c.ahead and c.ahead[1] < PEEK_S:
+            # stuck right behind: pull out towards the inside of the next corner
+            target = PEEK_DEV * (1.0 if self._line_at(s1 + 80.0) >= 0 else -1.0)
+        else:
+            target = 0.0
+        step = LINE_RATE * self.dt
+        dev += max(-step, min(step, target - dev))
+        c.lateral = self._line_at(s1) + dev
 
     # ------------------------------------------------------------------ main step
     def step(self) -> None:
@@ -480,7 +518,7 @@ class Race:
             if c.in_pit and self.t >= c.pit_until:
                 c.pit_until = None
                 c.v = 25.0                      # out of the pit lane
-                c.lateral = 0.0
+                c.lateral = self._line_at(c.s)
                 self.emit("pitout", f"{c.code} REJOINS IN P{self.order().index(c) + 1}", (c.number,))
         running = [c for c in self.cars if c.status == RUNNING and not c.in_pit]
 
@@ -571,8 +609,7 @@ class Race:
             s0, s1 = c.s, new_s[c.number]
             c.v = new_v[c.number]
             c.s = s1
-            if not (c.manoeuvre and self.t < c.manoeuvre[1]) and not (c.off and self.t < c.error_until):
-                c.lateral *= 0.97
+            self._move_across(c, s0, s1)
             if s1 <= s0:
                 continue
             self._cross_lines(c, s0, s1, t_prev)
