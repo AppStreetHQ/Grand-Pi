@@ -42,6 +42,7 @@ class Display:
         self.bg = bg.convert() if pygame.display.get_surface() else bg
         for e in self.entries:
             self.sprites[e.number] = make_car_sprites(e.team.primary, e.team.accent, e.driver.helmet)
+        self.sc_sprites = make_car_sprites("#e8e8e8", "#ff8c00", "#ff8c00")
 
     def new_race(self, seed: int):
         self.seed = seed
@@ -50,6 +51,21 @@ class Display:
         self.phase_t = 0.0          # real seconds spent in pre-race
         self.finished_at = None
         self.parked: dict[int, tuple[float, float, float]] = {}
+        self.flag_posts = self._flag_posts()
+
+    def _flag_posts(self) -> list[tuple[int, int]]:
+        """Screen position of each marshal sector's flag square: beside the track, on the outside."""
+        tr, n = self.track, self.track.n
+        posts = []
+        for sec in self.race.control.sectors:
+            s = sec.mid
+            ax, ay, _ = self.proj.at((s - 40) % n)
+            bx, by, _ = self.proj.at((s + 40) % n)
+            mx, my = (ax + bx) / 2, (ay + by) / 2           # chord midpoint lies inside the bend
+            cands = [self.proj.at(s, side * 2.3) for side in (1, -1)]
+            x, y, _ = max(cands, key=lambda p: (p[0] - mx) ** 2 + (p[1] - my) ** 2)
+            posts.append((round(x), round(y)))
+        return posts
 
     # ------------------------------------------------------------------ simulation pacing
     def advance(self, real_dt: float):
@@ -82,6 +98,10 @@ class Display:
                 fx, fy = int(x + 6), int(y - 2)
                 pygame.draw.line(surf, (200, 200, 200), (fx, fy - 5), (fx, fy))
                 pygame.draw.rect(surf, (255, 220, 0), (fx + 1, fy - 5, 3, 3))
+        # marshal posts: a green or yellow square per corner and straight
+        for (x, y), fl in zip(self.flag_posts, race.control.flags()):
+            pygame.draw.rect(surf, (15, 15, 20), (x - 3, y - 3, 6, 6))
+            pygame.draw.rect(surf, (255, 220, 0) if fl == "Y" else (40, 200, 80), (x - 2, y - 2, 4, 4))
         # cars on track, back of the field first so leaders draw on top
         order = race.order()
         for c in reversed(order):
@@ -92,6 +112,14 @@ class Display:
             x, y, hd = self.proj.at(c.s, c.lateral)
             spr = sprite_for(self.sprites[c.number], hd)
             surf.blit(spr, (round(x - spr.get_width() / 2), round(y - spr.get_height() / 2)))
+        ctl = race.control
+        if ctl.sc_leader is not None:
+            sc_s = race.car(ctl.sc_leader).s + 45.0
+            x, y, hd = self.proj.at(sc_s, 0.0)
+            spr = sprite_for(self.sc_sprites, hd)
+            surf.blit(spr, (round(x - spr.get_width() / 2), round(y - spr.get_height() / 2)))
+            if int(race.t * 4) % 2:
+                pygame.draw.rect(surf, (255, 160, 0), (round(x) - 1, round(y) - 1, 2, 2))
         lead = order[0]
         if lead.status == RUNNING:
             x, y, _ = self.proj.at(lead.s, lead.lateral)

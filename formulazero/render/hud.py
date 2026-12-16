@@ -127,9 +127,15 @@ class Hud:
         text(s, f.small, f"RND {self.round_no} / {self.rounds}", (150, 150, 190), (6, 2))
         text(s, f.bold, "LAP", WHITE, (6, 10))
         text(s, f.big, f"{race.leader_lap()}/{race.laps}", YELLOW, (30, 5))
-        recent_dnf = any(e.kind == "dnf" and race.t - e.t < 15 for e in race.events[-6:])
-        flag = (250, 250, 250) if race.chequered else ((255, 220, 0) if recent_dnf else (40, 220, 90))
+        ctl = race.control
+        yellow = ctl.neutralised or "Y" in ctl.flags()
+        flag = (250, 250, 250) if race.chequered else ((255, 220, 0) if yellow else (40, 220, 90))
         pygame.draw.rect(s, flag, (pw - 12, 4, 8, 8))
+        if ctl.neutralised and not race.chequered:
+            label = {"VSC": "VSC", "VSC ENDING": "VSC END", "SC": "SC", "SC IN": "SC IN"}[ctl.mode]
+            w = 6 * len(label) + 6
+            pygame.draw.rect(s, (255, 220, 0), (pw - 16 - w, 4, w, 9))
+            text(s, f.bold, label, (10, 10, 10), (pw - 13 - w, 2))
         if race.chequered:
             for k in range(4):
                 for j in range(4):

@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from .entities import Entry
 from .physics import speed_profile
 from .track import Track
+from .control import RaceControl
 from .zones import find_zones, reference_profile
 
 POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1]
@@ -203,6 +204,7 @@ class Race:
         self.zone_stats = [[0, 0] for _ in self.zones]   # per zone: [attempts, successful moves]
         self._move_zone: dict[tuple[int, int], int] = {}
         self.exec_stats: dict[str, int] = {}
+        self.control = RaceControl(self)
         for c in self.cars:
             self._new_lap_rolls(c)
         self.emit("start", f"LIGHTS OUT AT {track.name.upper()}!")
@@ -248,7 +250,7 @@ class Race:
             v *= 1.0 + c.zone_boost
         if self.t < c.error_until:
             v *= c.error_factor
-        return v
+        return v * self.control.speed_factor(c, i)
 
     def _attempts(self, c: CarState, a: CarState, gap_t: float, rating: float = 1.0) -> bool:
         """Does the follower have a go? Racy drivers try more, especially late on or for the win."""
@@ -323,27 +325,33 @@ class Race:
             c.error_until, c.error_factor, c.off = self.t + rng.uniform(1.5, 3.0), 0.50, True
             c.lateral = 1.3 if rng.random() < 0.5 else -1.3
             self.emit("error", f"{c.code} GOES OFF AT {z.name}", (c.number,))
+            self.control.incident(c, "off")
         else:
             crash = min(0.9, (CRASH_BASE + CRASH_PER_X * (x - OFF_X)) * z.v_apex / 70.0)
             if rng.random() < crash:
                 self._retire(c, f"crashed at {z.name}")
+                self.control.incident(c, "crash")
                 self._hazard(c, z.name)
                 return x
             c.error_until, c.error_factor, c.off = self.t + rng.uniform(4.0, 7.0), 0.12, True
             c.lateral = 1.4 if rng.random() < 0.5 else -1.4
             self.emit("spin", f"SPIN! {c.code} AT {z.name}", (c.number,))
+            self.control.incident(c, "spin")
             self._hazard(c, z.name)
         return x
 
     def _corner(self, c: CarState, zi: int, lap_s: float) -> None:
         """c arrives at braking zone zi: attack the car ahead, defend, or just drive the corner."""
+        if self.control.neutralised:
+            c.exec_zone, c.eps, c.zone_boost = zi, 0.0, 0.0   # VSC / SC pace: nobody's on the limit
+            return
         if c.manoeuvre and self.t < c.manoeuvre[1]:
             self._execute(c, zi, "attack")
             return
         ah = c.ahead
         if ah and ah[0].status == RUNNING and not (ah[0].manoeuvre and self.t < ah[0].manoeuvre[1]):
             a, gap_t, va = ah
-            if self._attempts(c, a, gap_t, self.zones[zi].rating):
+            if self.control.can_overtake(c, a) and self._attempts(c, a, gap_t, self.zones[zi].rating):
                 adv = self._target(c, lap_s) * (1 + SLIP_GAIN * max(0.0, 1 - gap_t / SLIP_S)) - va
                 self._duel(c, a, zi, gap_t, adv)
                 return
@@ -383,6 +391,7 @@ class Race:
         """c runs into a. Each car is probably damaged (wing, floor, suspension); bad damage ends
         the race there and then, a broken nose brings the car in, and both lose time."""
         self.emit("contact", f"CONTACT! {c.code} AND {a.code} AT {where}", (c.number, a.number))
+        self.control.incident(a, "contact")
         self._damage(c, impact, hitter=True)
         self._damage(a, impact, hitter=False)
         for car, lat in ((c, 1.4), (a, -1.3)):
@@ -411,6 +420,7 @@ class Race:
             c.body = min(1.0, c.body + sev * rng.uniform(0.5, 1.2))
             if c.body >= BODY_RETIRE:
                 self._retire(c, rng.choice(["suspension damage", "broken suspension", "accident damage"]))
+                self.control.incident(c, "damage_out")
             elif c.body >= 0.2:
                 self.emit("damage", f"{c.code} HAS FLOOR DAMAGE", (c.number,))
 
@@ -528,7 +538,7 @@ class Race:
                     continue
                 lapping = c.s > a.s + L / 2      # c is a lap (or more) ahead of a: blue flags
                 if lapping:
-                    if dist < min_gap * 1.5 and a.rng.random() < 0.25:
+                    if dist < min_gap * 1.5 and self.control.can_overtake(c, a) and a.rng.random() < 0.25:
                         self._begin_pass(c, a, dist)
                         continue
                 else:
@@ -569,6 +579,7 @@ class Race:
             if c.fail_at is not None and lap_s0 <= c.fail_at < lap_s1 and c.laps >= 0 and c.s > 0:
                 c.fail_at = None
                 self._retire(c, c.rng.choice(["engine failure", "gearbox failure", "hydraulics", "power unit"]))
+                self.control.incident(c, "stopped")
 
         # 4. gaps bookkeeping (first car to reach each distance bin)
         fa = self._first_arrival
@@ -578,6 +589,8 @@ class Race:
                 while b >= 0 and fa[b] == math.inf:
                     fa[b] = self.t
                     b -= 1
+
+        self.control.update()
 
         # 5. overtakes = race-order swaps among running cars
         if self.t >= self._next_sample:
@@ -619,7 +632,7 @@ class Race:
     def _pit(self, c: CarState, tc: float) -> None:
         pit = self.track.pit_lane or {}
         stop = c.rng.uniform(*NOSE_S)
-        c.pit_until = tc + pit.get("loss_s", PIT_LOSS_S) + stop
+        c.pit_until = tc + pit.get("loss_s", PIT_LOSS_S) * self.control.pit_factor() + stop
         c.pit_due, c.wing, c.pits = False, 0.0, c.pits + 1
         c.v, c.manoeuvre, c.error_until, c.off = 0.0, None, 0.0, False
         self.emit("pit", f"{c.code} PITS FOR A NEW NOSE ({stop:.1f} S)", (c.number,))
@@ -650,6 +663,7 @@ class Race:
         if c.pit_due:
             self._pit(c, tc)
         if c is leader:
+            self.control.leader_line()
             if c.laps == self.laps - 1:
                 self.emit("lastlap", f"FINAL LAP! {c.code} LEADS", (c.number,))
             elif c.laps % 10 == 0:
