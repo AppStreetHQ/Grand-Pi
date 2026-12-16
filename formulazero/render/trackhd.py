@@ -18,10 +18,10 @@ from pathlib import Path
 import pygame
 
 from ..sim.track import Track, tracks_dir
-from .venue import TRACK_W, H, Projection
+from .venue import TRACK_W, H, Projection, circuit_colours
 
 SS = 2                       # supersampling factor
-VERSION = "v2"
+VERSION = "v3"
 
 # widths outward from the centreline, in world (480x270) pixels, relative to the half-width
 TARMAC = 0.9                 # tarmac runs this far past the half-width (uses the old border)
@@ -30,13 +30,14 @@ COVER = 3.3                  # covers the pixel-art barrier underneath (venue dr
 LIMIT_LINE = 0.14            # thin track-limit line at the tarmac edge
 KERB_CURV = 1 / 160          # kerbs where the bend is tighter than this (1/m)
 
-STYLES = {
-    # runoff matches the pixel-art venue's runoff colour, so the edge of this layer is invisible
-    "neon-city": dict(asphalt=(52, 54, 68), asphalt_hi=(60, 62, 76), runoff=(20, 22, 38),
-                      limit=(150, 154, 172)),
-    "forest": dict(asphalt=(48, 52, 60), asphalt_hi=(58, 62, 72), runoff=(70, 110, 60),
-                   limit=(168, 172, 184)),
-}
+def _style(track: Track) -> dict:
+    """Colours for this track's style: runoff and tarmac come from the venue's circuit colours (so
+    the layer blends into the pixel art); the racing line and limit lines are derived from them."""
+    c = circuit_colours(track)
+    asphalt = c["asphalt"]
+    light = sum(c["runoff"]) > 150                      # pale runoff (grass, sand) or dark (city)
+    return dict(asphalt=asphalt, asphalt_hi=_mix(asphalt, (255, 255, 255), 0.05),
+                runoff=c["runoff"], limit=(168, 172, 184) if light else (150, 154, 172))
 
 
 def _cache_path(track: Track, scale: float) -> list[Path]:
@@ -80,7 +81,7 @@ def _draw(track: Track, scale: float) -> pygame.Surface:
     k = scale * SS
     w, h = int(round(TRACK_W * scale)) * SS, int(round(H * scale)) * SS
     s = pygame.Surface((w, h), pygame.SRCALPHA)
-    style = STYLES.get(track.render.get("scenery", {}).get("style", "neon-city"), STYLES["neon-city"])
+    style = _style(track)
     hw = proj.half_w
     n = track.n
     step = max(1, int(0.6 / (proj.ppm * k)))      # ~0.6 output px between samples

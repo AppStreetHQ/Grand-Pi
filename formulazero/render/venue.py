@@ -19,6 +19,26 @@ W, H = 480, 270
 TRACK_W = 340  # the track area; the timing tower panel sits to the right
 
 
+# Circuit colours per scenery style. The hi-res track layer (trackhd.py) uses the same runoff and
+# asphalt so it blends into the pixel venue. A track can override any of them in track.json with
+# render.scenery.circuit = {"runoff": "#rrggbb", "asphalt": ..., "barrier": ..., "sheen": ...};
+# a new style with no entry here falls back to DEFAULT_CIRCUIT.
+CIRCUIT = {
+    "neon-city": dict(runoff=(20, 22, 38), barrier=(150, 156, 176), asphalt=(52, 54, 66), sheen=(44, 45, 56)),
+    "forest": dict(runoff=(70, 110, 60), barrier=(150, 156, 176), asphalt=(46, 50, 58), sheen=(60, 66, 78)),
+}
+DEFAULT_CIRCUIT = CIRCUIT["neon-city"]
+
+
+def circuit_colours(track: Track) -> dict:
+    scn = (track.render or {}).get("scenery", {})
+    out = dict(CIRCUIT.get(scn.get("style", "neon-city"), DEFAULT_CIRCUIT))
+    for k, v in scn.get("circuit", {}).items():
+        if k in out:
+            out[k] = hex_rgb(v) if isinstance(v, str) else tuple(v)
+    return out
+
+
 class Projection:
     """Track metres -> screen pixels."""
 
@@ -180,7 +200,7 @@ class _Baker:
                 c = rnd.choice([(255, 60, 190), (40, 230, 255), (180, 90, 255), (255, 150, 40)])
                 sw = min(x1 - x0 - 2, rnd.randint(5, 12))
                 pygame.draw.rect(s, c, (x0 + 1, y0 - 1, sw + 1, 2))
-        self.circuit(runoff=(20, 22, 38), barrier=(150, 156, 176), asphalt=(52, 54, 66), sheen=(44, 45, 56))
+        self.circuit(**circuit_colours(self.track))
         self.posts(330, (255, 236, 160), (120, 100, 50))
         self.grandstand(roof=hex_rgb(self.scn.get("accent", "#ff3cbe")))
         self.start_finish()
@@ -201,7 +221,7 @@ class _Baker:
             pygame.draw.circle(s, (46, 92, 120), (x, y), 2.5)
         for x, y in stream[::3]:
             self.px(x, y, (120, 170, 200))
-        self.circuit(runoff=(70, 110, 60), barrier=(150, 156, 176), asphalt=(46, 50, 58), sheen=(60, 66, 78))
+        self.circuit(**circuit_colours(self.track))
         self.posts(660, (255, 140, 30), (60, 60, 60))
         # side-on fir trees, painter-sorted by base y
         clearings = [(rnd.uniform(20, 320), rnd.uniform(20, 240), rnd.uniform(10, 22)) for _ in range(7)]

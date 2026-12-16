@@ -16,6 +16,9 @@ def _lerp(a: float, b: float, r: float) -> float:
     return a + (b - a) * max(0.0, min(100.0, r)) / 100.0
 
 
+# corner-speed factor of the slowest and fastest driver (the spread makes the field's pace order)
+PACE_LO, PACE_HI = 0.9895, 1.004
+
 @dataclass(frozen=True)
 class Team:
     id: str
@@ -67,7 +70,7 @@ class Driver:
 
     @property
     def corner_skill(self) -> tuple[float, float, float]:
-        base = _lerp(0.9895, 1.004, self.pace)
+        base = _lerp(PACE_LO, PACE_HI, self.pace)
         return tuple(base * _lerp(0.996, 1.002, r) for r in (self.slow, self.medium, self.fast))
 
     @property

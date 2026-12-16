@@ -59,7 +59,7 @@ LAT_MAX = 0.9                  # furthest across a car drives on purpose (half-w
 AVOID_DEV = 0.7                # swerve round a car spinning in front
 PASS_TIME_S = 2.0              # window for a committed move (cars alongside)
 PASS_BOOST = 0.025             # attacker gain / defender loss while alongside
-ATTEMPT = 0.16                 # chance per braking zone that a driver right behind has a look (x zone factor)
+ATTEMPT = 0.22                 # chance per braking zone that a driver right behind has a look (x zone factor)
 ATTEMPT_ZONE_MIN = 0.25        # zone factor for attempts = MIN + (1 - MIN) * zone rating
 
 # corner execution: entry speed error eps, as a fraction of the corner's apex speed
@@ -103,7 +103,7 @@ HAZARD_S = 1.25                 # cars closer than this behind a spin or crash m
 HAZARD_HIT = 0.45              # chance of hitting it from right behind (less with gap and composure)
 ATTACK_S = 0.9                 # within this many seconds a follower can attempt a move
 SLIP_S = 1.0                   # slipstream range (s)
-SLIP_GAIN = 0.040              # max straight-line speed gain in the tow
+SLIP_GAIN = 0.050              # max straight-line speed gain in the tow
 GAP_BIN_M = 5.0
 QUALI_NOISE = 0.0025             # std-dev of the 'qualifying' pace grid
 
