@@ -53,6 +53,8 @@ WEAVE_EVERY_S, WEAVE_FOR_S = 14.0, 6.0   # each car weaves for this long in ever
 WEAVE_CURV = 1 / 250           # only where the track is fairly straight
 LANE_HOLD_MAX_S = 25.0         # race time by which everyone has left their grid lane
 SLIDE_MAX = 0.20               # sideways metres per metre travelled at most (~11 degrees)
+PASS_INSIDE, PASS_OUTSIDE = 0.55, 0.50   # where the two cars run through a corner pass
+INSIDE_YIELD = 0.20           # an uncovered attacker this close to winning the duel gets through
 LAT_MAX = 0.9                  # furthest across a car drives on purpose (half-widths)
 AVOID_DEV = 0.7                # swerve round a car spinning in front
 PASS_TIME_S = 2.0              # window for a committed move (cars alongside)
@@ -163,6 +165,7 @@ class CarState:
     lateral: float = 0.0           # for the renderer: -1..1 across the track
     dev_target: float = 0.0        # wanted offset from the racing line, until dev_until
     dev_until: float = -1.0
+    dev_abs: bool = False          # dev_target is a fixed lateral, not an offset from the line
     lane: float | None = None      # grid lane held off the start until there's room to merge
     dev_rate: float = 0.0          # how fast it is moving across (half-widths/s), for drawing
     started: bool = False
@@ -406,18 +409,21 @@ class Race:
         if a.rng.random() < da.defence * (0.4 + 0.4 * da.raciness):
             cover = COVER                 # defender covers the inside: harder to pass, slower exit
             a.zone_boost -= COVER_COST
+            self._hold(a, self._inside(zi) * PASS_OUTSIDE, self.t + 1.5)
         tow = DUEL_TOW * max(0.0, adv) * min(1.0, 0.2 + z.run_m / 600.0)
         brake = DUEL_BRAKE * (c.eps - a.eps) * 100.0
         craft = DUEL_CRAFT * (dc.attack - da.defence)
         score = DUEL_BIAS + tow + brake + craft + DUEL_ZONE * z.rating - DUEL_GAP * gap_t / ATTACK_S - cover
-        if score > 0.0:
+        # not covered: the attacker gets its nose down the inside, and if it's nearly there the
+        # car on the outside has to leave room rather than turn in on it
+        if score > 0.0 or (not cover and score > -INSIDE_YIELD):
             if cover and c.rng.random() < SQUEEZE * (dc.raciness + da.raciness):
                 # the defender shut the door on a car that was already committed down the inside
                 self._collide(c, a, z.name, impact=0.25 + 0.3 * c.rng.random())
                 return
             self.zone_stats[zi][1] += 1
             self._move_zone[(c.number, a.number)] = zi
-            self._begin_pass(c, a)
+            self._begin_pass(c, a, zi=zi)
         elif score > -LUNGE_RANGE and c.rng.random() < dc.raciness * LUNGE:
             # a racer sends it anyway: it's on the defender to leave room, and not everyone does
             if a.rng.random() < 0.5 + 0.4 * da.raciness:
@@ -487,19 +493,37 @@ class Race:
             o.error_factor = 0.7                        # avoiding action costs a little time
             side = -1.0 if h.lateral > o.lateral else 1.0  # swerve away from where h ended up
             o.dev_target = max(-0.9, min(0.9, o.lateral + side * AVOID_DEV)) - self._line_at(o.s)
+            o.dev_abs = False
             o.dev_until = self.t + 1.2
 
-    def _begin_pass(self, c: CarState, a: CarState, dist: float | None = None) -> None:
+    def _inside(self, zi: int) -> float:
+        """Which side (+1 right, -1 left) is the inside of corner zi."""
+        return 1.0 if self.track.curvature[self.zones[zi].apex_i] > 0 else -1.0
+
+    def _hold(self, c: CarState, lateral: float, until: float) -> None:
+        """Drive a fixed line across the track (not relative to the racing line) until then."""
+        c.dev_target, c.dev_abs, c.dev_until = max(-LAT_MAX, min(LAT_MAX, lateral)), True, until
+
+    def _begin_pass(self, c: CarState, a: CarState, dist: float | None = None,
+                    zi: int | None = None) -> None:
         if dist is None:
             dist = (a.s - c.s) % self.track.length
         c.manoeuvre = (a.number, self.t + PASS_TIME_S)
         c.pass_extra = (dist + MIN_GAP_M + 4.0) / PASS_TIME_S
-        # the attacker pulls alongside on the side with more room; the defender squeezes a little
+        if zi is not None:
+            # into a corner: the attacker has the inside, the defender is left on the outside
+            # and holds that line round the corner, leaving room
+            inside = self._inside(zi)
+            self._hold(c, inside * PASS_INSIDE, self.t + PASS_TIME_S)
+            if not a.off:
+                self._hold(a, -inside * PASS_OUTSIDE, self.t + PASS_TIME_S)
+            return
+        # elsewhere (lapping): the passing car pulls alongside on the side with more room
         side = 1.0 if a.lateral <= 0 else -1.0
         want = max(-0.85, min(0.85, a.lateral + side * PASS_SIDE))
-        c.dev_target, c.dev_until = want - self._line_at(c.s), self.t + PASS_TIME_S
+        c.dev_target, c.dev_abs, c.dev_until = want - self._line_at(c.s), False, self.t + PASS_TIME_S
         if not a.off:
-            a.dev_target = a.lateral - self._line_at(a.s) - side * 0.15
+            a.dev_target, a.dev_abs = a.lateral - self._line_at(a.s) - side * 0.15, False
             a.dev_until = self.t + PASS_TIME_S
 
     def line_at(self, s: float) -> float:
@@ -522,15 +546,18 @@ class Race:
             # pull out alongside its gearbox, towards the inside of the next corner unless the
             # car ahead is already there, and hold it a while so it doesn't twitch
             a = c.ahead[0]
-            side = 1.0 if self._line_at(s1 + 80.0) >= 0 else -1.0
+            # sit in the tow, offset to the outside of the next corner (not a dive up the inside)
+            side = -1.0 if self._line_at(s1 + 80.0) >= 0 else 1.0
             if (a.lateral - line0) * side > 0.15:
                 side = -side
             want = max(-LAT_MAX, min(LAT_MAX, a.lateral + side * STAGGER))
             c.dev_target = want - line0
             if abs(c.dev_target) < PEEK_DEV:
                 c.dev_target = PEEK_DEV * side
-            c.dev_until = self.t + PEEK_HOLD_S
+            c.dev_until, c.dev_abs = self.t + PEEK_HOLD_S, False
         target = c.dev_target if self.t < c.dev_until else 0.0
+        if c.dev_abs and self.t < c.dev_until:
+            target = c.dev_target - self._line_at(s1)
         if c.lane is not None:
             # off the start: keep to the grid lane until no car is alongside or overlapping
             # (on the map), then merge into the gap
