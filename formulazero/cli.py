@@ -116,11 +116,18 @@ def cmd_batch(args) -> int:
     fin = defaultdict(list)
     wins, podiums, dnfs, pts, best = defaultdict(int), defaultdict(int), defaultdict(int), defaultdict(int), defaultdict(list)
     overtakes, lapped1, lapped2, spread, winner_gap = [], [], [], [], []
+    zone_tot: dict[str, list] = {}
+    zone_info = []
     t0 = time.monotonic()
     for k in range(args.races):
         race = Race(track, entries, laps=args.laps, seed=args.seed + k, hz=args.hz, grid=args.grid)
         race.run()
         overtakes.append(sum(1 for e in race.events if e.kind == "overtake"))
+        zone_info = race.zones
+        for z, (att, ok) in zip(race.zones, race.zone_stats):
+            t = zone_tot.setdefault(z.name, [0, 0])
+            t[0] += att
+            t[1] += ok
         res = race.results()
         lapped1.append(sum(1 for r in res if r["status"] == FINISHED and r["laps_down"] == 1))
         lapped2.append(sum(1 for r in res if r["status"] == FINISHED and r["laps_down"] >= 2))
@@ -145,6 +152,12 @@ def cmd_batch(args) -> int:
     print(f"per race: overtakes {statistics.mean(overtakes):.0f}, lapped once {statistics.mean(lapped1):.1f}, "
           f"lapped 2+ {statistics.mean(lapped2):.2f}, winning margin {statistics.mean(winner_gap):.1f} s, "
           f"last car on lead lap {statistics.mean(spread):.1f} s")
+    print("overtaking zones (per race):")
+    print(f"  {'ZONE':<4} {'SPEED KM/H':>11} {'RUN-UP':>7} {'RATING':>6} {'TRIES':>6} {'PASSES':>6} {'SUCCESS':>7}")
+    for z in zone_info:
+        att, ok = zone_tot[z.name]
+        print(f"  {z.name:<4} {z.v_entry * 3.6:>4.0f}->{z.v_apex * 3.6:<4.0f}  {z.run_m:>5.0f} m {z.rating:>6.2f} "
+              f"{att / args.races:>6.1f} {ok / args.races:>6.1f} {(ok / att * 100 if att else 0):>6.0f}%")
     print(f"{'DRV':<4} {'TEAM':<20} {'PTS':>5} {'AVG':>5} {'WIN':>4} {'POD':>4} {'DNF':>4} {'BEST LAP':>9}")
     for code in rows:
         bl = min(best[code]) if best[code] else None
@@ -168,6 +181,12 @@ def cmd_track(args) -> int:
                                                   e.driver.brake_skill)), e.driver.code) for e in entries)
             print(f"  ideal lap (mid fuel): fastest {laps[0][1]} {fmt_lap(laps[0][0])}, "
                   f"slowest {laps[-1][1]} {fmt_lap(laps[-1][0])}  spread {(laps[-1][0] / laps[0][0] - 1) * 100:.2f}%")
+            from .sim.zones import find_zones, reference_profile
+            zones, _ = find_zones(reference_profile([speed_profile(t, e.team.physics(), 852.5, e.driver.corner_skill,
+                                                                   e.driver.brake_skill) for e in entries]))
+            for z in zones:
+                print(f"  {z.name}: {z.v_entry * 3.6:.0f} -> {z.v_apex * 3.6:.0f} km/h after {z.run_m:.0f} m run-up, "
+                      f"overtaking rating {z.rating:.2f}")
         for msg in issues:
             print(f"  ! {msg}")
             rc = 1

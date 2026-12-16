@@ -2,9 +2,9 @@
 
 Each car follows its own precomputed speed profile (car + driver + track), scaled per lap by
 driver consistency, fuel load and tyre wear. Cars interact when they close up: dirty air costs
-corner speed, and a car can only get past at a braking zone (or on a long straight with a big
-speed advantage), with the odds set by the speed delta, the attacker's overtaking vs the
-defender's defending, and how racy the attacker is. Drivers who choke make more mistakes under pressure.
+corner speed, and a car can only get past at a braking zone (see zones.py: rated by the size of
+the stop and the straight before it), with the odds set by the zone, the speed delta (slipstream),
+the attacker's overtaking vs the defender's defending, late-braking skill, and how racy the attacker is. Drivers who choke make more mistakes under pressure.
 
 The engine is deterministic for a given seed and never looks at the renderer.
 """
@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from .entities import Entry
 from .physics import speed_profile
 from .track import Track
+from .zones import find_zones, reference_profile
 
 POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1]
 
@@ -29,9 +30,11 @@ DIRTY_AIR_S = 1.0              # following closer than this costs corner speed
 DIRTY_AIR_LOSS = 0.012         # max corner speed lost in dirty air
 PASS_TIME_S = 2.0              # window for a committed move (cars alongside)
 PASS_BOOST = 0.025             # attacker gain / defender loss while alongside
-ATTEMPT = 0.18                 # chance per braking zone that a driver right behind has a look
-PASS_BASE = 0.10               # chance an attempted move sticks when evenly matched
+ATTEMPT = 0.24                 # chance per braking zone that a driver right behind has a look (x zone factor)
+ATTEMPT_ZONE_MIN = 0.25        # zone factor for attempts = MIN + (1 - MIN) * zone rating
+PASS_ZONE = 0.22               # chance an attempted move sticks when evenly matched, x zone rating
 PASS_PER_MS = 0.15             # + per m/s of speed advantage
+PASS_BRAKE = 2.5               # + per unit of braking-skill advantage, x zone speed drop (late braking)
 PASS_CRAFT = 0.60              # + per unit of (attacker overtaking - defender defending), ratings / 100
 CONTACT = 0.06                 # chance a failed move ends in contact (scaled by raciness and skill)
 ATTACK_S = 0.6                 # within this many seconds a follower can attempt a move
@@ -77,7 +80,7 @@ class CarState:
     manoeuvre: tuple | None = None  # (defender number, time the move must be done by)
     slip: float = 0.0
     pass_extra: float = 0.0
-    in_bz: bool = False
+    zone: int = -1                 # overtaking zone the car is in (-1 = none)
     finish_time: float | None = None
     dnf_reason: str = ""
     lateral: float = 0.0           # for the renderer: -1..1 across the track
@@ -133,6 +136,9 @@ class Race:
         self._reported: set[tuple[int, int]] = set()
         self._first_arrival: list[float] = [math.inf] * int((self.laps + 1) * L / GAP_BIN_M + 10)
         self._by_num = {c.number: c for c in self.cars}
+        self.zones, self._zmap = find_zones(reference_profile(list(profiles.values())))
+        self.zone_stats = [[0, 0] for _ in self.zones]   # per zone: [attempts, successful moves]
+        self._move_zone: dict[tuple[int, int], int] = {}
         for c in self.cars:
             self._new_lap_rolls(c)
         self.emit("start", f"LIGHTS OUT AT {track.name.upper()}!")
@@ -178,7 +184,7 @@ class Race:
             v *= 0.55
         return v
 
-    def _attempts(self, c: CarState, a: CarState, gap_t: float) -> bool:
+    def _attempts(self, c: CarState, a: CarState, gap_t: float, rating: float = 1.0) -> bool:
         """Does the follower have a go? Racy drivers try more, especially late on or for the win."""
         d = c.entry.driver
         closeness = 1.0 - gap_t / ATTACK_S
@@ -189,7 +195,8 @@ class Race:
             willing *= 1.0 + d.raciness          # racers go for it
             if pos <= 10 and d.raciness < 0.6:
                 willing *= 0.7                   # points collectors bank the result
-        return self.rng.random() < ATTEMPT * closeness * willing
+        zone = ATTEMPT_ZONE_MIN + (1 - ATTEMPT_ZONE_MIN) * rating   # nobody fancies a move into a kink
+        return self.rng.random() < ATTEMPT * closeness * willing * zone
 
     def _failed_move(self, c: CarState, a: CarState) -> None:
         d = c.entry.driver
@@ -215,11 +222,6 @@ class Race:
                 return True
         pos = self._pos.get(c.number, 22)
         return pos <= 3 and c.laps >= self.laps - 10
-
-    def _braking_zone(self, c: CarState, lap_s: float) -> bool:
-        p, n = c.profile, self.track.n
-        i = self.track.idx(lap_s)
-        return p[(i + 60) % n] < p[i] * 0.85
 
     # ------------------------------------------------------------------ main step
     def step(self) -> None:
@@ -273,9 +275,9 @@ class Race:
                 lap_s = new_s[c.number] % L
                 i = tr.idx(lap_s)
                 cornering = abs(tr.curvature[i]) > 0.004
-                in_bz = self._braking_zone(c, lap_s)
-                entering = in_bz and not c.in_bz
-                c.in_bz = in_bz
+                zone = self._zmap[i]
+                entering = zone >= 0 and zone != c.zone
+                c.zone = zone
                 # dirty air in corners, slipstream on straights
                 c.dirty = DIRTY_AIR_LOSS * (1 - gap_t / DIRTY_AIR_S) if gap_t < DIRTY_AIR_S else 0.0
                 c.slip = SLIP_GAIN * (1 - gap_t / SLIP_S) if (gap_t < SLIP_S and not cornering) else 0.0
@@ -295,14 +297,20 @@ class Race:
                     p = 0.25 if dist < min_gap * 1.5 else 0.0
                 else:
                     p = 0.0
-                    if entering and self._attempts(c, a, gap_t):   # one look per braking zone
+                    zn = self.zones[zone] if entering else None
+                    if zn and self._attempts(c, a, gap_t, zn.rating):   # one look per braking zone
+                        self.zone_stats[zone][0] += 1
                         adv = self._target(c, lap_s) * (1 + c.slip) - self._target(a, new_s[a.number] % L)
-                        p = PASS_BASE + PASS_PER_MS * max(0.0, adv) + PASS_CRAFT * (d_c.attack - d_a.defence)
+                        p = (zn.rating * (PASS_ZONE + PASS_PER_MS * max(0.0, adv))   # tow only pays off into a real stop
+                             + PASS_CRAFT * (d_c.attack - d_a.defence)
+                             + PASS_BRAKE * (d_c.brake_skill - d_a.brake_skill) * zn.drop)
                         p = max(0.02, min(0.9, p))
                         if rng.random() >= p:
                             self._failed_move(c, a)
                             p = 0.0
                         else:
+                            self.zone_stats[zone][1] += 1
+                            self._move_zone[(c.number, a.number)] = zone
                             p = 1.0
                 if p > 0 and (p >= 1.0 or rng.random() < min(p, 0.6)):
                     c.manoeuvre = (a.number, self.t + PASS_TIME_S)
@@ -454,7 +462,9 @@ class Race:
                     self._reported.discard((m, n))
                     c, o = self._by_num[n], self._by_num[m]
                     pos = self.order().index(c) + 1
-                    self.emit("overtake", f"OVERTAKE! {c.code} PASSES {o.code} FOR P{pos}", (n, m))
+                    z = self._move_zone.pop((n, m), None)
+                    where = f" INTO {self.zones[z].name}" if z is not None else ""
+                    self.emit("overtake", f"OVERTAKE! {c.code} PASSES {o.code} FOR P{pos}{where}", (n, m))
 
     def _finish_race(self) -> None:
         self.finished = True
