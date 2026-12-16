@@ -27,6 +27,7 @@ TICKER_MIN_S = 3.5      # each commentary line stays up at least this long (real
 TICKER_MAX_S = 20.0     # commentary lines clear after this long (real seconds)
 TICKER_STALE_S = 12.0   # skip lines older than this (race seconds) when catching up
 ARROW_S = 6.0           # how long position-change arrows show (race seconds)
+SECTOR_GREEN = (40, 220, 90)
 TOGGLE_S = 60.0         # GAP <-> INT
 
 
@@ -261,6 +262,8 @@ class Hud:
             if r["fastest"]:
                 pygame.draw.rect(s, PURPLE, (48 + 6, y + 2, 16, 9))
                 text(s, f.bold, "FL", (255, 255, 255), (50 + 6, y))
+            if not out:
+                self._sector_blocks(s, race.car(n), 72, y + 4)
             g = fmt_gap(r, interval)
             col = RED if out else (ORANGE if r.get("pit") else YELLOW if r["pos"] == 1 else ((160, 160, 180) if r["laps_down"] else (200, 200, 220)))
             text(s, f.small, g, col, (pw - 6, y), right=True)
@@ -272,6 +275,22 @@ class Hud:
             text(s, f.bold, "FL", (255, 255, 255), (6, 256))
             text(s, f.small, f"{race.car(num).code} {fmt_lap(ft)}", (200, 200, 220), (24, 256))
         return s
+
+    def _sector_blocks(self, s, c, x, y):
+        """Three small blocks, one per sector of the current lap (F1 style): white = done,
+        green = the driver's personal best, purple = fastest of anyone; dark = not reached yet."""
+        best = self.race.best_sector_overall
+        for k in range(3):
+            t = c.cur_sectors[k]
+            if t is None:
+                col = (44, 46, 66)
+            elif best[k] is not None and best[k][1] == c.number and t <= best[k][0] + 1e-9:
+                col = PURPLE
+            elif c.best_sectors[k] is not None and t <= c.best_sectors[k] + 1e-9:
+                col = SECTOR_GREEN
+            else:
+                col = (235, 235, 240)
+            pygame.draw.rect(s, col, (x + k * 5, y, 4, 5))
 
     # ------------------------------------------------------------------ overlays
     def start_lights(self, surf, lit: int, out: bool):
