@@ -19,7 +19,7 @@ Layout hints from ``render.scenery`` in track.json (world pixels, all optional):
 ``park_px``      [x0, y0, x1, y1] more parkland outside the circuit loop
 ``infield``      "park" turns everything inside the circuit into green parkland (mown grass,
                  tree clumps, paths) instead of farm fields
-``carparks_px``  [x0, y0, x1, y1] car parks; ``marquees_px`` [x0, x1, y] hospitality marquees
+``carparks_px``  [x0, y0, x1, y1] car parks; ``marquees_px`` [x0, x1, y] a big hospitality marquee
 ``helipad_px``   [x, y] a helipad with parked helicopters round it
 """
 from __future__ import annotations
@@ -221,7 +221,7 @@ def draw(bk) -> None:
     for x0, y0, x1, y1 in scn.get("carparks_px", []):
         keep.append((x0 - 1, y0 - 1, x1 + 1, y1 + 1))
     for x0, x1, y in scn.get("marquees_px", []):
-        keep.append((x0 - 2, y - 12, x1 + 2, y + 2))
+        keep.append((x0 - 3, y - 16, x1 + 3, y + 3))
     hp = scn.get("helipad_px")
     if hp:
         keep.append((hp[0] - 26, hp[1] - 15, hp[0] + 30, hp[1] + 14))
@@ -292,11 +292,8 @@ def draw(bk) -> None:
                 x, y = cx + rnd.uniform(-8, 8), cy + rnd.uniform(-5, 5)
                 if (int(x), int(y)) in infield and free(x, y, 1) and free(x, y - 7, 1):
                     sprites.append((y, "oak", (int(x), int(y))))
-        for x0, x1, y in scn.get("marquees_px", []):    # a few, well spaced
-            n = max(1, (x1 - x0 + 8) // 20)
-            gap = (x1 - x0 - 9) / max(1, n - 1)
-            for k in range(n):
-                sprites.append((y, "marquee", (int(x0 + k * gap), y, MARQUEE_STRIPES[k % len(MARQUEE_STRIPES)])))
+        for k, (x0, x1, y) in enumerate(scn.get("marquees_px", [])):
+            sprites.append((y, "marquee", (x0, x1, y, MARQUEE_STRIPES[k % len(MARQUEE_STRIPES)])))
         if hp:
             # one on each corner, tails and rotors clear of the pad (radius 9 plus its rim)
             cols = [(30, 32, 40), (180, 30, 40), (220, 222, 228), (30, 70, 140)]
@@ -438,24 +435,27 @@ CAR_COLOURS = [(200, 40, 40), (230, 230, 232), (30, 30, 36), (60, 90, 170), (150
                (40, 110, 70), (210, 180, 60), (120, 30, 40), (90, 140, 190)]
 
 
-def _marquee(bk, x, y, stripe):
-    """Hospitality marquee: a striped peaked roof, white walls and a flag on a pole."""
+def _marquee(bk, x0, x1, y, stripe):
+    """A big hospitality marquee: white walls with doorways, a striped ridged roof and a row of
+    flags along the ridge."""
     s = bk.surf
-    pygame.draw.rect(s, (236, 238, 240), (x, y - 4, 9, 4))
-    pygame.draw.line(s, (200, 204, 210), (x + 8, y - 4), (x + 8, y - 1))
-    bk.px(x + 4, y - 1, (60, 60, 70))                          # open doorway
-    bk.px(x + 4, y - 2, (60, 60, 70))
-    for k in range(3):                                         # roof, stripes running down it
-        for dx in range(k, 10 - k):
-            bk.px(x - 1 + dx + 0, y - 5 - k, stripe if (dx // 2) % 2 == 0 else (250, 250, 252))
-    for dx in range(0, 9, 2):                                  # scalloped valance
-        bk.px(x + dx, y - 4, stripe)
-    pygame.draw.line(s, (90, 90, 96), (x + 4, y - 8), (x + 4, y - 11))   # flagpole on the ridge
-    for fx in range(1, 4):
-        bk.px(x + 4 + fx, y - 11, stripe)
-        if fx < 3:
-            bk.px(x + 4 + fx, y - 10, _shade(stripe, -30))
-    pygame.draw.line(s, (78, 110, 60), (x, y + 1), (x + 9, y + 1))
+    w = x1 - x0
+    pygame.draw.rect(s, (236, 238, 240), (x0, y - 6, w, 6))
+    pygame.draw.line(s, (200, 204, 210), (x1 - 1, y - 6), (x1 - 1, y - 1))
+    for dx in range(4, w - 3, 7):                              # open doorways
+        pygame.draw.line(s, (60, 60, 70), (x0 + dx, y - 3), (x0 + dx, y - 1))
+    for k in range(5):                                         # roof, stripes running down it
+        for dx in range(k, w + 2 - k):
+            bk.px(x0 - 1 + dx, y - 7 - k, stripe if (dx // 2) % 2 == 0 else (250, 250, 252))
+    for dx in range(0, w, 2):                                  # scalloped valance
+        bk.px(x0 + dx, y - 6, stripe)
+    for fx in (x0 + 5, (x0 + x1) // 2, x1 - 6):                # flags along the ridge
+        pygame.draw.line(s, (90, 90, 96), (fx, y - 12), (fx, y - 15))
+        for k in range(1, 4):
+            bk.px(fx + k, y - 15, stripe)
+            if k < 3:
+                bk.px(fx + k, y - 14, _shade(stripe, -30))
+    pygame.draw.line(s, (78, 110, 60), (x0, y + 1), (x1, y + 1))
 
 
 def _parked_car(bk, x, y, body, sporty=False):
