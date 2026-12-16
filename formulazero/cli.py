@@ -1,0 +1,200 @@
+"""FormulaZero command line.
+
+    python -m formulazero sim   [--track neon-strip] [--laps N] [--seed S] [--speed X | --fast] [--every SEC]
+    python -m formulazero batch [--track ID] [--races N] [--laps N] [--seed S]
+    python -m formulazero track check [ID ...]
+    python -m formulazero track info  [ID ...]
+"""
+from __future__ import annotations
+
+import argparse
+import statistics
+import sys
+import time
+from collections import defaultdict
+
+from .sim.entities import default_entries
+from .sim.physics import lap_time, speed_profile
+from .sim.race import DNF, FINISHED, Race, fmt_gap, fmt_lap
+from .sim.track import list_tracks, load_track
+
+RESET = "\033[0m"
+BOLD = "\033[1m"
+DIM = "\033[2m"
+PURPLE = "\033[38;2;190;110;255m"
+YELLOW = "\033[38;2;255;230;90m"
+RED = "\033[38;2;240;80;80m"
+GREEN = "\033[38;2;60;230;120m"
+
+
+def _rgb(hexcol: str) -> str:
+    r, g, b = (int(hexcol[i:i + 2], 16) for i in (1, 3, 5))
+    return f"\033[38;2;{r};{g};{b}m"
+
+
+def _colour_ok() -> bool:
+    return sys.stdout.isatty()
+
+
+def render_tower(race: Race, interval: bool, colour: bool, events: int = 6) -> str:
+    c = (lambda code: code) if colour else (lambda code: "")
+    out = []
+    lap = race.leader_lap()
+    mode = "INT" if interval else "GAP"
+    flag = "CHEQUERED" if race.chequered else "GREEN"
+    out.append(f"{c(BOLD)}{race.track.name.upper()}{c(RESET)}   LAP {c(YELLOW)}{lap}/{race.laps}{c(RESET)}"
+               f"   {c(DIM)}t={race.t:7.1f}s  {flag}  {mode}{c(RESET)}")
+    out.append(f"{'':>2}  {'':1} {'DRV':<4} {'TEAM':<20} {mode:>9}  {'LAST':>9}  {'BEST':>9}")
+    for r in race.tower():
+        out_txt = r["status"] == DNF
+        team_bar = c(_rgb(r["colour"])) + "▌" + c(RESET)
+        gap = fmt_gap(r, interval)
+        fl = f" {c(PURPLE)}FL{c(RESET)}" if r["fastest"] else ""
+        line = (f"{r['pos']:>2}  {team_bar} {c(DIM) if out_txt else c(BOLD)}{r['code']:<4}{c(RESET)} "
+                f"{r['team'][:20]:<20} {c(RED) if out_txt else ''}{gap:>9}{c(RESET)}  "
+                f"{fmt_lap(r['last_lap']):>9}  {fmt_lap(r['best_lap']):>9}{fl}")
+        out.append(line)
+    if race.fastest:
+        ft, num, flap = race.fastest
+        out.append(f"{c(PURPLE)}FL{c(RESET)} {race.car(num).code} {fmt_lap(ft)} (lap {flap})")
+    out.append("")
+    for ev in race.events[-events:]:
+        m, s = divmod(int(ev.t), 60)
+        out.append(f"{c(DIM)}{m:02d}:{s:02d}{c(RESET)} {ev.text}")
+    return "\n".join(out)
+
+
+def render_results(race: Race, colour: bool) -> str:
+    c = (lambda code: code) if colour else (lambda code: "")
+    out = [f"{c(BOLD)}RESULTS: {race.track.name.upper()} ({race.laps} laps, seed {race.seed}){c(RESET)}",
+           f"{'POS':>3}  {'DRIVER':<18} {'TEAM':<20} {'LAPS':>4} {'TIME/GAP':>11} {'BEST':>9} {'PTS':>3}"]
+    for r in race.results():
+        if r["status"] == FINISHED and r["pos"] == 1:
+            car = race.car(r["number"])
+            m, s = divmod(car.finish_time, 60)
+            tg = f"{int(m)}:{s:06.3f}"
+        elif r["status"] == DNF:
+            tg = "DNF"
+        else:
+            tg = fmt_gap(r)
+        fl = f" {c(PURPLE)}FL{c(RESET)}" if r["fastest"] else ""
+        note = f"  {c(DIM)}{r['dnf_reason']}{c(RESET)}" if r["dnf_reason"] else ""
+        out.append(f"{r['pos']:>3}  {c(_rgb(r['colour']))}▌{c(RESET)}{r['name'][:17]:<17} {r['team'][:20]:<20} "
+                   f"{r['laps']:>4} {tg:>11} {fmt_lap(r['best_lap']):>9} {r['points']:>3}{fl}{note}")
+    return "\n".join(out)
+
+
+def cmd_sim(args) -> int:
+    track = load_track(args.track)
+    race = Race(track, default_entries(), laps=args.laps, seed=args.seed, hz=args.hz)
+    colour = _colour_ok() and not args.no_colour
+    live = not args.quiet
+    next_show = 0.0
+    wall0 = time.monotonic()
+    while not race.finished:
+        race.step()
+        if args.speed and not args.fast:
+            ahead = race.t / args.speed - (time.monotonic() - wall0)
+            if ahead > 0.02:
+                time.sleep(ahead)
+        if live and race.t >= next_show:
+            next_show += args.every
+            interval = int(race.t // 60) % 2 == 1      # tower toggles GAP / INT every 60 s
+            frame = render_tower(race, interval, colour)
+            sys.stdout.write(("\033[H\033[2J" if colour else "\n") + frame + "\n")
+            sys.stdout.flush()
+    if live:
+        sys.stdout.write(("\033[H\033[2J" if colour else "\n") + render_tower(race, False, colour, events=10) + "\n\n")
+    print(render_results(race, colour))
+    print(f"\n{race.t:.1f} s of racing simulated in {time.monotonic() - wall0:.1f} s")
+    return 0
+
+
+def cmd_batch(args) -> int:
+    track = load_track(args.track)
+    entries = default_entries()
+    fin = defaultdict(list)
+    wins, podiums, dnfs, pts, best = defaultdict(int), defaultdict(int), defaultdict(int), defaultdict(int), defaultdict(list)
+    overtakes = []
+    t0 = time.monotonic()
+    for k in range(args.races):
+        race = Race(track, entries, laps=args.laps, seed=args.seed + k, hz=args.hz)
+        race.run()
+        overtakes.append(sum(1 for e in race.events if e.kind == "overtake"))
+        for r in race.results():
+            code = r["code"]
+            fin[code].append(r["pos"])
+            pts[code] += r["points"]
+            wins[code] += r["pos"] == 1
+            podiums[code] += r["pos"] <= 3
+            dnfs[code] += r["status"] == DNF
+            if r["best_lap"]:
+                best[code].append(r["best_lap"])
+        sys.stderr.write(f"\rrace {k + 1}/{args.races}")
+    sys.stderr.write("\n")
+    team = {e.driver.code: e.team.name for e in entries}
+    rows = sorted(fin, key=lambda c: (-pts[c], statistics.mean(fin[c])))
+    print(f"BATCH: {track.name} x{args.races} races, {args.laps} laps, random grids "
+          f"({time.monotonic() - t0:.0f} s). Overtakes/race: {statistics.mean(overtakes):.0f}")
+    print(f"{'DRV':<4} {'TEAM':<20} {'PTS':>5} {'AVG':>5} {'WIN':>4} {'POD':>4} {'DNF':>4} {'BEST LAP':>9}")
+    for code in rows:
+        bl = min(best[code]) if best[code] else None
+        print(f"{code:<4} {team[code][:20]:<20} {pts[code]:>5} {statistics.mean(fin[code]):>5.1f} "
+              f"{wins[code]:>4} {podiums[code]:>4} {dnfs[code]:>4} {fmt_lap(bl):>9}")
+    return 0
+
+
+def cmd_track(args) -> int:
+    ids = args.ids or list_tracks()
+    entries = default_entries()
+    rc = 0
+    for tid in ids:
+        t = load_track(tid)
+        issues = t.check()
+        min_r = min(t.radius_at(i) for i in range(t.n))
+        print(f"{t.id}: {t.name} v{t.version}  {t.length / 1000:.3f} km  {t.direction}  "
+              f"tightest radius {min_r:.0f} m  laps {t.default_laps}")
+        if args.action == "info":
+            laps = sorted((lap_time(speed_profile(t, e.team.physics(), 852.5, e.driver.corner_skill,
+                                                  e.driver.brake_skill)), e.driver.code) for e in entries)
+            print(f"  ideal lap (mid fuel): fastest {laps[0][1]} {fmt_lap(laps[0][0])}, "
+                  f"slowest {laps[-1][1]} {fmt_lap(laps[-1][0])}  spread {(laps[-1][0] / laps[0][0] - 1) * 100:.2f}%")
+        for msg in issues:
+            print(f"  ! {msg}")
+            rc = 1
+        if not issues:
+            print("  ok")
+    return rc
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="formulazero", description="FormulaZero race simulator")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("sim", help="run one race headless with a live terminal leaderboard")
+    s.add_argument("--track", default="neon-strip")
+    s.add_argument("--laps", type=int, default=None, help="default: the track's race distance")
+    s.add_argument("--seed", type=int, default=1)
+    s.add_argument("--hz", type=int, default=50)
+    s.add_argument("--speed", type=float, default=20.0, help="times real time (default 20x)")
+    s.add_argument("--fast", action="store_true", help="as fast as possible")
+    s.add_argument("--every", type=float, default=2.0, help="refresh the tower every N sim seconds")
+    s.add_argument("--quiet", action="store_true", help="no live tower, results only")
+    s.add_argument("--no-colour", action="store_true")
+    s.set_defaults(func=cmd_sim)
+
+    b = sub.add_parser("batch", help="run many races and summarise (for balancing)")
+    b.add_argument("--track", default="neon-strip")
+    b.add_argument("--races", type=int, default=20)
+    b.add_argument("--laps", type=int, default=15)
+    b.add_argument("--seed", type=int, default=1)
+    b.add_argument("--hz", type=int, default=25)
+    b.set_defaults(func=cmd_batch)
+
+    t = sub.add_parser("track", help="validate or describe tracks")
+    t.add_argument("action", choices=["check", "info"])
+    t.add_argument("ids", nargs="*")
+    t.set_defaults(func=cmd_track)
+
+    args = p.parse_args(argv)
+    return args.func(args)

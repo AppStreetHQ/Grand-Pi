@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "id": "grauwald-ring",
+  "name": "Grauwald Ring GP",
+  "version": "0.1.0",
+  "notes": "Original forest circuit. Centreline authored as closed Catmull-Rom control points in metres; S/F line is the first point.",
+  "vibe": {
+    "time_of_day": "day",
+    "theme": "forest, fast and flowing"
+  },
+  "geometry": {
+    "direction": "cw",
+    "width_m": 14,
+    "grip": 1.0,
+    "centreline_m": [
+      [
+        750.0,
+        1702.5
+      ],
+      [
+        300.0,
+        1680.0
+      ],
+      [
+        180.0,
+        1350.0
+      ],
+      [
+        225.0,
+        900.0
+      ],
+      [
+        480.0,
+        690.0
+      ],
+      [
+        840.0,
+        780.0
+      ],
+      [
+        1125.0,
+        555.0
+      ],
+      [
+        1260.0,
+        255.0
+      ],
+      [
+        1665.0,
+        135.0
+      ],
+      [
+        2160.0,
+        195.0
+      ],
+      [
+        2220.0,
+        465.0
+      ],
+      [
+        2010.0,
+        690.0
+      ],
+      [
+        2115.0,
+        930.0
+      ],
+      [
+        2340.0,
+        1140.0
+      ],
+      [
+        2295.0,
+        1470.0
+      ],
+      [
+        1965.0,
+        1665.0
+      ],
+      [
+        1200.0,
+        1725.0
+      ]
+    ]
+  },
+  "sectors": [
+    0.0,
+    0.34,
+    0.68
+  ],
+  "grid": {
+    "slots": 22,
+    "spacing_m": 8.0,
+    "stagger_m": 3.0,
+    "first_slot_m": 6.0
+  },
+  "default_laps": 44,
+  "pit_lane": null,
+  "render": {
+    "px_per_m": 0.13333,
+    "origin_px": [
+      0,
+      0
+    ],
+    "track_width_px": 14
+  }
+}

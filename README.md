@@ -1,0 +1,59 @@
+# FormulaZero
+
+A fictional, F1-style season simulator that plays races out on screen in pixel art over HDMI,
+configured from a web admin page. Primary target: **Raspberry Pi Zero 2 W**; developed on macOS.
+
+See [docs/SPEC.md](docs/SPEC.md) for the agreed v1 scope.
+
+## Status
+
+- [x] Sim core: metre-based tracks, point-mass car model, 50 Hz race engine, timing, overtakes, errors, DNFs
+- [x] Headless harness: live terminal leaderboard, results, batch balancing runs, track checks
+- [ ] Renderer (pygame-ce, 480x270 pixel art, KMS/DRM on the Pi)
+- [ ] Web admin + live timing page (FastAPI, Jinja, htmx, SQLite)
+
+## Quick start
+
+Python 3.10+ and no dependencies for the sim:
+
+```sh
+python3 -m formulazero sim                      # Neon Strip, full distance, live tower at 20x real time
+python3 -m formulazero sim --track grauwald-ring --laps 10 --seed 42 --speed 50
+python3 -m formulazero sim --fast --quiet       # just the results
+python3 -m formulazero batch --races 20 --laps 15   # balancing: points/wins/podiums over many seeds
+python3 -m formulazero track check              # validate every track folder
+python3 -m formulazero track info               # lengths, ideal lap times, car spread
+python3 -m unittest discover -s tests
+```
+
+The live tower toggles between GAP (to leader) and INT (to car ahead) every 60 s of race time,
+and shows fastest lap (FL), retirements and the event feed that will drive the commentary ticker.
+
+## Layout
+
+```
+formulazero/sim/track.py     track loading, 1 m resampling, curvature, sectors, validation
+formulazero/sim/physics.py   point-mass car model -> per-metre speed profile
+formulazero/sim/entities.py  library teams/drivers (0-100 ratings) -> physics/behaviour
+formulazero/sim/race.py      race engine, timing, gaps, events, results
+formulazero/cli.py           headless harness
+data/library/                teams.json, drivers.json (fictional)
+data/seasons/                season line-ups and calendars
+tracks/<id>/track.json       one folder per venue (art layers to follow)
+```
+
+## Sim model in brief
+
+- Tracks are closed centrelines in metres (Catmull-Rom control points, S/F line first), resampled
+  every metre with smoothed curvature and three sectors.
+- Each car+driver gets a speed profile: corner speed from grip and downforce, straights from
+  power vs drag, braking zones from deceleration limits. Driver skill varies by corner speed
+  class (slow/medium/fast) and braking.
+- Per-lap variation: driver consistency, fuel burn-off, tyre wear. Mistakes, crashes and
+  mechanical failures come from driver composure and team reliability.
+- Following cars lose grip in dirty air and gain in the tow. Moves happen at braking zones,
+  with odds from speed advantage and racecraft; lapped cars yield to blue flags.
+- Deterministic for a given seed.
+
+Tuning constants live at the top of `formulazero/sim/race.py` and in the rating-to-physics
+mappings in `formulazero/sim/entities.py`.

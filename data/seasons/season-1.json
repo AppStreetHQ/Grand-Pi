@@ -1,0 +1,87 @@
+{
+  "id": "season-1",
+  "name": "Season 1",
+  "lineup": [
+    {
+      "team": "vantor",
+      "drivers": [
+        "kov",
+        "duv"
+      ]
+    },
+    {
+      "team": "halcyon",
+      "drivers": [
+        "ess",
+        "bre"
+      ]
+    },
+    {
+      "team": "kestrel",
+      "drivers": [
+        "tan",
+        "fio"
+      ]
+    },
+    {
+      "team": "ardent",
+      "drivers": [
+        "mar",
+        "oka"
+      ]
+    },
+    {
+      "team": "morrow",
+      "drivers": [
+        "lan",
+        "aco"
+      ]
+    },
+    {
+      "team": "solace",
+      "drivers": [
+        "rhi",
+        "gau"
+      ]
+    },
+    {
+      "team": "ironvale",
+      "drivers": [
+        "nim",
+        "cru"
+      ]
+    },
+    {
+      "team": "lumen",
+      "drivers": [
+        "pry",
+        "hal"
+      ]
+    },
+    {
+      "team": "corvid",
+      "drivers": [
+        "wex",
+        "bod"
+      ]
+    },
+    {
+      "team": "pelagic",
+      "drivers": [
+        "zel",
+        "sol"
+      ]
+    },
+    {
+      "team": "ember",
+      "drivers": [
+        "ivo",
+        "yam"
+      ]
+    }
+  ],
+  "calendar": [
+    "neon-strip",
+    "grauwald-ring"
+  ]
+}

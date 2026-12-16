@@ -1,0 +1,184 @@
+"""Track model: a closed centreline in metres, resampled at 1 m, with curvature and sectors.
+
+Tracks live in ``tracks/<id>/track.json``. The centreline is authored as closed Catmull-Rom
+control points in metres (the first point is the start/finish line). The sim and the renderer
+both derive everything from this one geometry, so they can never disagree.
+"""
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import dataclass, field
+from pathlib import Path
+
+DS = 1.0  # sample spacing (m)
+SMOOTH_M = 8  # curvature smoothing half-window (m)
+
+
+def _catmull_closed(pts: list[tuple[float, float]], sub: int = 200) -> list[tuple[float, float]]:
+    out = []
+    n = len(pts)
+    for i in range(n):
+        p0, p1, p2, p3 = pts[i - 1], pts[i], pts[(i + 1) % n], pts[(i + 2) % n]
+        for k in range(sub):
+            t = k / sub
+            t2, t3 = t * t, t * t * t
+            out.append(tuple(
+                0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t2
+                       + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * t3)
+                for j in (0, 1)))
+    return out
+
+
+@dataclass
+class Track:
+    id: str
+    name: str
+    version: str
+    direction: str
+    width_m: float
+    grip: float
+    control_points: list[tuple[float, float]]
+    sector_fracs: list[float]
+    grid: dict
+    default_laps: int
+    render: dict
+    vibe: dict = field(default_factory=dict)
+    pit_lane: dict | None = None
+    # derived
+    xs: list[float] = field(default_factory=list, repr=False)
+    ys: list[float] = field(default_factory=list, repr=False)
+    heading: list[float] = field(default_factory=list, repr=False)
+    curvature: list[float] = field(default_factory=list, repr=False)
+    length: float = 0.0
+
+    # ------------------------------------------------------------------ loading
+    @classmethod
+    def load(cls, path: str | Path) -> "Track":
+        path = Path(path)
+        if path.is_dir():
+            path = path / "track.json"
+        d = json.loads(path.read_text())
+        if d.get("schema") != 1:
+            raise ValueError(f"{path}: unsupported track schema {d.get('schema')}")
+        g = d["geometry"]
+        t = cls(
+            id=d["id"], name=d["name"], version=d["version"], direction=g.get("direction", "cw"),
+            width_m=g["width_m"], grip=g.get("grip", 1.0),
+            control_points=[tuple(p) for p in g["centreline_m"]],
+            sector_fracs=d.get("sectors", [0.0, 1 / 3, 2 / 3]), grid=d["grid"],
+            default_laps=d.get("default_laps", 50), render=d.get("render", {}),
+            vibe=d.get("vibe", {}), pit_lane=d.get("pit_lane"),
+        )
+        t._build()
+        return t
+
+    # ------------------------------------------------------------------ geometry
+    def _build(self) -> None:
+        dense = _catmull_closed(self.control_points)
+        dense.append(dense[0])
+        cum = [0.0]
+        for (x0, y0), (x1, y1) in zip(dense, dense[1:]):
+            cum.append(cum[-1] + math.hypot(x1 - x0, y1 - y0))
+        total = cum[-1]
+        n = int(total // DS)
+        self.length = n * DS  # quantise so lap length is a whole number of samples
+        scale = total / self.length
+        xs, ys = [], []
+        j = 0
+        for i in range(n):
+            s = i * DS * scale
+            while cum[j + 1] < s:
+                j += 1
+            f = (s - cum[j]) / (cum[j + 1] - cum[j] or 1)
+            xs.append(dense[j][0] + (dense[j + 1][0] - dense[j][0]) * f)
+            ys.append(dense[j][1] + (dense[j + 1][1] - dense[j][1]) * f)
+        self.xs, self.ys = xs, ys
+        hd = [math.atan2(ys[(i + 1) % n] - ys[i - 1], xs[(i + 1) % n] - xs[i - 1]) for i in range(n)]
+        self.heading = hd
+        raw = []
+        for i in range(n):
+            da = (hd[(i + 1) % n] - hd[i - 1] + math.pi) % (2 * math.pi) - math.pi
+            raw.append(da / (2 * DS))
+        w = SMOOTH_M
+        acc = sum(raw[i % n] for i in range(-w, w + 1))
+        curv = []
+        for i in range(n):
+            curv.append(acc / (2 * w + 1))
+            acc += raw[(i + w + 1) % n] - raw[(i - w) % n]
+        self.curvature = curv
+
+    @property
+    def n(self) -> int:
+        return len(self.xs)
+
+    def idx(self, s: float) -> int:
+        return int(s // DS) % self.n
+
+    def position(self, s: float) -> tuple[float, float, float]:
+        """World position (m) and heading (rad) at lap distance ``s`` (any real, wraps)."""
+        f = (s % self.length) / DS
+        i = int(f) % self.n
+        j = (i + 1) % self.n
+        t = f - int(f)
+        return (self.xs[i] + (self.xs[j] - self.xs[i]) * t,
+                self.ys[i] + (self.ys[j] - self.ys[i]) * t,
+                self.heading[i])
+
+    @property
+    def sector_starts(self) -> list[float]:
+        return [f * self.length for f in self.sector_fracs]
+
+    def radius_at(self, i: int) -> float:
+        k = abs(self.curvature[i])
+        return 1 / k if k > 1e-6 else float("inf")
+
+    # ------------------------------------------------------------------ validation
+    def check(self, screen_px: tuple[int, int] = (340, 270)) -> list[str]:
+        """Return a list of problems (empty = OK)."""
+        issues = []
+        if len(self.sector_fracs) != 3 or self.sector_fracs[0] != 0.0 or sorted(self.sector_fracs) != self.sector_fracs:
+            issues.append("sectors must be 3 ascending fractions starting at 0.0")
+        if self.grid.get("slots", 0) < 22:
+            issues.append("grid has fewer than 22 slots")
+        min_r = min(self.radius_at(i) for i in range(self.n))
+        if min_r < 12:
+            issues.append(f"tightest radius {min_r:.0f} m is below 12 m")
+        # minimum spacing between non-adjacent sections (track must not overlap itself)
+        step = 10
+        pts = [(i, self.xs[i], self.ys[i]) for i in range(0, self.n, step)]
+        need = self.width_m * 2.2
+        worst = (float("inf"), 0, 0)
+        for a in range(len(pts)):
+            ia, xa, ya = pts[a]
+            for b in range(a + 1, len(pts)):
+                ib, xb, yb = pts[b]
+                arc = min(ib - ia, self.n - (ib - ia))
+                if arc < 150:
+                    continue
+                dd = math.hypot(xa - xb, ya - yb)
+                if dd < worst[0]:
+                    worst = (dd, ia, ib)
+        if worst[0] < need:
+            issues.append(f"sections too close: {worst[0]:.0f} m apart at s={worst[1]} m and s={worst[2]} m (need {need:.0f} m)")
+        ppm = self.render.get("px_per_m")
+        if ppm:
+            ox, oy = self.render.get("origin_px", [0, 0])
+            margin = self.render.get("track_width_px", 14) / 2 + 2
+            px = [x * ppm + ox for x in self.xs]
+            py = [y * ppm + oy for y in self.ys]
+            if min(px) < margin or min(py) < margin or max(px) > screen_px[0] - margin or max(py) > screen_px[1] - margin:
+                issues.append(f"layout does not fit on screen: x {min(px):.0f}..{max(px):.0f}, y {min(py):.0f}..{max(py):.0f} px")
+        return issues
+
+
+def tracks_dir() -> Path:
+    return Path(__file__).resolve().parents[2] / "tracks"
+
+
+def load_track(track_id: str) -> Track:
+    return Track.load(tracks_dir() / track_id)
+
+
+def list_tracks() -> list[str]:
+    return sorted(p.name for p in tracks_dir().iterdir() if (p / "track.json").exists())

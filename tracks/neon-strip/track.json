@@ -1,0 +1,127 @@
+{
+  "schema": 1,
+  "id": "neon-strip",
+  "name": "Neon Strip GP",
+  "version": "0.1.0",
+  "notes": "Original night street circuit. Centreline authored as closed Catmull-Rom control points in metres; S/F line is the first point.",
+  "vibe": {
+    "time_of_day": "night",
+    "theme": "neon street circuit, harbour"
+  },
+  "geometry": {
+    "direction": "cw",
+    "width_m": 14,
+    "grip": 0.97,
+    "centreline_m": [
+      [
+        570.0,
+        1350.0
+      ],
+      [
+        240.0,
+        1332.0
+      ],
+      [
+        156.0,
+        1236.0
+      ],
+      [
+        180.0,
+        1056.0
+      ],
+      [
+        324.0,
+        900.0
+      ],
+      [
+        576.0,
+        960.0
+      ],
+      [
+        780.0,
+        840.0
+      ],
+      [
+        720.0,
+        648.0
+      ],
+      [
+        576.0,
+        468.0
+      ],
+      [
+        720.0,
+        240.0
+      ],
+      [
+        1080.0,
+        144.0
+      ],
+      [
+        1620.0,
+        132.0
+      ],
+      [
+        1800.0,
+        240.0
+      ],
+      [
+        1680.0,
+        396.0
+      ],
+      [
+        1356.0,
+        504.0
+      ],
+      [
+        1284.0,
+        720.0
+      ],
+      [
+        1440.0,
+        876.0
+      ],
+      [
+        1740.0,
+        900.0
+      ],
+      [
+        1896.0,
+        1056.0
+      ],
+      [
+        1836.0,
+        1284.0
+      ],
+      [
+        1500.0,
+        1380.0
+      ],
+      [
+        900.0,
+        1368.0
+      ]
+    ]
+  },
+  "sectors": [
+    0.0,
+    0.34,
+    0.68
+  ],
+  "grid": {
+    "slots": 22,
+    "spacing_m": 8.0,
+    "stagger_m": 3.0,
+    "first_slot_m": 6.0
+  },
+  "default_laps": 58,
+  "pit_lane": null,
+  "render": {
+    "px_per_m": 0.16667,
+    "origin_px": [
+      0,
+      0
+    ],
+    "track_width_px": 14
+  }
+}
