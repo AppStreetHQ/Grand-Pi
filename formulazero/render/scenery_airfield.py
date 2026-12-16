@@ -25,6 +25,7 @@ Layout hints from ``render.scenery`` in track.json (world pixels, all optional):
 from __future__ import annotations
 
 import math
+import random
 
 import pygame
 
@@ -312,18 +313,19 @@ def draw(bk) -> None:
         sprites.append((tw[1], "tower", (int(tw[0]), int(tw[1]))))
     if camp:
         x0, y0, x1, y1 = camp
+        crnd = random.Random(11)          # own stream: the mix stays put when other scenery changes
         for y in range(y0 + 7, y1 + 1, 8):
             x = x0 + 1
             while x < x1 - 8:
-                r = rnd.random()
-                if r < 0.25 and claim(x - 1, y - 6, x + 11, y + 1, ignore_camp=True):
+                r = crnd.random()
+                if r < 0.18 and claim(x - 1, y - 6, x + 11, y + 1, ignore_camp=True):
                     vans = sum(1 for sp in sprites if sp[1] == "caravan")
                     # one baby-blue motorhome (Nige asked), the rest white/cream
                     sprites.append((y, "caravan", (x, y, BABY_BLUE if vans == 1 else None)))
                     x += 13
-                elif r >= 0.25 and r < 0.92 and claim(x, y - 4, x + 7, y, ignore_camp=True):
+                elif r >= 0.18 and r < 0.92 and claim(x, y - 4, x + 7, y, ignore_camp=True):
                     sprites.append((y, "tent", (x + 3, y)))
-                    x += rnd.choice([8, 9, 10])
+                    x += crnd.choice([8, 9, 10])
                 else:
                     x += 4
     sprites.sort(key=lambda t: t[0])

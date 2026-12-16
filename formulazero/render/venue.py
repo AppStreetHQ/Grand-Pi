@@ -89,12 +89,16 @@ def retirement_bays(track: Track) -> list[tuple[float, float, float, float]]:
         return [(sm,) + centre(sm, side) for sm, side in scn["bays"]]
     pts = [proj.at(i)[:2] for i in range(0, track.n, 4)]
     gs = scn.get("grandstand_px")
+    stands = ([(gs[0], gs[2] - 12, gs[1], gs[2])] if gs else []) + [
+        (st[0], st[1], st[0] + 9, st[2]) if len(st) == 4 else (st[0], st[2] - 12, st[1], st[2])
+        for st in scn.get("stands_px", [])]          # every grandstand's box (x0, y0, x1, y1)
 
     def ok(x, y):
         if not (BAY_R + 2 <= x <= TRACK_W - BAY_R - 2 and BAY_R + 22 <= y <= 230 - BAY_R):
             return False                    # on the map, clear of the banner and the ticker
-        if gs and gs[0] - BAY_R - 4 <= x <= gs[1] + BAY_R + 4 and gs[2] - 12 - BAY_R <= y <= gs[2] + BAY_R + 2:
-            return False
+        if any(x0 - BAY_R - 4 <= x <= x1 + BAY_R + 4 and y0 - BAY_R - 2 <= y <= y1 + BAY_R + 2
+               for x0, y0, x1, y1 in stands):
+            return False                    # never against a grandstand
         lim = (hw + BAY_OFF - 0.5) ** 2    # no nearer any part of the circuit than its own edge
         return all((px - x) ** 2 + (py - y) ** 2 >= lim for px, py in pts)
 
