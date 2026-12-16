@@ -2,7 +2,8 @@
 
 The result is cached as ``tracks/<id>/background.png`` so the Pi only pays for it once. Hand-drawn
 art can replace that file later; the renderer just loads whatever is there.
-Scenery styles are procedural for now: ``neon-city`` (night street circuit) and ``forest``.
+Scenery styles are procedural for now: ``neon-city`` (night street circuit), ``forest`` and
+``harbour`` (marina street circuit, in scenery_harbour.py).
 """
 from __future__ import annotations
 
@@ -26,6 +27,7 @@ TRACK_W = 340  # the track area; the timing tower panel sits to the right
 CIRCUIT = {
     "neon-city": dict(runoff=(20, 22, 38), barrier=(150, 156, 176), asphalt=(52, 54, 66), sheen=(44, 45, 56)),
     "forest": dict(runoff=(70, 110, 60), barrier=(150, 156, 176), asphalt=(46, 50, 58), sheen=(60, 66, 78)),
+    "harbour": dict(runoff=(138, 140, 148), barrier=(226, 228, 234), asphalt=(56, 58, 66), sheen=(64, 66, 76)),
 }
 DEFAULT_CIRCUIT = CIRCUIT["neon-city"]
 
@@ -371,7 +373,10 @@ class _Baker:
 
     def bake(self) -> pygame.Surface:
         style = self.scn.get("style", "neon-city")
-        {"neon-city": self.neon_city, "forest": self.forest}.get(style, self.neon_city)()
+        from . import scenery_harbour
+        styles = {"neon-city": self.neon_city, "forest": self.forest,
+                  "harbour": lambda: scenery_harbour.draw(self)}
+        styles.get(style, self.neon_city)()
         return self.surf
 
 
