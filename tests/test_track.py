@@ -10,6 +10,7 @@ class TrackTests(unittest.TestCase):
         self.assertIn("neon-strip", ids)
         self.assertIn("grauwald-ring", ids)
         self.assertIn("harbour", ids)
+        self.assertIn("boulevard", ids)
         for tid in ids:
             t = load_track(tid)
             self.assertEqual(t.check(), [], tid)

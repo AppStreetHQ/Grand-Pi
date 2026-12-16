@@ -12,6 +12,11 @@ Layout hints come from ``render.scenery`` in track.json (all optional, in world 
 ``anchored_px``  superyachts at anchor [x, y, length]
 ``landmark_px``  [x, y] base centre of the domed casino hotel and its garden
 ``plazas_px``    circles [x, y, r] kept free of buildings (squares, gardens)
+``old_town_px``  polygon of an old walled town: sandstone flat-roofed houses inside, a crenellated
+                 wall round it (left out where it would touch the circuit)
+``round_tower_px`` [x, y] an old round stone tower (base centre)
+``towers_px``    modern flame-shaped glass towers [x, y, height] (base centre)
+``promenade_px`` [x0, x1, y] a seafront promenade with palms and lamps
 ``supercars_px`` parked supercars [x, y] (left end of the car, at road level), any not clear of
                  the circuit and its retirement bays are skipped
 """
@@ -134,6 +139,30 @@ def draw(bk, variant: str = "harbour-town") -> None:
     cars = [(int(cx), int(cy)) for cx, cy in scn.get("supercars_px", [])
             if not any(bk.near(cx + dx, cy - 1, hw + 4) for dx in (0, 4, 8))]
     plazas += [(cx + 4, cy - 1, 6) for cx, cy in cars]
+    towers = scn.get("towers_px", [])
+    keep_out = [(tx - 9, ty - th - 6, tx + 9, ty + 2) for tx, ty, th in towers]
+    rt = scn.get("round_tower_px")
+    if rt:
+        keep_out.append((rt[0] - 7, rt[1] - 20, rt[0] + 7, rt[1] + 2))
+    prom = scn.get("promenade_px")
+    if prom:
+        keep_out.append((prom[0], prom[2] - 12, prom[1], prom[2] + 3))
+    old = [tuple(p) for p in scn.get("old_town_px", [])]
+
+    def in_old(x, y):
+        inside = False
+        for (x0, y0), (x1, y1) in zip(old, old[1:] + old[:1]):
+            if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
+                inside = not inside
+        return inside
+
+    if old:                     # sandstone paving inside the walls
+        pygame.draw.polygon(s, (204, 184, 140), old)
+        for _ in range(1500):
+            x, y = rnd.randrange(TRACK_W), rnd.randrange(H)
+            if in_old(x, y) and not bk.near(x, y, hw + 3.5):
+                s.set_at((x, y), rnd.choice([(196, 176, 132), (212, 192, 150)]))
+        bk.circuit(**circuit_colours(bk.track))   # the circuit back on top of the paving
 
     def blocked(x, y, pad=0.0):
         if bk.near(x, y, clear + pad) or in_rects(x, y + 2):
@@ -141,6 +170,10 @@ def draw(bk, variant: str = "harbour-town") -> None:
         if any((x - px) ** 2 + (y - py) ** 2 < pr * pr for px, py, pr in plazas):
             return True
         if gs[0] - 4 <= x <= gs[1] + 4 and gs[2] - 14 <= y <= gs[2] + 4:
+            return True
+        if any(a <= x <= c and b <= y <= d for a, b, c, d in keep_out):
+            return True
+        if old and abs(in_old(x, y) - in_old(x, y + 3)):   # keep houses off the wall line
             return True
         return False
 
@@ -159,8 +192,10 @@ def draw(bk, variant: str = "harbour-town") -> None:
             b = (x, y - h, x + w, y)
             if any(not (b[2] + 1 < o[0] or b[0] > o[2] + 1 or b[3] < o[1] + 4 or b[1] + 4 > o[3]) for o in boxes):
                 continue
+            if old and in_old(x, y) != in_old(x + w, y - h):
+                continue
             boxes.append(b)
-            sprites.append((y, "house", (x, y, w, h)))
+            sprites.append((y, "oldhouse" if old and in_old(x, y) else "house", (x, y, w, h)))
     taken = [(b[0], b[3] - 5, b[2], b[3]) for b in boxes] if riviera else [tuple(b) for b in boxes]
     for _ in range(1400 if riviera else 3000):
         x, y = rnd.uniform(2, TRACK_W - 3), rnd.uniform(6, H - 2)
@@ -174,12 +209,23 @@ def draw(bk, variant: str = "harbour-town") -> None:
         sprites.append((y, kind, (int(x), int(y))))
     if lm:
         sprites.append((lm[1], "casino" if riviera else "landmark", (int(lm[0]), int(lm[1]))))
+    for tx, ty, th in towers:
+        sprites.append((ty, "flame", (int(tx), int(ty), int(th))))
+    if rt:
+        sprites.append((rt[1], "roundtower", (int(rt[0]), int(rt[1]))))
+    if prom:
+        for k, px in enumerate(range(prom[0] + 3, prom[1], 9)):
+            if not bk.near(px, prom[2] - 4, hw + 5):
+                sprites.append((prom[2], "palm" if k % 2 == 0 else "lamp", (px, prom[2])))
     for i, (cx, cy) in enumerate(cars):
         sprites.append((cy + 0.5, "supercar", (cx, cy, SUPERCAR_COLOURS[(i * 3) % len(SUPERCAR_COLOURS)])))
     sprites.sort(key=lambda t: t[0])
     for _, kind, a in sprites:
         {"house": _house, "block": _block, "pine": _pine, "cypress": _cypress, "palm": _palm,
-         "landmark": _landmark, "casino": _casino, "supercar": _supercar}[kind](bk, *a)
+         "landmark": _landmark, "casino": _casino, "supercar": _supercar, "oldhouse": _oldhouse,
+         "flame": _flame_tower, "roundtower": _round_tower, "lamp": _lamp}[kind](bk, *a)
+    if old:
+        _walls(bk, old)
 
     bk.posts(250, (255, 246, 210), (90, 92, 100))       # street lamps along the barriers
     bk.grandstand(roof=(30, 120, 190))
@@ -479,3 +525,101 @@ def _supercar(bk, x, y, body):
     for dx in range(0, 9):                   # shadow on the paving
         if bk.surf.get_at((x + dx, y + 1))[:3] != (18, 18, 22):
             bk.px(x + dx, y + 1, _shade(tuple(bk.surf.get_at((x + dx, y + 1)))[:3], -30))
+
+
+# ---------------------------------------------------------------------- caspian-ish extras
+SAND = [(214, 190, 140), (206, 180, 128), (222, 200, 154), (198, 172, 122)]
+WALL, WALL_D, WALL_L = (190, 160, 108), (150, 122, 80), (226, 204, 156)
+
+
+def _oldhouse(bk, x, y, w, h):
+    """Old-town house: sandstone, flat roof, small deep windows, the odd wooden balcony."""
+    rnd = bk.rnd
+    face = rnd.choice(SAND)
+    h = min(h, 11)
+    top = y - h
+    pygame.draw.rect(bk.surf, face, (x, top + 1, w + 1, h))
+    pygame.draw.line(bk.surf, _shade(face, -34), (x + w, top + 1), (x + w, y))
+    pygame.draw.line(bk.surf, _shade(face, 22), (x, top), (x + w, top))
+    pygame.draw.line(bk.surf, _shade(face, -50), (x, y), (x + w, y))
+    for wy in range(top + 3, y - 1, 3):
+        for wx in range(x + 2, x + w - 1, 3):
+            if rnd.random() < 0.5:
+                bk.px(wx, wy, (70, 52, 36))
+    if w >= 9 and rnd.random() < 0.4:
+        by = top + 3
+        pygame.draw.line(bk.surf, (120, 76, 44), (x + 2, by + 1), (x + w - 2, by + 1))
+    bk.px(x + w // 2, y - 1, (90, 60, 36))
+
+
+def _walls(bk, poly):
+    """Crenellated old-town wall along the polygon, gaps where it would meet the circuit."""
+    hw = bk.half
+    for (x0, y0), (x1, y1) in zip(poly, poly[1:] + poly[:1]):
+        L = max(1, int(math.hypot(x1 - x0, y1 - y0)))
+        for k in range(L + 1):
+            x, y = x0 + (x1 - x0) * k / L, y0 + (y1 - y0) * k / L
+            if bk.near(x, y, hw + 4.5):
+                continue
+            bk.px(x, y, WALL)
+            bk.px(x, y - 1, WALL_L)
+            bk.px(x, y + 1, WALL_D)
+            if k % 3 == 0:
+                bk.px(x, y - 2, WALL_L)                  # merlons
+        if not bk.near(x0, y0, hw + 6):                  # a squat bastion at each corner
+            pygame.draw.circle(bk.surf, WALL_D, (x0, y0 + 1), 3)
+            pygame.draw.circle(bk.surf, WALL, (x0, y0), 3)
+            bk.px(x0 - 1, y0 - 2, WALL_L)
+
+
+def _round_tower(bk, x, y):
+    """An old round stone tower (fictional), 9 px wide, with a flag."""
+    s = bk.surf
+    for k in range(18):
+        half = 4
+        row = y - k
+        for dx in range(-half, half + 1):
+            c = WALL if dx < 2 else WALL_D
+            if dx == -half:
+                c = WALL_L
+            if k % 4 == 0 and dx % 2:
+                c = _shade(c, -14)                       # stone courses
+            bk.px(x + dx, row, c)
+    for dx in range(-4, 5, 2):
+        bk.px(x + dx, y - 18, WALL_L)                    # crenellations
+    bk.px(x, y - 8, (60, 44, 30))
+    bk.px(x, y - 13, (60, 44, 30))
+    pygame.draw.line(s, (120, 110, 100), (x, y - 19), (x, y - 24))
+    for fx in range(1, 4):
+        bk.px(x + fx, y - 24, (40, 140, 200))
+        bk.px(x + fx, y - 23, (220, 40, 40))
+        bk.px(x + fx, y - 22, (40, 160, 80))
+
+
+def _flame_tower(bk, x, y, h):
+    """A modern glass tower shaped like a tongue of flame: wide base, curving to a pointed tip."""
+    glass, glass_d, glass_l = (70, 130, 190), (44, 88, 140), (150, 200, 236)
+    glow = (255, 150, 50)
+    lean = 1 if (x // 7) % 2 else -1
+    for k in range(h):
+        t = k / max(1, h - 1)                            # 0 at the base, 1 at the tip
+        half = 6.0 * (1 - t ** 1.6) + 0.4
+        cx = x + lean * 3.0 * math.sin(t * math.pi * 0.9) * t
+        x0, x1 = int(round(cx - half)), int(round(cx + half))
+        for xx in range(x0, x1 + 1):
+            c = glass_d if xx > cx + half * 0.3 else glass
+            if xx == x0:
+                c = glass_l
+            if k % 3 == 0 and x0 < xx < x1:
+                c = _shade(c, -12)                       # floor lines
+            bk.px(xx, y - k, c)
+        if k % 5 == 2:
+            bk.px(x1, y - k, glow)                       # a warm sunset glint on the edge
+    pygame.draw.line(bk.surf, (60, 64, 76), (x - 6, y + 1), (x + 6, y + 1))
+
+
+def _lamp(bk, x, y):
+    for k in range(6):
+        bk.px(x, y - k, (70, 74, 84))
+    bk.px(x - 1, y - 6, (255, 240, 190))
+    bk.px(x + 1, y - 6, (255, 240, 190))
