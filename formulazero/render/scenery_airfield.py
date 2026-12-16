@@ -140,13 +140,14 @@ def draw(bk) -> None:
             pygame.draw.line(s, (176, 168, 142), (a[0], a[1] + 1), (b[0], b[1] + 1))
         for x0, y0, x1, y1 in scn.get("carparks_px", []):
             pygame.draw.rect(s, (120, 122, 124), (x0, y0, x1 - x0, y1 - y0))
-            for y in range(y0 + 2, y1 - 1, 4):
-                for x in range(x0 + 2, x1 - 2, 3):
-                    if rnd.random() < 0.75:
-                        c = rnd.choice([(200, 40, 40), (230, 230, 230), (30, 30, 36), (60, 90, 170),
-                                        (150, 150, 156), (40, 110, 70), (210, 180, 60)])
-                        s.set_at((x, y), c)
-                        s.set_at((x, y + 1), _shade(c, -40))
+            for y in range(y0 + 6, y1 - 1, 6):           # pale lines between the rows
+                pygame.draw.line(s, (146, 148, 150), (x0 + 1, y), (x1 - 2, y))
+            for y in range(y0 + 5, y1, 6):               # rows of parked cars, side-on
+                x = x0 + 2
+                while x <= x1 - 10:
+                    if rnd.random() < 0.8:
+                        _parked_car(bk, x, y, rnd.choice(CAR_COLOURS), rnd.random() < 0.12)
+                    x += 10
         hp = scn.get("helipad_px")
         if hp:
             pygame.draw.circle(s, (150, 152, 150), hp, 9)
@@ -220,7 +221,7 @@ def draw(bk) -> None:
     for x0, y0, x1, y1 in scn.get("carparks_px", []):
         keep.append((x0 - 1, y0 - 1, x1 + 1, y1 + 1))
     for x0, x1, y in scn.get("marquees_px", []):
-        keep.append((x0 - 2, y - 8, x1 + 2, y + 2))
+        keep.append((x0 - 2, y - 12, x1 + 2, y + 2))
     hp = scn.get("helipad_px")
     if hp:
         keep.append((hp[0] - 22, hp[1] - 16, hp[0] + 22, hp[1] + 14))
@@ -291,9 +292,11 @@ def draw(bk) -> None:
                 x, y = cx + rnd.uniform(-8, 8), cy + rnd.uniform(-5, 5)
                 if (int(x), int(y)) in infield and free(x, y, 1) and free(x, y - 7, 1):
                     sprites.append((y, "oak", (int(x), int(y))))
-        for x0, x1, y in scn.get("marquees_px", []):
-            for x in range(x0, x1 - 8, 11):
-                sprites.append((y, "marquee", (x, y)))
+        for x0, x1, y in scn.get("marquees_px", []):    # a few, well spaced
+            n = max(1, (x1 - x0 + 8) // 20)
+            gap = (x1 - x0 - 9) / max(1, n - 1)
+            for k in range(n):
+                sprites.append((y, "marquee", (int(x0 + k * gap), y, MARQUEE_STRIPES[k % len(MARQUEE_STRIPES)])))
         if hp:
             for dx, dy in ((-18, -6), (17, -6), (-18, 10), (17, 10)):
                 hx, hy = hp[0] + dx, hp[1] + dy
@@ -430,16 +433,55 @@ def _tent(bk, x, y):
             bk.px(x + dx, y - k, c if dx <= 0 else _shade(c, -40))
 
 
-def _marquee(bk, x, y):
-    """Hospitality marquee: white peaked roofs, a coloured valance."""
+MARQUEE_STRIPES = [(200, 30, 50), (40, 90, 170), (30, 130, 80), (230, 160, 30)]
+CAR_COLOURS = [(200, 40, 40), (230, 230, 232), (30, 30, 36), (60, 90, 170), (150, 150, 156),
+               (40, 110, 70), (210, 180, 60), (120, 30, 40), (90, 140, 190)]
+
+
+def _marquee(bk, x, y, stripe):
+    """Hospitality marquee: a striped peaked roof, white walls and a flag on a pole."""
     s = bk.surf
-    pygame.draw.rect(s, (236, 238, 240), (x, y - 5, 9, 5))
-    for k in range(3):
-        pygame.draw.line(s, (250, 250, 252), (x + 1 + k, y - 6 - k), (x + 8 - k, y - 6 - k))
-    pygame.draw.line(s, (200, 204, 210), (x + 8, y - 5), (x + 8, y))
-    pygame.draw.line(s, (40, 90, 160), (x, y - 4), (x + 8, y - 4))
-    bk.px(x + 4, y - 1, (60, 60, 70))
+    pygame.draw.rect(s, (236, 238, 240), (x, y - 4, 9, 4))
+    pygame.draw.line(s, (200, 204, 210), (x + 8, y - 4), (x + 8, y - 1))
+    bk.px(x + 4, y - 1, (60, 60, 70))                          # open doorway
+    bk.px(x + 4, y - 2, (60, 60, 70))
+    for k in range(3):                                         # roof, stripes running down it
+        for dx in range(k, 10 - k):
+            bk.px(x - 1 + dx + 0, y - 5 - k, stripe if (dx // 2) % 2 == 0 else (250, 250, 252))
+    for dx in range(0, 9, 2):                                  # scalloped valance
+        bk.px(x + dx, y - 4, stripe)
+    pygame.draw.line(s, (90, 90, 96), (x + 4, y - 8), (x + 4, y - 11))   # flagpole on the ridge
+    for fx in range(1, 4):
+        bk.px(x + 4 + fx, y - 11, stripe)
+        if fx < 3:
+            bk.px(x + 4 + fx, y - 10, _shade(stripe, -30))
     pygame.draw.line(s, (78, 110, 60), (x, y + 1), (x + 9, y + 1))
+
+
+def _parked_car(bk, x, y, body, sporty=False):
+    """An everyday hatchback side-on, 8 px long, nose to the right (or a low supercar)."""
+    dark, glass = _shade(body, -60), (40, 56, 76)
+    if sporty:
+        for dx in range(8):
+            bk.px(x + dx, y - 1, body)
+        for dx in range(1, 7):
+            bk.px(x + dx, y - 2, glass if dx in (3, 4) else body)
+        bk.px(x, y - 2, dark)
+    else:
+        for dx in range(8):
+            bk.px(x + dx, y - 1, body)
+            bk.px(x + dx, y - 2, body)
+        for dx in range(1, 6):                                 # cabin with windows
+            bk.px(x + dx, y - 3, glass if dx in (2, 4) else body)
+        bk.px(x + 1, y - 4, dark)
+        bk.px(x + 2, y - 4, body)
+        bk.px(x + 3, y - 4, body)
+        bk.px(x + 4, y - 4, body)
+    bk.px(x + 7, y - 1, (255, 250, 220))
+    bk.px(x, y - 1, (200, 30, 30))
+    for wx in (x + 1, x + 5):
+        bk.px(wx, y, (18, 18, 22))
+        bk.px(wx + 1, y, (60, 60, 66))
 
 
 def _heli(bk, x, y):
