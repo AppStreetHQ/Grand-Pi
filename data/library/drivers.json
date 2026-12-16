@@ -92,7 +92,7 @@
   {
     "id": "fio",
     "code": "FIO",
-    "name": "Marco Fiorelli",
+    "name": "Chiara Fiorelli",
     "helmet": "#f0f0f0",
     "pace": 84,
     "slow": 82,
@@ -128,7 +128,7 @@
   {
     "id": "oka",
     "code": "OKA",
-    "name": "Sora Okabe",
+    "name": "Adaeze Okafor",
     "helmet": "#ff5a3c",
     "pace": 86,
     "slow": 86,
@@ -164,7 +164,7 @@
   {
     "id": "aco",
     "code": "ACO",
-    "name": "Tomás Acorda",
+    "name": "Ana Acosta",
     "helmet": "#ff78c8",
     "pace": 82,
     "slow": 80,
@@ -218,7 +218,7 @@
   {
     "id": "nim",
     "code": "NIM",
-    "name": "Aksel Nimmo",
+    "name": "Saanvi Nimbalkar",
     "helmet": "#f0f0f0",
     "pace": 80,
     "slow": 78,
@@ -290,7 +290,7 @@
   {
     "id": "wex",
     "code": "WEX",
-    "name": "Sam Wexley",
+    "name": "Freya Wexley",
     "helmet": "#fadc3c",
     "pace": 80,
     "slow": 80,
@@ -380,7 +380,7 @@
   {
     "id": "yam",
     "code": "YAM",
-    "name": "Riku Yamane",
+    "name": "Hana Yamane",
     "helmet": "#3cdcff",
     "pace": 80,
     "slow": 78,

@@ -22,7 +22,7 @@ TYRES_FROM = 0.65         # fraction of race distance after which tyres can be "
 LINES = {
     "hit": ["{X} JUST TORPEDOED ME!", "WHAT WAS {X} DOING?!", "{X} HIT ME. THAT HAS TO BE A PENALTY",
             "{X} LEFT ME NO ROOM AT ALL", "DID YOU SEE THAT? {X} JUST PUNTED ME"],
-    "hitter": ["SORRY, I LOCKED UP", "HE TURNED IN ON ME!", "I HAD THE INSIDE, WHERE WAS HE GOING?"],
+    "hitter": ["SORRY, I LOCKED UP", "THEY TURNED IN ON ME!", "I HAD THE INSIDE, WHERE WERE THEY GOING?"],
     "passed": ["{X} PUSHED ME WIDE THERE", "{X} BRAKED VERY LATE. IS THAT LEGAL?",
                "{X} FORCED ME OFF THE TRACK!", "OK, {X} WAS JUST QUICKER"],
     "wing": ["FRONT WING'S BROKEN, I'VE GOT UNDERSTEER", "I'VE LOST PART OF THE WING"],
