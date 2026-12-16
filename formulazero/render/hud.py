@@ -277,11 +277,14 @@ class Hud:
         return s
 
     def _sector_blocks(self, s, c, x, y):
-        """Three small blocks, one per sector of the current lap (F1 style): white = done,
-        green = the driver's personal best, purple = fastest of anyone; dark = not reached yet."""
+        """Three small blocks, one per sector (F1 style): white = done, green = the driver's
+        personal best, purple = fastest of anyone; dark = not reached yet. The finished lap stays
+        up until sector 1 of the next one is done, so its last sector can be seen."""
         best = self.race.best_sector_overall
+        # until the first sector of the new lap is done, keep showing the lap just finished
+        shown = c.last_sectors if c.cur_sectors[0] is None and any(c.last_sectors) else c.cur_sectors
         for k in range(3):
-            t = c.cur_sectors[k]
+            t = shown[k]
             if t is None:
                 col = (44, 46, 66)
             elif best[k] is not None and best[k][1] == c.number and t <= best[k][0] + 1e-9:
