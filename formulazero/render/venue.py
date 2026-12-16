@@ -136,6 +136,7 @@ def _label_spots(track: Track, avoid, font) -> list[tuple[str, float, float]]:
     """Where each turn label goes: (name, centre x, centre y) in map px."""
     proj = Projection(track)
     hw = proj.half_w
+    clear = hw + 2.5                # past the kerbs (hw + 1.6) with a pixel of air
     pts = [proj.at(i)[:2] for i in range(0, track.n, 4)]
     bays = [(x, y) for _, x, y, _ in retirement_bays(track)]
     placed: list[tuple[float, float]] = []
@@ -150,14 +151,18 @@ def _label_spots(track: Track, avoid, font) -> list[tuple[str, float, float]]:
         best = None
         # every label gets placed: score spots round the apex (inside first, then further out,
         # then the outside) and take the best, rather than giving up when the first few clash
-        for dist in (6, 8, 10, 12, 15, 18, 21):
+        for dist in (6, 8, 10, 12, 15, 18, 21, 25, 29):
             for ang in range(0, 360, 20):
                 a = math.radians(ang)
                 ux, uy = nx * math.cos(a) + tx_ * math.sin(a), ny * math.cos(a) + ty_ * math.sin(a)
                 cx, cy = x + ux * (hw + dist), y + uy * (hw + dist)
                 if not (img_w / 2 + 3 <= cx <= TRACK_W - img_w / 2 - 3 and 24 + r <= cy <= 232 - r):
                     continue
-                clash = sum(1 for px, py in pts if (px - cx) ** 2 + (py - cy) ** 2 < (hw + r - 0.5) ** 2)
+                # the label's backing box must keep clear of the tarmac and kerbs (hw + 1.6) with a
+                # little air: measure from each centreline point to the box, not to a circle
+                bx_, by_ = img_w / 2 + 2, 4.5
+                clash = sum(1 for px, py in pts
+                            if max(abs(px - cx) - bx_, 0) ** 2 + max(abs(py - cy) - by_, 0) ** 2 < clear ** 2)
                 clash += 3 * sum(1 for bx, by in bays if (bx - cx) ** 2 + (by - cy) ** 2 < (BAY_R + r) ** 2)
                 clash += 20 * sum(1 for ax_, ay_ in avoid if abs(ax_ - cx) < img_w / 2 + 5 and abs(ay_ - cy) < 7)
                 clash += 20 * sum(1 for bx, by in placed if (bx - cx) ** 2 + (by - cy) ** 2 < (2 * r) ** 2)

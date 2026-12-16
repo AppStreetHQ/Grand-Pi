@@ -15,6 +15,7 @@ Layout hints from ``render.scenery`` in track.json (world pixels, all optional):
 ``stands_px``    [x0, x1, y] extra grandstands (as ``grandstand_px``), [x, y0, y1, "v"] for an
                  upright one beside a vertical stretch
 ``wing_px``      [x0, x1, y] a long, swooping modern pit and paddock building
+``bank_px``      width of a mown spectator bank round the outside of the circuit (px past the edge)
 ``park_px``      [x0, y0, x1, y1] more parkland outside the circuit loop
 ``infield``      "park" turns everything inside the circuit into green parkland (mown grass,
                  tree clumps, paths) instead of farm fields
@@ -89,6 +90,19 @@ def draw(bk) -> None:
     for _ in range(3000):                     # texture: a little noise everywhere
         x, y = rnd.randrange(TRACK_W), rnd.randrange(H)
         s.set_at((x, y), _shade(tuple(s.get_at((x, y)))[:3], rnd.choice([-8, 8])))
+
+    # ------------------------------------------------------------------ spectator banks
+    # a band of mown grass all round the outside of the circuit, so grandstands and spectators
+    # sit on banking, not in the crops; the fields start beyond it
+    bank = scn.get("bank_px", 0)
+    if bank:
+        for i in range(0, bk.track.n, 6):
+            x, y = bk.proj.xy(bk.track.xs[i], bk.track.ys[i])
+            pygame.draw.circle(s, (100, 138, 76), (x, y), hw + bank)
+        for _ in range(1600):
+            x, y = rnd.randrange(TRACK_W), rnd.randrange(H)
+            if tuple(s.get_at((x, y)))[:3] == (100, 138, 76):
+                s.set_at((x, y), rnd.choice([(108, 146, 82), (94, 130, 72)]))
 
     # ------------------------------------------------------------------ infield parkland
     park = scn.get("infield") == "park"
@@ -170,7 +184,7 @@ def draw(bk) -> None:
                 y = ay + (by - ay) * k / L
                 if (int(x), int(y)) in infield:
                     continue
-                if 0 <= x < TRACK_W and 0 <= y < H and not bk.near(x, y, hw + 6):
+                if 0 <= x < TRACK_W and 0 <= y < H and not bk.near(x, y, hw + max(6, bank + 1)):
                     if tuple(s.get_at((int(x), int(y))))[:3] in (CONCRETE, CONCRETE_D):
                         continue
                     hedges.append((x, y))
@@ -296,7 +310,9 @@ def draw(bk) -> None:
             while x < x1 - 8:
                 r = rnd.random()
                 if r < 0.25 and claim(x - 1, y - 6, x + 11, y + 1, ignore_camp=True):
-                    sprites.append((y, "caravan", (x, y)))
+                    vans = sum(1 for sp in sprites if sp[1] == "caravan")
+                    # one baby-blue motorhome (Nige asked), the rest white/cream
+                    sprites.append((y, "caravan", (x, y, BABY_BLUE if vans == 1 else None)))
                     x += 13
                 elif r >= 0.25 and r < 0.92 and claim(x, y - 4, x + 7, y, ignore_camp=True):
                     sprites.append((y, "tent", (x + 3, y)))
@@ -373,11 +389,17 @@ def _tower(bk, x, y):
     bk.px(x + 3, y - 21, (240, 120, 40))
 
 
-def _caravan(bk, x, y):
+BABY_BLUE = (150, 200, 240)
+
+
+def _caravan(bk, x, y, body=None):
     """A motorhome, side-on, nose to the right: boxy body, sleeper over the cab, sloping windscreen."""
     s = bk.surf
-    body = bk.rnd.choice([(240, 238, 228), (232, 228, 212), (226, 230, 236)])
+    pick = bk.rnd.choice([(240, 238, 228), (232, 228, 212), (226, 230, 236)])
+    body = body or pick
     stripe = bk.rnd.choice([(200, 60, 50), (60, 110, 170), (80, 140, 90), (210, 150, 50), (120, 120, 130)])
+    if body == BABY_BLUE:
+        stripe = (250, 250, 252)
     pygame.draw.rect(s, body, (x, y - 5, 9, 4))           # living box
     pygame.draw.line(s, body, (x + 6, y - 6), (x + 9, y - 6))   # sleeper over the cab
     pygame.draw.line(s, body, (x + 9, y - 4), (x + 10, y - 2))  # cab nose
