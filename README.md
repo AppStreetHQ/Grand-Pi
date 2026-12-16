@@ -44,6 +44,19 @@ python3 -m venv .venv && .venv/bin/pip install pygame-ce
 
 Keys: SPACE pause, UP/DOWN double/halve the speed, R new race, N next screen (season), F fullscreen, Q quit.
 
+### Web pages
+The display also serves web pages on the LAN at port 8080 (on the Pi: http://formulazero.local:8080/):
+- **Live timing**: the timing tower in the browser (gap/interval, last and best lap, sector blocks,
+  fastest lap, race control messages), pushed about twice a second. Pause and speed buttons.
+- **Championship**: Drivers' and Constructors' standings, calendar and each round's results, and a
+  button to start the next round.
+- **Start a race**: a one-off race at any venue (laps, seed, grid order). It never counts for the
+  championship; the next round carries on when it's started from the web page (or `--season` at boot).
+
+`--port N` changes the port and `--no-web` turns them off. `python -m formulazero web` serves the same
+pages with races run headless (no screen or pygame needed), handy for working on the pages.
+Standard library only (no web framework), to stay light on the Pi Zero 2 W.
+
 ### Championship
 `data/seasons/season-1.json` holds the line-up and calendar (all five venues, in order). Points are
 25-18-15-12-10-8-6-4-2-1 plus 1 for the fastest lap if that driver finishes in the top ten; ties are

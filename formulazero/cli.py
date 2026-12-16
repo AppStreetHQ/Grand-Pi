@@ -3,6 +3,7 @@
     python -m formulazero sim   [--track neon-strip] [--laps N (20)] [--seed S (random)] [--speed X | --fast] [--every SEC]
     python -m formulazero batch [--track ID] [--races N] [--laps N] [--seed S]
     python -m formulazero season [status|next|run|reset] [--season season-1] [--laps N] [--seed S]
+    python -m formulazero web   [--port 8080] [--track ID] [--speed X]   (web pages, races headless)
     python -m formulazero track check [ID ...]
     python -m formulazero track info  [ID ...]
 """
@@ -269,7 +270,13 @@ def cmd_display(args) -> int:
         return 0
     return app.run(args.track, laps=args.laps, seed=args.seed, speed=args.speed, fullscreen=args.fullscreen,
                    loop=args.loop, grid=args.grid, show_fps=args.fps, max_fps=args.max_fps,
-                   season=args.season)
+                   season=args.season, web_port=None if args.no_web else args.port)
+
+
+def cmd_web(args) -> int:
+    from .web import headless
+    return headless.run(port=args.port, track=args.track, laps=args.laps, seed=args.seed, speed=args.speed,
+                        season=args.season)
 
 
 def cmd_bake(args) -> int:
@@ -344,7 +351,18 @@ def main(argv: list[str] | None = None) -> int:
                      help="championship mode: race the season's rounds in order with standings (default season-1)")
     dsp.add_argument("--shots", default="", help="headless: comma-separated race times to screenshot")
     dsp.add_argument("--out", default=".", help="screenshot folder")
+    dsp.add_argument("--port", type=int, default=8080, help="web pages port (live timing, championship, start a race)")
+    dsp.add_argument("--no-web", action="store_true", help="don't serve the web pages")
     dsp.set_defaults(func=cmd_display)
+
+    wb = sub.add_parser("web", help="the web pages with races run headless (no screen needed)")
+    wb.add_argument("--port", type=int, default=8080)
+    wb.add_argument("--track", default=None, help="start a race on this track straight away")
+    wb.add_argument("--laps", type=int, default=DEFAULT_LAPS)
+    wb.add_argument("--seed", type=int, default=None)
+    wb.add_argument("--speed", type=float, default=1.0, help="times real time")
+    wb.add_argument("--season", default="season-1", help="the championship the pages show")
+    wb.set_defaults(func=cmd_web)
 
     bk = sub.add_parser("bake", help="(re)bake venue backgrounds to tracks/<id>/background.png")
     bk.add_argument("ids", nargs="*")

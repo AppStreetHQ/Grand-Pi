@@ -1,0 +1,97 @@
+"""`fz web`: the web pages with a race running headless (no screen, no pygame).
+
+Handy on a Mac without the display, and for testing the pages. Races run in real time (or
+--speed x) with the same grid/lights pause as the HDMI display; the pages start them.
+"""
+from __future__ import annotations
+
+import time
+
+from ..sim.entities import default_entries
+from ..sim.race import Race
+from ..sim.track import load_track
+from . import server
+from .hub import Hub, snapshot
+
+LIGHTS_S = 7.6      # grid + five lights, as on the display
+
+
+class Runner:
+    def __init__(self, hub: Hub, speed: float = 1.0):
+        self.hub, self.speed = hub, speed
+        self.race: Race | None = None
+        self.champ = None
+        self.round_no = 1
+        self.wait = 0.0
+        self.paused = False
+
+    def start(self, track: str, laps, seed, grid: str = "pace", champ=None):
+        self.champ = champ
+        entries = champ.entries() if champ else default_entries()
+        self.round_no = champ.done + 1 if champ else 1
+        self.race = Race(load_track(track), entries, laps=laps, seed=seed, grid=grid)
+        self.wait = LIGHTS_S
+        self.paused = False
+        self.recorded = False
+        print(f"{self.race.track.name}: {self.race.laps} laps, seed {self.race.seed}", flush=True)
+
+    def handle(self, cmd: dict):
+        c = cmd["cmd"]
+        if c == "start":
+            self.start(cmd["track"], cmd["laps"], cmd["seed"], cmd["grid"])
+        elif c == "next_round":
+            from ..sim.championship import Championship
+            champ = Championship.load(self.hub.season)
+            if not champ.complete:
+                self.start(champ.next_round()[1], None, None, champ=champ)
+        elif c in ("pause", "resume"):
+            self.paused = c == "pause"
+        elif c == "faster":
+            self.speed = min(64.0, self.speed * 2)
+        elif c == "slower":
+            self.speed = max(0.25, self.speed / 2)
+
+    def tick(self, dt: float):
+        r = self.race
+        if r is None or self.paused:
+            return
+        if self.wait > 0:
+            self.wait -= dt
+            return
+        target = r.t + dt * self.speed
+        while r.t < target and not r.finished:
+            r.step()
+        if r.finished and self.champ is not None and not self.recorded:
+            self.champ.record(r)
+            self.recorded = True
+
+    def snap(self) -> dict:
+        r = self.race
+        phase = "finished" if r.finished else ("grid" if self.wait > 0 else "racing")
+        mode = dict(kind="season", season=self.champ.season.name, round=self.round_no, rounds=self.champ.total) \
+            if self.champ is not None else dict(kind="one-off")
+        return snapshot(r, phase, self.paused, self.speed, dict(mode=mode))
+
+
+def run(port: int = 8080, track: str | None = None, laps=None, seed=None, speed: float = 1.0,
+        season: str = "season-1") -> int:
+    hub = Hub()
+    hub.season = season
+    web = server.WebServer(hub, port).start()
+    runner = Runner(hub, speed)
+    if track:
+        runner.start(track, laps, seed)
+    last = time.monotonic()
+    try:
+        while True:
+            time.sleep(0.05)
+            now = time.monotonic()
+            dt, last = min(now - last, 0.2), now
+            for cmd in hub.commands():
+                runner.handle(cmd)
+            runner.tick(dt)
+            if runner.race is not None and hub.due():
+                hub.publish(runner.snap())
+    except KeyboardInterrupt:
+        web.stop()
+        return 0

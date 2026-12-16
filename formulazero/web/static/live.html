@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live timing · FormulaZero</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/common.js"></script>
+</head>
+<body>
+<header class="top"><a class="logo" href="/">FORMULA<b>ZERO</b></a><nav id="nav"></nav></header>
+<main>
+  <div class="racehead">
+    <div>
+      <h1 id="title">Live timing</h1>
+      <div class="sub" id="subtitle">Waiting for the race…</div>
+    </div>
+    <div class="lapbox"><small>LAP</small> <span id="lap">-</span></div>
+  </div>
+  <div class="controls" style="justify-content:space-between;margin-bottom:12px">
+    <div class="controls">
+      <span id="flag" class="pill dim">-</span>
+      <span id="paused" class="pill paused" hidden>Paused</span>
+      <span class="muted mono" id="clock"></span>
+    </div>
+    <div class="controls">
+      <div class="toggle" id="gapmode">
+        <button data-m="auto" class="on" title="Switch every 60 s, like the TV tower">Auto</button>
+        <button data-m="gap">Gap</button>
+        <button data-m="int">Interval</button>
+      </div>
+      <button class="btn ghost" id="pausebtn">Pause</button>
+      <button class="btn ghost" data-a="slower" title="Half speed">−</button>
+      <span class="mono muted" id="speed">x1</span>
+      <button class="btn ghost" data-a="faster" title="Double speed">+</button>
+    </div>
+  </div>
+  <div class="grid2 live">
+    <div class="panel" style="padding:6px 6px 10px">
+      <table>
+        <thead><tr>
+          <th class="r">Pos</th><th></th><th>Driver</th><th class="hide-s">Team</th>
+          <th class="r" id="gaphead">Gap</th><th class="r hide-s">Last</th><th class="r">Best</th>
+          <th class="c">Sectors</th><th class="r hide-s">Laps</th>
+        </tr></thead>
+        <tbody id="rows"><tr><td colspan="9" class="empty">No race running. <a href="/race">Start one</a>.</td></tr></tbody>
+      </table>
+    </div>
+    <div>
+      <div class="panel" id="flbox" hidden style="margin-bottom:14px"></div>
+      <div class="panel">
+        <h2 style="margin-top:0">Race control</h2>
+        <ul class="events" id="events"></ul>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+FZ.nav("/live");
+let gapMode = localStorage.getItem("fzGapMode") || "auto";
+let last = null;
+const prevPos = {};
+const arrows = {};
+
+function interval(s) {
+  if (gapMode === "gap") return false;
+  if (gapMode === "int") return true;
+  return Math.floor(s.t / 60) % 2 === 1;        // same 60 s rhythm as the HDMI tower
+}
+
+function render(s) {
+  last = s;
+  if (!s.rows) return;
+  const mode = s.mode || {};
+  document.getElementById("title").textContent = s.track.name;
+  document.title = `${s.track.name} · Live timing`;
+  const what = mode.kind === "season" ? `${FZ.esc(mode.season)}, round ${mode.round} of ${mode.rounds}` : "One-off race";
+  document.getElementById("subtitle").innerHTML = `${what} · ${s.laps} laps · seed <span class="mono">${s.seed}</span>`;
+  document.getElementById("lap").textContent = s.phase === "grid" ? `0/${s.laps}` : `${s.lap}/${s.laps}`;
+  const flag = document.getElementById("flag");
+  const f = s.phase === "grid" ? ["grid", "On the grid"]
+    : s.phase === "standings" ? ["dim", "Standings on screen"]
+    : s.flag === "chequered" ? ["chequered", s.phase === "racing" ? "Chequered flag" : "Finished"]
+    : s.flag === "sc" ? ["sc", "Safety car"] : s.flag === "vsc" ? ["sc", "Virtual safety car"] : ["green", "Green flag"];
+  flag.className = `pill ${f[0]}`; flag.textContent = f[1];
+  document.getElementById("paused").hidden = !s.paused;
+  document.getElementById("pausebtn").textContent = s.paused ? "Resume" : "Pause";
+  document.getElementById("speed").textContent = `x${s.speed}`;
+  document.getElementById("clock").textContent = s.phase === "grid" ? "" : FZ.clock(s.t);
+
+  const iv = interval(s);
+  document.getElementById("gaphead").textContent = iv ? "Interval" : "Gap";
+  const finished = s.phase === "finished" || s.phase === "standings";
+  document.getElementById("rows").innerHTML = s.rows.map(r => {
+    const was = prevPos[r.number];
+    if (was && was !== r.pos && s.phase === "racing") arrows[r.number] = { up: r.pos < was, until: Date.now() + 6000 };
+    prevPos[r.number] = r.pos;
+    const a = arrows[r.number];
+    const arrow = a && a.until > Date.now() ? `<span class="${a.up ? "up" : "down"}">${a.up ? "▲" : "▼"}</span>` : "";
+    const secs = r.sectors.map(k => `<i class="${k}"></i>`).join("");
+    const gap = finished && r.pos === 1 && r.status === "finished" ? "WINNER" : FZ.gap(r, iv);
+    const pts = finished && r.points ? ` <span class="muted">+${r.points}</span>` : "";
+    return `<tr class="${r.status === "out" ? "out" : ""}" title="${FZ.esc(r.dnf_reason || "")}">
+      <td class="pos">${r.pos}</td>
+      <td class="bar"><i style="background:${r.colour}"></i></td>
+      <td><span class="code">${FZ.esc(r.code)}</span><span class="helmet" style="background:${r.helmet}"></span>
+          <span class="hide-s muted" style="margin-left:6px">${FZ.esc(r.name)}</span> ${arrow}${r.fastest ? '<span class="fl">FL</span>' : ""}</td>
+      <td class="team hide-s">${FZ.esc(r.team)}</td>
+      <td class="r num">${gap}${pts}</td>
+      <td class="r num hide-s">${FZ.lap(r.last_lap)}</td>
+      <td class="r num ${r.fastest ? "best" : ""}">${FZ.lap(r.best_lap)}</td>
+      <td class="c"><span class="secs">${secs}</span></td>
+      <td class="r num hide-s">${r.laps}</td></tr>`;
+  }).join("");
+
+  const fl = document.getElementById("flbox");
+  fl.hidden = !s.fastest;
+  if (s.fastest) fl.innerHTML = `<span class="fl" style="margin:0 8px 0 0">FL</span> Fastest lap <b>${FZ.esc(s.fastest.code)}</b>
+     <span class="mono best">${FZ.lap(s.fastest.time)}</span> <span class="muted">lap ${s.fastest.lap}</span>`;
+  document.getElementById("events").innerHTML = s.events.length ? s.events.map(e =>
+    `<li class="${e.kind}"><span class="t">${FZ.clock(e.t)}</span>${FZ.esc(e.text)}</li>`).join("")
+    : '<li class="muted">Nothing yet.</li>';
+}
+
+document.querySelectorAll("#gapmode button").forEach(b => {
+  b.classList.toggle("on", b.dataset.m === gapMode);
+  b.onclick = () => {
+    gapMode = b.dataset.m; localStorage.setItem("fzGapMode", gapMode);
+    document.querySelectorAll("#gapmode button").forEach(x => x.classList.toggle("on", x === b));
+    if (last) render(last);
+  };
+});
+document.getElementById("pausebtn").onclick = () => FZ.post("/api/control", { action: last && last.paused ? "resume" : "pause" });
+document.querySelectorAll("[data-a]").forEach(b => b.onclick = () => FZ.post("/api/control", { action: b.dataset.a }));
+
+function connect() {
+  const es = new EventSource("/api/live/stream");
+  es.onmessage = ev => render(JSON.parse(ev.data));
+  es.onerror = () => { es.close(); document.getElementById("subtitle").textContent = "Reconnecting…"; setTimeout(connect, 3000); };
+}
+connect();
+</script>
+</body>
+</html>

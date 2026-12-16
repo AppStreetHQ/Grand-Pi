@@ -158,6 +158,21 @@ class Display:
             posts.append((round(x), round(y)))
         return posts
 
+    # ------------------------------------------------------------------ web pages
+    def web_snapshot(self, paused: bool) -> dict:
+        from ..web.hub import snapshot
+        if self.standings_at is not None:
+            phase = "standings"
+        elif self.race.finished:
+            phase = "finished"
+        elif self.phase_t < PRE_GRID_S + 5 * LIGHT_STEP_S + 0.6:
+            phase = "grid"
+        else:
+            phase = "racing"
+        mode = dict(kind="season", season=self.champ.season.name, round=self.round_no, rounds=self.champ.total) \
+            if self.champ is not None else dict(kind="one-off")
+        return snapshot(self.race, phase, paused, self.speed, dict(mode=mode))
+
     # ------------------------------------------------------------------ simulation pacing
     def advance(self, real_dt: float):
         race = self.race
@@ -331,7 +346,8 @@ def _scale_for(size: tuple[int, int]) -> float:
 
 
 def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, loop=False,
-        grid="pace", show_fps=False, max_fps: int = FPS, season: str | None = None) -> int:
+        grid="pace", show_fps=False, max_fps: int = FPS, season: str | None = None,
+        web_port: int | None = 8080) -> int:
     if os.environ.get("SDL_VIDEODRIVER") == "kmsdrm":
         # Pi Zero 2 W (vc4, Mesa): without these the frames never reach HDMI and the screen stays black
         os.environ.setdefault("SDL_RENDER_DRIVER", "opengles2")
@@ -359,6 +375,13 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
     clock = pygame.time.Clock()
     paused = False
     fps_font = d.hud.f.small
+    hub = web = None
+    if web_port:
+        from ..web.hub import Hub
+        from ..web import server
+        hub = Hub()
+        hub.season = season or "season-1"
+        web = server.start(hub, web_port)
     # Frame pacing: a plain clock cap. present() waits for vblank where there is one (KMS/DRM
     # queues the page flip and blocks on the next frame instead), so finer tricks misfire on the
     # Pi. --max-fps 60 lets it follow a 60 Hz display if the frame fits in 16 ms.
@@ -367,6 +390,8 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
         for ev in pygame.event.get():
             if ev.type in (pygame.QUIT, pygame.WINDOWCLOSE) or \
                     (ev.type == pygame.KEYDOWN and ev.key in (pygame.K_q, pygame.K_ESCAPE)):
+                if web:
+                    web.stop()
                 pygame.quit()
                 return 0
             if ev.type == pygame.KEYDOWN:
@@ -376,9 +401,9 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                     d.speed = min(64.0, d.speed * 2)
                 elif ev.key == pygame.K_DOWN:
                     d.speed = max(0.25, d.speed / 2)
-                elif ev.key == pygame.K_r and champ is None:
+                elif ev.key == pygame.K_r and d.champ is None:
                     d.new_race(d.seed if d.fixed_seed else None)
-                elif ev.key == pygame.K_n and champ is not None and d.race.finished:
+                elif ev.key == pygame.K_n and d.champ is not None and d.race.finished:
                     if d.standings_at is None:
                         d.standings_at = time.monotonic()
                     elif not champ.complete:
@@ -389,18 +414,43 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                         window.set_fullscreen(desktop=True)
                     else:
                         window.set_windowed()
+        if hub is not None:                          # requests from the web pages
+            for cmd in hub.commands():
+                if cmd["cmd"] == "pause":
+                    paused = True
+                elif cmd["cmd"] == "resume":
+                    paused = False
+                elif cmd["cmd"] == "faster":
+                    d.speed = min(64.0, d.speed * 2)
+                elif cmd["cmd"] == "slower":
+                    d.speed = max(0.25, d.speed / 2)
+                elif cmd["cmd"] == "start":            # a one-off race: never counts for the championship
+                    d = Display(cmd["track"], cmd["laps"], cmd["seed"], d.speed, cmd["grid"])
+                    d.prepare(renderer, _scale_for(size))
+                    paused = False
+                elif cmd["cmd"] == "next_round":
+                    if champ is None:
+                        from ..sim.championship import Championship
+                        champ = Championship.load(hub.season)
+                    champ = type(champ).load(champ.season.id)    # pick up rounds saved since
+                    if not champ.complete:
+                        d = Display(champ.next_round()[1], laps, None, d.speed, grid, champ=champ)
+                        d.prepare(renderer, _scale_for(size))
+                        paused = False
+            if hub.due():
+                hub.publish(d.web_snapshot(paused))
         if window.size != size:                      # resized / fullscreen toggled: new car sprites
             size = window.size
             d.prepare(renderer, _scale_for(size))
         if not paused:
             d.advance(min(real_dt, 0.1))
-        if champ is not None:
+        if d.champ is not None:
             now = time.monotonic()
             if d.finished_at and d.standings_at is None and now - d.finished_at > RESULTS_S:
                 d.standings_at = now
-            if d.standings_at is not None and not champ.complete and \
+            if d.standings_at is not None and not d.champ.complete and \
                     (d.standings_at < 0 or now - d.standings_at > STANDINGS_S):
-                d = Display(champ.next_round()[1], laps, None, d.speed, grid, champ=champ)
+                d = Display(d.champ.next_round()[1], laps, None, d.speed, grid, champ=d.champ)
                 d.prepare(renderer, _scale_for(size))
         elif loop and d.finished_at and time.monotonic() - d.finished_at > RESULTS_S:
             d.new_race(d.seed if d.fixed_seed else None)

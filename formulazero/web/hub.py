@@ -1,0 +1,120 @@
+"""The hand-over point between the race loop (display or headless) and the web server.
+
+The race loop owns the Race object; web threads never touch it. The loop calls publish() with a
+plain-dict snapshot a couple of times a second and drains commands() once per frame.
+"""
+from __future__ import annotations
+
+import json
+import queue
+import threading
+import time
+
+from ..sim.control import SC, SC_IN, VSC, VSC_ENDING
+from ..sim.race import DNF, FINISHED, RUNNING, Race
+
+PUBLISH_S = 0.5     # live timing refresh (about 2 Hz)
+
+
+def sector_states(race: Race, c) -> list[str]:
+    """Same rules as the HDMI tower's sector blocks: '' not yet, 'done', 'pb' (green), 'best' (purple).
+    The finished lap stays up until sector 1 of the next one is done."""
+    best = race.best_sector_overall
+    shown = c.last_sectors if c.cur_sectors[0] is None and any(c.last_sectors) else c.cur_sectors
+    out = []
+    for k in range(3):
+        t = shown[k]
+        if t is None:
+            out.append("")
+        elif best[k] is not None and best[k][1] == c.number and t <= best[k][0] + 1e-9:
+            out.append("best")
+        elif c.best_sectors[k] is not None and t <= c.best_sectors[k] + 1e-9:
+            out.append("pb")
+        else:
+            out.append("done")
+    return out
+
+
+def snapshot(race: Race, phase: str, paused: bool = False, speed: float = 1.0, extra: dict | None = None) -> dict:
+    """Everything the live timing page shows, as JSON-ready data."""
+    rows = []
+    for r in race.tower():
+        c = race.car(r["number"])
+        rows.append(dict(
+            pos=r["pos"], number=r["number"], code=r["code"], name=r["name"], team=r["team"],
+            colour=r["colour"], helmet=c.entry.driver.helmet,
+            status={RUNNING: "running", FINISHED: "finished", DNF: "out"}.get(r["status"], str(r["status"])),
+            laps=r["laps"], gap=r["gap"], interval=r["interval"], laps_down=r["laps_down"],
+            last_lap=r["last_lap"], best_lap=r["best_lap"], fastest=r["fastest"],
+            sectors=sector_states(race, c), dnf_reason=r["dnf_reason"], pit=bool(r["pit"]),
+            damaged=r["damaged"],
+            points=0))
+    if race.finished:
+        for row, res in zip(rows, race.results()):
+            row["points"] = res["points"]
+    fl = None
+    if race.fastest:
+        ft, num, flap = race.fastest
+        fl = dict(time=ft, code=race.car(num).code, lap=flap)
+    mode = race.control.mode
+    flag = "chequered" if race.chequered else \
+        "sc" if mode in (SC, SC_IN) else "vsc" if mode in (VSC, VSC_ENDING) else "green"
+    snap = dict(
+        track=dict(id=race.track.id, name=race.track.name),
+        lap=race.leader_lap(), laps=race.laps, t=round(race.t, 1), seed=race.seed,
+        phase=phase, paused=paused, speed=speed, flag=flag, fastest=fl, rows=rows,
+        events=[dict(t=e.t, kind=e.kind, text=e.text) for e in race.events[-12:]][::-1],
+    )
+    if extra:
+        snap.update(extra)
+    return snap
+
+
+class Hub:
+    def __init__(self):
+        self._cond = threading.Condition()
+        self._json = json.dumps({"phase": "idle"})
+        self._version = 0
+        self._cmds: queue.Queue = queue.Queue()
+        self._last_publish = 0.0
+        self.season = "season-1"       # the championship the pages show and "next round" continues
+        self.closed = False
+
+    # ---- race loop side
+    def due(self) -> bool:
+        return time.monotonic() - self._last_publish >= PUBLISH_S
+
+    def publish(self, snap: dict) -> None:
+        self._last_publish = time.monotonic()
+        data = json.dumps(snap, separators=(",", ":"))
+        with self._cond:
+            self._json = data
+            self._version += 1
+            self._cond.notify_all()
+
+    def commands(self) -> list[dict]:
+        out = []
+        while True:
+            try:
+                out.append(self._cmds.get_nowait())
+            except queue.Empty:
+                return out
+
+    def close(self) -> None:
+        with self._cond:
+            self.closed = True
+            self._version += 1
+            self._cond.notify_all()
+
+    # ---- web side
+    def send(self, cmd: dict) -> None:
+        self._cmds.put(cmd)
+
+    def latest(self) -> tuple[int, str]:
+        with self._cond:
+            return self._version, self._json
+
+    def wait(self, after: int, timeout: float = 15.0) -> tuple[int, str]:
+        with self._cond:
+            self._cond.wait_for(lambda: self._version != after, timeout=timeout)
+            return self._version, self._json
