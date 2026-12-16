@@ -2,8 +2,8 @@
   "schema": 1,
   "id": "grauwald-ring",
   "name": "Grauwald Ring GP",
-  "version": "0.1.0",
-  "notes": "Original forest circuit. Centreline authored as closed Catmull-Rom control points in metres; S/F line is the first point.",
+  "version": "0.2.0",
+  "notes": "Original forest circuit. Centreline authored as closed Catmull-Rom control points in metres; S/F line is the first point. v0.2: tight hairpin after the start, uphill esses, long diagonal straight into a heavy-braking hairpin, fast sweeps down the far side.",
   "vibe": {
     "time_of_day": "day",
     "theme": "forest, fast and flowing"
@@ -14,72 +14,116 @@
     "grip": 1.0,
     "centreline_m": [
       [
-        750.0,
-        1702.5
+        1350,
+        1665
       ],
       [
-        300.0,
-        1680.0
+        950,
+        1670
       ],
       [
-        180.0,
-        1350.0
+        760,
+        1650
       ],
       [
-        225.0,
-        900.0
+        690,
+        1560
       ],
       [
-        480.0,
-        690.0
+        740,
+        1450
       ],
       [
-        840.0,
-        780.0
+        900,
+        1400
       ],
       [
-        1125.0,
-        555.0
+        1060,
+        1380
       ],
       [
-        1260.0,
-        255.0
+        1140,
+        1290
       ],
       [
-        1665.0,
-        135.0
+        1110,
+        1170
       ],
       [
-        2160.0,
-        195.0
+        1150,
+        1060
       ],
       [
-        2220.0,
-        465.0
+        1000,
+        880
       ],
       [
-        2010.0,
-        690.0
+        700,
+        560
       ],
       [
-        2115.0,
-        930.0
+        430,
+        330
       ],
       [
-        2340.0,
-        1140.0
+        330,
+        250
       ],
       [
-        2295.0,
-        1470.0
+        420,
+        190
       ],
       [
-        1965.0,
-        1665.0
+        700,
+        190
       ],
       [
-        1200.0,
-        1725.0
+        1100,
+        240
+      ],
+      [
+        1400,
+        330
+      ],
+      [
+        1700,
+        280
+      ],
+      [
+        2150,
+        220
+      ],
+      [
+        2380,
+        330
+      ],
+      [
+        2400,
+        620
+      ],
+      [
+        2220,
+        860
+      ],
+      [
+        2230,
+        1060
+      ],
+      [
+        2360,
+        1250
+      ],
+      [
+        2360,
+        1480
+      ],
+      [
+        2250,
+        1630
+      ],
+      [
+        2050,
+        1665
       ]
     ]
   },
@@ -106,9 +150,9 @@
     "scenery": {
       "style": "forest",
       "grandstand_px": [
-        70,
-        200,
-        211
+        110,
+        250,
+        213
       ],
       "accent": "#78c86e",
       "accent2": "#78c86e",

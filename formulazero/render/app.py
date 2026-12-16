@@ -85,7 +85,7 @@ class Display:
         size = (round(W * scale), round(H * scale))
         world = pygame.transform.scale(background(self.track), size)
         world.blit(track_layer(self.track, scale), (0, 0))
-        world.blit(pygame.transform.scale(turn_labels(self.track), size), (0, 0))
+        world.blit(pygame.transform.scale(turn_labels(self.track, self.flag_posts), size), (0, 0))
         self.bg_tex = _texture(renderer, world, smooth=False)
         self.bg_tex.blend_mode = 0   # opaque
         self.car_tex = {e.number: _texture(renderer, _car_surface(e.team.primary, e.team.accent, e.driver.helmet, scale), True)

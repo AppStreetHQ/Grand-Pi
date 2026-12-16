@@ -109,10 +109,11 @@ def retirement_bays(track: Track) -> list[tuple[float, float, float, float]]:
     return bays
 
 
-def turn_labels(track: Track) -> pygame.Surface:
+def turn_labels(track: Track, avoid: list[tuple[float, float]] = ()) -> pygame.Surface:
     """A transparent 480x270 layer with small turn numbers (T1, T2... as commentary uses) just off
     the track by each apex, inside the bend if there's room there, each on a small dark backing.
-    Drawn over the hi-res track layer so nothing covers them."""
+    Drawn over the hi-res track layer so nothing covers them; ``avoid`` = other markers drawn
+    on top later (flag posts), which labels keep clear of."""
     from .hud import Fonts, text          # (hud imports this module)
     font = Fonts().small
     out = pygame.Surface((W, H), pygame.SRCALPHA)
@@ -140,6 +141,7 @@ def turn_labels(track: Track) -> pygame.Surface:
                     continue
                 clash = sum(1 for px, py in pts if (px - cx) ** 2 + (py - cy) ** 2 < (hw + r - 0.5) ** 2)
                 clash += 3 * sum(1 for bx, by in bays if (bx - cx) ** 2 + (by - cy) ** 2 < (BAY_R + r) ** 2)
+                clash += 20 * sum(1 for ax_, ay_ in avoid if abs(ax_ - cx) < img_w / 2 + 5 and abs(ay_ - cy) < 7)
                 clash += 20 * sum(1 for bx, by in placed if (bx - cx) ** 2 + (by - cy) ** 2 < (2 * r) ** 2)
                 key = (clash, dist + min(ang, 360 - ang) / 30)
                 if best is None or key < best[0]:
