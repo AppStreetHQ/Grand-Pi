@@ -1,0 +1,123 @@
+"""Incident effects: an impact burst where cars touch, and a slow-motion replay of it, zoomed in,
+in a picture-in-picture box (with a flashing R) while the live race carries on around it.
+
+Every drawn frame's car poses are kept for the last few seconds of race time (a few KB). When a
+contact happens, the burst shows on the map straight away; once the moments after it have been
+recorded, the box replays from just before the hit to just after, at REPLAY_RATE, magnified ZOOM
+times, in the corner of the track area with the least circuit in it.
+"""
+from __future__ import annotations
+
+import math
+from collections import deque
+
+import pygame
+
+from .venue import TRACK_W, H
+
+BURST_S = 0.9            # how long an impact burst shows (race seconds)
+BURST_PX = 22            # burst size on the map (world px)
+BEFORE_S, AFTER_S = 2.5, 1.5    # replay window around the hit (race seconds)
+REPLAY_RATE = 0.4        # replay speed (race seconds per real second): slow motion
+ZOOM = 2.6
+BOX_W, BOX_H = 112, 64   # inset size (world px)
+KEEP_S = 10.0            # race seconds of poses kept
+
+
+def burst_surface(size_px: int) -> pygame.Surface:
+    """A cartoon impact star: orange spikes, yellow body, white-hot centre (supersampled)."""
+    ss = 3
+    n = size_px * ss
+    s = pygame.Surface((n, n), pygame.SRCALPHA)
+    c = n / 2
+
+    def star(r_out, r_in, spikes, rot, colour):
+        pts = []
+        for i in range(spikes * 2):
+            r = r_out if i % 2 == 0 else r_in
+            a = rot + math.pi * i / spikes
+            # uneven spikes look more like a bang than a perfect star
+            r *= 1.0 - 0.18 * ((i * 7) % 3) / 2
+            pts.append((c + math.cos(a) * r, c + math.sin(a) * r))
+        pygame.draw.polygon(s, colour, pts)
+
+    star(n * 0.50, n * 0.26, 11, 0.2, (255, 110, 20))
+    star(n * 0.36, n * 0.19, 9, 0.5, (255, 214, 60))
+    pygame.draw.circle(s, (255, 252, 230), (c, c), n * 0.12)
+    return pygame.transform.smoothscale(s, (size_px, size_px))
+
+
+class Incidents:
+    def __init__(self, track_points: list[tuple[float, float]]):
+        self.frames: deque = deque()          # (race_t, [(key, x, y, heading)])
+        self.bursts: list[tuple[float, float, float]] = []   # (race_t, x, y) in world px
+        self.pending: list[float] = []        # contact times waiting for a replay
+        self.replay: dict | None = None
+        self.seen = 0
+        self.boxes = self._boxes(track_points)
+
+    @staticmethod
+    def _boxes(pts) -> list[tuple[float, float, int]]:
+        """Candidate inset positions (top-left, world px) with how much circuit each would hide."""
+        cands = [(4, 24), (TRACK_W - BOX_W - 4, 4), (TRACK_W - BOX_W - 4, H - BOX_H - 22),
+                 (4, H - BOX_H - 22), ((TRACK_W - BOX_W) / 2, 4)]
+        out = []
+        for x, y in cands:
+            n = sum(1 for px, py in pts if x - 6 <= px <= x + BOX_W + 6 and y - 6 <= py <= y + BOX_H + 6)
+            out.append((x, y, n))
+        return sorted(out, key=lambda b: b[2])
+
+    # ------------------------------------------------------------------ recording
+    def record(self, race_t: float, poses: list, events: list) -> None:
+        if not self.frames or race_t > self.frames[-1][0]:
+            self.frames.append((race_t, poses))
+        keep_from = race_t - KEEP_S
+        if self.replay:
+            keep_from = min(keep_from, self.replay["t0"])
+        while self.frames and self.frames[0][0] < keep_from:
+            self.frames.popleft()
+        # new contacts: a burst between the two cars, and a replay to come
+        where = {p[0]: (p[1], p[2]) for p in poses}
+        for e in events[self.seen:]:
+            if e.kind != "contact":
+                continue
+            pts = [where[n] for n in e.cars if n in where]
+            if not pts:
+                continue
+            x = sum(p[0] for p in pts) / len(pts)
+            y = sum(p[1] for p in pts) / len(pts)
+            self.bursts.append((e.t, x, y))
+            if self.replay is None and not self.pending:
+                self.pending.append(e.t)
+        self.seen = len(events)
+        self.bursts = [b for b in self.bursts if race_t - b[0] < max(BURST_S, KEEP_S)]
+        if self.replay is None and self.pending and race_t >= self.pending[0] + AFTER_S:
+            tc = self.pending.pop(0)
+            b = next((b for b in self.bursts if b[0] == tc), None)
+            if b is not None:
+                self.replay = dict(tc=tc, t0=tc - BEFORE_S, t1=tc + AFTER_S, cx=b[1], cy=b[2],
+                                   started=None, box=self.boxes[0][:2])
+
+    # ------------------------------------------------------------------ playback
+    def replay_time(self, now_real: float) -> float | None:
+        r = self.replay
+        if r is None:
+            return None
+        if r["started"] is None:
+            r["started"] = now_real
+        rt = r["t0"] + (now_real - r["started"]) * REPLAY_RATE
+        if rt > r["t1"]:
+            self.replay = None
+            return None
+        return rt
+
+    def frame_at(self, rt: float):
+        best = None
+        for f in self.frames:
+            if f[0] > rt:
+                break
+            best = f
+        return best
+
+    def live_bursts(self, race_t: float):
+        return [b for b in self.bursts if 0 <= race_t - b[0] < BURST_S]

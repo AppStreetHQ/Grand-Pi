@@ -108,6 +108,18 @@ class Hud:
         pygame.draw.rect(surf, self.accent2, (4, 252, w, 13), 1)
         text(surf, self.f.small, line, (120, 240, 255), (8, 253))
 
+    def replay_frame(self, surf, pos, size, now_real):
+        """Border and label for the replay inset, with a flashing R."""
+        x, y = round(pos[0]), round(pos[1])
+        w, h = size
+        pygame.draw.rect(surf, (14, 14, 28), (x - 2, y - 2, w + 4, h + 4), 2)
+        pygame.draw.rect(surf, self.accent, (x - 1, y - 1, w + 2, h + 2), 1)
+        pygame.draw.rect(surf, (14, 14, 28), (x + 2, y + 2, 46, 11))
+        if int(now_real * 2.5) % 2 == 0:
+            pygame.draw.rect(surf, (220, 30, 40), (x + 3, y + 3, 9, 9))
+            text(surf, self.f.bold, "R", (255, 255, 255), (x + 5, y + 3))
+        text(surf, self.f.small, "REPLAY", (255, 255, 255), (x + 15, y + 3))
+
     # ------------------------------------------------------------------ tower
     def _track_moves(self, rows):
         t = self.race.t

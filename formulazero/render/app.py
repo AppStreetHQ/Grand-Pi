@@ -26,6 +26,7 @@ from ..sim.track import load_track
 from .hud import Hud
 from .sprites import car_hires_pixel, make_car_hires, sc_hires_pixel
 from .trackhd import track_layer
+from .replay import BOX_H, BOX_W, BURST_PX, BURST_S, ZOOM, Incidents, burst_surface
 from ..sim.line import half_width_m
 from .venue import TRACK_W, W, H, Projection, background
 
@@ -94,6 +95,7 @@ class Display:
         tri = pygame.Surface((5, 3), pygame.SRCALPHA)
         pygame.draw.polygon(tri, (255, 230, 90), [(0, 0), (4, 0), (2, 2)])
         self.lead_tex = _texture(renderer, tri, smooth=False)
+        self.burst_tex = _texture(renderer, burst_surface(max(8, round(BURST_PX * scale))), True)
         self.hud_surf = pygame.Surface((W, H), pygame.SRCALPHA)
         self.hud_tex = None
         self.hud_at = -1.0
@@ -110,6 +112,7 @@ class Display:
         self.max_slope = 0.25 / half_width_m(self.track)
         self.drawn_at = None
         self.flag_posts = self._flag_posts()
+        self.incidents = Incidents([self.proj.at(i)[:2] for i in range(0, self.track.n, 10)])
 
     def _flag_posts(self) -> list[tuple[int, int]]:
         """Screen position of each marshal sector's flag post: at the start of the sector (warning
@@ -198,6 +201,7 @@ class Display:
                 box(x + 6.5, y - 7, 3, 2.5, (255, 220, 0, 255))
         # cars on track, back of the field first so leaders draw on top
         order = race.order()
+        poses = []
         for c in reversed(order):
             if c.status != RUNNING and not (c.status == "FIN" and race.t - (c.finish_time or 0) < 4):
                 continue
@@ -205,20 +209,65 @@ class Display:
                 continue   # no pit lane drawn in v1: the car is simply away from the track
             x, y, hd = pose(c.number, c.s, c.lateral, c.dev_rate, c.v)
             car(self.car_tex[c.number], x, y, hd)
+            poses.append((c.number, x, y, hd))
         ctl = race.control
         if ctl.sc_leader is not None:
             s_sc = race.car(ctl.sc_leader).s + max(45.0, ctl.queue_m)
             x, y, hd = pose("sc", s_sc, race.line_at(s_sc), 0.0, 30.0)
-            car(self.sc_tex[int(race.t * 4) % 2], x, y, hd)
+            sc_frame = int(race.t * 4) % 2
+            car(self.sc_tex[sc_frame], x, y, hd)
+            poses.append((("sc", sc_frame), x, y, hd))
         lead = order[0]
         if lead.status == RUNNING:
             x, y, _ = self.proj.at(lead.s, lead.lateral)
             self.lead_tex.draw(dstrect=pygame.FRect(ox + (x - 2.5) * k, oy + (y - 13) * k, 5 * k, 3 * k))
+        # incidents: an impact burst where cars touched, and the slow-motion replay inset
+        inc = self.incidents
+        inc.record(race.t, poses, race.events)
+        for bt, bx, by in inc.live_bursts(race.t):
+            self._burst(ox + bx * k, oy + by * k, (race.t - bt) / BURST_S)
+        rt = inc.replay_time(now_real)
+        if rt is not None:
+            self._draw_replay(rt, ox, oy)
         # the pixel HUD, redrawn a few times a second
         if self.hud_tex is None or now_real - self.hud_at >= 1.0 / HUD_HZ or now_real < self.hud_at:
             self._draw_hud(now_real)
             self.hud_at = now_real
         self.hud_tex.draw(dstrect=pygame.FRect(ox, oy, W * k, H * k))
+
+    def _burst(self, x: float, y: float, age: float, zoom: float = 1.0):
+        """Impact burst centred on (x, y) screen px; age 0..1 over its life: pops, then fades."""
+        tex = self.burst_tex
+        grow = 0.55 + 0.75 * min(1.0, age * 4)
+        w = tex.width * grow * zoom
+        tex.alpha = int(255 * (1.0 - max(0.0, age - 0.5) * 2))
+        tex.draw(dstrect=pygame.FRect(x - w / 2, y - w / 2, w, w), angle=age * 40)
+        tex.alpha = 255
+
+    def _draw_replay(self, rt: float, ox: float, oy: float):
+        """Replay inset: the map round the incident, zoomed, with the cars as they were at rt."""
+        inc, r, k = self.incidents, self.renderer, self.scale
+        rp = inc.replay
+        bx, by = rp["box"]
+        dst = pygame.Rect(round(ox + bx * k), round(oy + by * k), round(BOX_W * k), round(BOX_H * k))
+        sw, sh = dst.w / ZOOM, dst.h / ZOOM
+        sx = min(max(rp["cx"] * k - sw / 2, 0), TRACK_W * k - sw)
+        sy = min(max(rp["cy"] * k - sh / 2, 0), H * k - sh)
+        self.bg_tex.draw(srcrect=pygame.FRect(sx, sy, sw, sh), dstrect=dst)
+        r.set_viewport(dst)
+        f = inc.frame_at(rt)
+        if f is not None:
+            for key, x, y, hd in f[1]:
+                tex = self.sc_tex[key[1]] if isinstance(key, tuple) else self.car_tex[key]
+                w, h = tex.width * ZOOM, tex.height * ZOOM
+                px, py = (x * k - sx) * ZOOM, (y * k - sy) * ZOOM
+                if -w < px < dst.w + w and -w < py < dst.h + w:
+                    tex.draw(dstrect=pygame.FRect(px - w / 2, py - h / 2, w, h),
+                             angle=math.degrees(hd), origin=(w / 2, h / 2))
+        age = (rt - rp["tc"]) / BURST_S
+        if 0.0 <= age < 1.0:
+            self._burst((rp["cx"] * k - sx) * ZOOM, (rp["cy"] * k - sy) * ZOOM, age, zoom=ZOOM * 0.8)
+        r.set_viewport(None)
 
     def _draw_hud(self, now_real: float):
         s = self.hud_surf
@@ -227,6 +276,8 @@ class Display:
         self.hud.banner(s)
         self.hud.tower(s)
         self.hud.ticker_line(s, now_real)
+        if self.incidents.replay is not None:
+            self.hud.replay_frame(s, self.incidents.replay["box"], (BOX_W, BOX_H), now_real)
         if self.phase_t < PRE_GRID_S + 5 * LIGHT_STEP_S + 0.6:
             lit = max(0, min(5, int((self.phase_t - PRE_GRID_S) / LIGHT_STEP_S) + 1)) if self.phase_t >= PRE_GRID_S else 0
             out = self.phase_t >= PRE_GRID_S + 5 * LIGHT_STEP_S
