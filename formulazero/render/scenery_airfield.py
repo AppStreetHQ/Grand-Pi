@@ -211,6 +211,21 @@ def draw(bk) -> None:
     if hp:
         keep.append((hp[0] - 22, hp[1] - 16, hp[0] + 22, hp[1] + 14))
 
+    placed: list[tuple[float, float, float, float]] = []   # props already put down
+
+    def claim(x0, y0, x1, y1, ignore_camp=False) -> bool:
+        """Reserve a prop's box if it touches nothing: track, bays, grandstands, concourses,
+        buildings or another prop. Returns False (and reserves nothing) otherwise."""
+        for px in (x0, (x0 + x1) / 2, x1):
+            for py in (y0, (y0 + y1) / 2, y1):
+                if bk.near(px, py, hw + 4.5) or not (0 <= px < TRACK_W and 0 <= py < H):
+                    return False
+        boxes = [k for k in keep if not (ignore_camp and camp and k == tuple(camp))] + placed
+        if any(not (x1 < a or x0 > c or y1 < b or y0 > d) for a, b, c, d in boxes):
+            return False
+        placed.append((x0, y0, x1, y1))
+        return True
+
     def free(x, y, r=0.0):
         if bk.near(x, y, hw + 5.5 + r):
             return False
@@ -260,7 +275,9 @@ def draw(bk) -> None:
                 sprites.append((y, "marquee", (x, y)))
         if hp:
             for dx, dy in ((-18, -6), (17, -6), (-18, 10), (17, 10)):
-                sprites.append((hp[1] + dy, "heli", (hp[0] + dx, hp[1] + dy)))
+                hx, hy = hp[0] + dx, hp[1] + dy
+                if (hx - hp[0]) ** 2 + (hy - 3 - hp[1]) ** 2 > (9 + 8) ** 2 * 0.5:   # clear of the pad
+                    sprites.append((hy, "heli", (hx, hy)))
     if wing:
         sprites.append((wing[2], "wing", tuple(wing)))
     for x0, y0, x1, y1 in stubble_fields:    # round hay bales dotted across the stubble
@@ -274,21 +291,18 @@ def draw(bk) -> None:
         sprites.append((tw[1], "tower", (int(tw[0]), int(tw[1]))))
     if camp:
         x0, y0, x1, y1 = camp
-        for y in range(y0 + 6, y1, 7):
+        for y in range(y0 + 7, y1 + 1, 8):
             x = x0 + 1
             while x < x1 - 8:
-                if bk.near(x + 4, y - 2, hw + 5):
-                    x += 6
-                    continue
                 r = rnd.random()
-                if r < 0.25:
-                    sprites.append((y, "caravan", (x + rnd.randint(0, 1), y)))
+                if r < 0.25 and claim(x - 1, y - 6, x + 11, y + 1, ignore_camp=True):
+                    sprites.append((y, "caravan", (x, y)))
                     x += 13
-                elif r < 0.9:
+                elif r >= 0.25 and r < 0.92 and claim(x, y - 4, x + 7, y, ignore_camp=True):
                     sprites.append((y, "tent", (x + 3, y)))
-                    x += rnd.choice([7, 8, 9])
+                    x += rnd.choice([8, 9, 10])
                 else:
-                    x += 6
+                    x += 4
     sprites.sort(key=lambda t: t[0])
     for _, kind, a in sprites:
         {"oak": _oak, "bale": _bale, "hangar": _hangar, "tower": _tower,
