@@ -1,0 +1,129 @@
+"""Team radio: short driver (and pit wall) messages, triggered only by what is happening in the
+race (contact, damage, being held up, tyres fading late on, a win), never invented.
+
+Kept occasional: at most one message every RADIO_GAP_S of real time, except the important ones
+(contact, damage, retirement, the win), and each kind of moan only so often per driver. Phrases
+are picked with a per-race random stream, so a replayed seed gives the same radio. The sim is
+not touched: this only reads it.
+"""
+from __future__ import annotations
+
+import random
+
+from ..sim.race import RUNNING, Race
+
+RADIO_GAP_S = 45.0        # least real time between routine messages
+RADIO_MIN_S = 6.0         # a message stays up at least this long...
+RADIO_MAX_S = 20.0        # ...and at most this long
+STALE_S = 8.0             # don't air things that happened more than this long ago (race seconds)
+HELD_UP_S = 25.0          # race seconds stuck right behind someone before complaining
+TYRES_FROM = 0.65         # fraction of race distance after which tyres can be "gone"
+
+LINES = {
+    "hit": ["{X} JUST TORPEDOED ME!", "WHAT WAS {X} DOING?!", "{X} HIT ME. THAT HAS TO BE A PENALTY",
+            "{X} LEFT ME NO ROOM AT ALL", "DID YOU SEE THAT? {X} JUST PUNTED ME"],
+    "hitter": ["SORRY, I LOCKED UP", "HE TURNED IN ON ME!", "I HAD THE INSIDE, WHERE WAS HE GOING?"],
+    "passed": ["{X} PUSHED ME WIDE THERE", "{X} BRAKED VERY LATE. IS THAT LEGAL?",
+               "{X} FORCED ME OFF THE TRACK!", "OK, {X} WAS JUST QUICKER"],
+    "wing": ["FRONT WING'S BROKEN, I'VE GOT UNDERSTEER", "I'VE LOST PART OF THE WING"],
+    "floor": ["SOMETHING'S BROKEN, THE CAR FEELS STRANGE", "I THINK THE FLOOR'S DAMAGED"],
+    "box": ["BOX, BOX. NEW NOSE THIS LAP", "BOX THIS LAP, WE'LL CHANGE THE NOSE"],
+    "teammate": ["I'M QUICKER THAN {X}. LET ME THROUGH", "TELL {X} TO MOVE OVER",
+                 "WHY AM I STUCK BEHIND {X}?"],
+    "held": ["{X} IS SO SLOW IN THE CORNERS", "I CAN'T GET CLOSE IN THE DIRTY AIR",
+             "{X} IS ALL OVER THE PLACE"],
+    "tyres": ["THESE TYRES ARE GONE, NO GRIP", "REAR TYRES ARE FINISHED", "I'M SLIDING EVERYWHERE"],
+    "crash": ["SORRY GUYS. I'M IN THE WALL", "I LOST IT. I'M OUT, SORRY"],
+    "failure": ["I'VE LOST POWER! STOPPING THE CAR", "ENGINE'S GONE. I'M STOPPING"],
+    "win": ["GET IN THERE! WHAT A RACE!", "YES! YES! WE DID IT!", "THANK YOU EVERYONE, WHAT A CAR!"],
+}
+URGENT = {"hit", "wing", "floor", "box", "crash", "failure", "win"}
+
+
+class Radio:
+    def __init__(self, race: Race):
+        self.race = race
+        self.rng = random.Random(race.seed * 31 + 7)
+        self.seen = 0
+        self.current: tuple | None = None     # (code, colour hex, text)
+        self.shown_at = -1e9
+        self.queue: list[tuple] = []          # (race_t, kind, car, other)
+        self.said: dict = {}                  # (kind, number) -> race time last said
+        self.held_since: dict[int, tuple] = {}  # number -> (car ahead number, race t)
+        self.tyre_moans = 0
+
+    def _add(self, kind, car, other=None, every_s=120.0):
+        key = (kind, car.number)
+        if self.race.t - self.said.get(key, -1e9) < every_s:
+            return
+        self.said[key] = self.race.t
+        self.queue.append((self.race.t, kind, car, other))
+
+    def _events(self):
+        race = self.race
+        for e in race.events[self.seen:]:
+            cars = [race.car(n) for n in e.cars]
+            if e.kind == "contact" and len(cars) == 2:
+                hitter, hit = cars
+                self._add("hit", hit, hitter, every_s=0)
+                if self.rng.random() < 0.4:
+                    self._add("hitter", hitter, hit, every_s=60)
+            elif e.kind == "overtake" and len(cars) == 2 and self.rng.random() < 0.12:
+                self._add("passed", cars[1], cars[0], every_s=240)
+            elif e.kind == "damage" and cars:
+                self._add("wing" if "WING" in e.text else "floor", cars[0], every_s=0)
+            elif e.kind == "dnf" and cars:
+                self._add("crash" if "CRASH" in e.text else "failure", cars[0], every_s=0)
+            elif e.kind == "chequered" and cars:
+                self._add("win", cars[0], every_s=0)
+        self.seen = len(race.events)
+
+    def _state(self):
+        race = self.race
+        t = race.t
+        if race.control.neutralised:
+            self.held_since.clear()
+            return
+        late = race.leader_lap() >= TYRES_FROM * race.laps
+        for c in race.cars:
+            if c.status != RUNNING or c.in_pit:
+                continue
+            if c.pit_due:
+                self._add("box", c, every_s=600)
+            ah = c.ahead
+            if ah and ah[1] < 0.9 and ah[0].status == RUNNING:
+                a = ah[0]
+                since = self.held_since.get(c.number)
+                if since is None or since[0] != a.number:
+                    self.held_since[c.number] = (a.number, t)
+                elif t - since[1] > HELD_UP_S and t > 90.0:
+                    mate = a.entry.team is c.entry.team or a.entry.team.name == c.entry.team.name
+                    if mate and c.entry.driver.pace > a.entry.driver.pace:
+                        self._add("teammate", c, a, every_s=360)
+                    elif not mate and self.rng.random() < 0.01:
+                        self._add("held", c, a, every_s=900)
+            else:
+                self.held_since.pop(c.number, None)
+            if late and c.behind_t < 0.8 and self.tyre_moans < 2 and self.rng.random() < 0.0015:
+                self.tyre_moans += 1
+                self._add("tyres", c, every_s=10_000)
+
+    def update(self, now_real: float):
+        """The message to show now, or None: (driver code, team colour hex, text)."""
+        self._events()
+        self._state()
+        race = self.race
+        self.queue = [q for q in self.queue if race.t - q[0] <= STALE_S or q[1] == "win"]
+        busy = self.current is not None and now_real - self.shown_at < RADIO_MIN_S
+        if self.queue and not busy:
+            urgent = [q for q in self.queue if q[1] in URGENT]
+            if urgent or now_real - self.shown_at >= RADIO_GAP_S:
+                q = (urgent or self.queue)[0]
+                self.queue.remove(q)
+                _, kind, car, other = q
+                line = self.rng.choice(LINES[kind]).replace("{X}", other.code if other else "")
+                self.current = (car.code, car.entry.team.primary, line)
+                self.shown_at = now_real
+        if self.current and now_real - self.shown_at > RADIO_MAX_S:
+            self.current = None
+        return self.current

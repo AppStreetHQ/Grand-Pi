@@ -6,6 +6,7 @@ from pathlib import Path
 import pygame
 
 from ..sim.race import DNF, FINISHED, Race, fmt_gap, fmt_lap
+from .radio import Radio
 from .sprites import hex_rgb
 from .venue import TRACK_W, W, H
 
@@ -85,6 +86,7 @@ class Hud:
         self.accent2 = hex_rgb(scn.get("accent2", "#3cdcff"))
         self.round_no, self.rounds = round_no, rounds
         self.ticker = Ticker()
+        self.radio = Radio(race)
         self.prev_pos: dict[int, int] = {}
         self.moved: dict[int, tuple[int, float]] = {}   # number -> (+1 up / -1 down, race time)
         self.tower_surf = None
@@ -107,6 +109,26 @@ class Hud:
         pygame.draw.rect(surf, (14, 14, 28), (4, 252, w, 13))
         pygame.draw.rect(surf, self.accent2, (4, 252, w, 13), 1)
         text(surf, self.f.small, line, (120, 240, 255), (8, 253))
+
+    def radio_line(self, surf, now_real):
+        """Team radio, just above the commentary: a RADIO tag, the driver in team colours."""
+        msg = self.radio.update(now_real)
+        if not msg:
+            return
+        code, colour, line = msg
+        col = hex_rgb(colour)
+        tag_w = self.f.bold.size("RADIO")[0] + 6
+        code_w = self.f.bold.size(code)[0]
+        w = min(TRACK_W - 12, tag_w + code_w + self.f.small.size(line)[0] + 22)
+        y = 236
+        pygame.draw.rect(surf, (14, 14, 28), (4, y, w, 13))
+        pygame.draw.rect(surf, col, (4, y, w, 13), 1)
+        pygame.draw.rect(surf, (230, 230, 236), (6, y + 2, tag_w, 9))
+        text(surf, self.f.bold, "RADIO", (14, 14, 28), (9, y + 1))
+        x = 6 + tag_w + 4
+        pygame.draw.rect(surf, col, (x, y + 3, 2, 7))
+        text(surf, self.f.bold, code, (255, 255, 255), (x + 4, y + 1))
+        text(surf, self.f.small, line, (255, 236, 160), (x + 4 + code_w + 6, y + 1))
 
     def replay_frame(self, surf, pos, size, now_real):
         """Border and label for the replay inset, with a flashing R."""

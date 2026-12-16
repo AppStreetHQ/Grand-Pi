@@ -276,6 +276,7 @@ class Display:
         self.hud.banner(s)
         self.hud.tower(s)
         self.hud.ticker_line(s, now_real)
+        self.hud.radio_line(s, now_real)
         if self.incidents.replay is not None:
             self.hud.replay_frame(s, self.incidents.replay["box"], (BOX_W, BOX_H), now_real)
         if self.phase_t < PRE_GRID_S + 5 * LIGHT_STEP_S + 0.6:
