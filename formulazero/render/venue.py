@@ -268,16 +268,56 @@ class _Baker:
                     self.surf.set_at((x, y), self.rnd.choice(crowd))
         pygame.draw.rect(self.surf, roof, (x0, gy - 10, x1 - x0, 2))
 
-    def posts(self, every_m, inner, outer):
-        tr = self.track
+    def posts(self, every_m, light, pole):
+        """Lamp posts along the circuit: small side-on street lamps set back past the runoff,
+        each arm reaching out over the track side. Night venues get a soft glow round the light."""
+        tr, hw = self.track, self.half
+        night = self.track.vibe.get("time_of_day") == "night"
+        gs = self.scn.get("grandstand_px")
+        dark = _shade(pole, -30)
+        placed: list[tuple[float, float]] = []
         for s in range(0, int(tr.length), every_m):
-            x, y, hd = self.proj.at(s, 1.0)
-            ox, oy = x - math.sin(hd) * 3, y + math.cos(hd) * 3
-            if self.near(ox, oy, self.half + 2):
+            best = None
+            for side in (1, -1):                 # either side of the track, whichever is clear
+                x, y, hd = self.proj.at(s, 0.0)
+                nx, ny = -math.sin(hd) * side, math.cos(hd) * side
+                bx, by = round(x + nx * (hw + 6)), round(y + ny * (hw + 6))
+                arm = 1 if nx < 0 else -1       # the head leans back towards the track
+                cells = [(bx, by - k) for k in range(9)] + [(bx + arm, by - 8), (bx + 2 * arm, by - 8),
+                                                            (bx + 2 * arm, by - 7)]
+                if any(self.near(cx, cy, hw + 4.2) for cx, cy in cells):
+                    continue
+                if not all(2 <= cx < TRACK_W - 2 and 22 <= cy < 240 for cx, cy in cells):
+                    continue
+                if gs and gs[0] - 4 <= bx <= gs[1] + 4 and gs[2] - 14 <= by <= gs[2] + 12:
+                    continue
+                if any(abs(bx - px) < 6 and abs(by - py) < 10 for px, py in placed):
+                    continue
+                best = (bx, by, arm)
+                break
+            if best is None:
                 continue
-            for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0)):
-                self.px(ox + dx, oy + dy, outer)
-            self.px(ox, oy, inner)
+            bx, by, arm = best
+            placed.append((bx, by))
+            hx, hy = bx + 2 * arm, by - 7
+            if night:                            # a little pool of light round the lamp head
+                for dx in range(-2, 3):
+                    for dy in range(-2, 3):
+                        d2 = dx * dx + dy * dy
+                        if 0 < d2 <= 5:
+                            x_, y_ = hx + dx, hy + dy
+                            if 0 <= x_ < TRACK_W and 0 <= y_ < H:
+                                under = self.surf.get_at((x_, y_))
+                                self.px(x_, y_, tuple(int(u + (l - u) * (0.45 if d2 <= 2 else 0.22))
+                                                      for u, l in zip(under[:3], light)))
+            self.px(bx - 1, by, dark)            # foot
+            self.px(bx + 1, by, dark)
+            for k in range(9):                   # pole
+                self.px(bx, by - k, pole)
+            self.px(bx + arm, by - 8, pole)      # arm
+            self.px(bx + 2 * arm, by - 8, pole)
+            self.px(hx, hy, light)               # lamp
+            self.px(bx - arm, by - 8, _shade(pole, 25))
 
     # ------------------------------------------------------------------ styles
     def neon_city(self):
@@ -319,7 +359,7 @@ class _Baker:
                 sw = min(x1 - x0 - 2, rnd.randint(5, 12))
                 pygame.draw.rect(s, c, (x0 + 1, y0 - 1, sw + 1, 2))
         self.circuit(**circuit_colours(self.track))
-        self.posts(330, (255, 236, 160), (120, 100, 50))
+        self.posts(330, (255, 236, 160), (110, 112, 128))
         self.grandstand(roof=hex_rgb(self.scn.get("accent", "#ff3cbe")))
         self.start_finish()
 
@@ -340,7 +380,6 @@ class _Baker:
         for x, y in stream[::3]:
             self.px(x, y, (120, 170, 200))
         self.circuit(**circuit_colours(self.track))
-        self.posts(660, (255, 140, 30), (60, 60, 60))
         # side-on fir trees, painter-sorted by base y
         clearings = [(rnd.uniform(20, 320), rnd.uniform(20, 240), rnd.uniform(10, 22)) for _ in range(7)]
         gs = self.scn.get("grandstand_px", [0, 0, -100])
@@ -364,6 +403,7 @@ class _Baker:
         trees.sort(key=lambda t: t[1])
         for x, y, h in trees:
             self.fir(int(x), int(y), h, rnd.choice([(28, 78, 44), (34, 88, 48), (24, 70, 42), (40, 96, 52)]))
+        self.posts(330, (255, 236, 170), (88, 90, 96))
         self.grandstand(roof=(120, 80, 50))
         self.start_finish()
 
