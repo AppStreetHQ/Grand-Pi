@@ -1,0 +1,183 @@
+"""The circuit itself drawn at the screen's native resolution: tarmac, white track-limit lines,
+red/white kerbs, verge and barrier, the chequered start/finish line, gantry and grid boxes.
+
+The venue around it (scenery, grandstand, runoff beyond the barrier) stays pixel art in the
+480x270 background; this layer sits on top of it, covering the pixel version of the track out to
+the barrier, so the cars race on a crisp circuit set in a pixel world.
+
+Drawn once per track and screen scale (supersampled for smooth edges) and cached as a PNG: in
+``tracks/<id>/`` for the shipped scales, otherwise under ~/.cache/formulazero.
+"""
+from __future__ import annotations
+
+import hashlib
+import math
+import os
+from pathlib import Path
+
+import pygame
+
+from ..sim.track import Track, tracks_dir
+from .venue import TRACK_W, H, Projection
+
+SS = 2                       # supersampling factor
+VERSION = "v1"
+
+# widths outward from the centreline, in world (480x270) pixels, relative to the half-width
+KERB_W = 1.0
+BARRIER_IN, BARRIER_OUT = 1.9, 2.7
+LIMIT_LINE = 0.22            # white track-limit line width
+KERB_CURV = 1 / 160          # kerbs where the bend is tighter than this (1/m)
+
+STYLES = {
+    "neon-city": dict(asphalt=(52, 54, 68), asphalt_hi=(60, 62, 76), verge=(24, 26, 42),
+                      barrier=(160, 166, 188), barrier_hi=(220, 226, 240)),
+    "forest": dict(asphalt=(48, 52, 60), asphalt_hi=(58, 62, 72), verge=(64, 104, 56),
+                   barrier=(160, 166, 188), barrier_hi=(222, 226, 236)),
+}
+
+
+def _cache_path(track: Track, scale: float) -> list[Path]:
+    src = (Path(tracks_dir()) / track.id / "track.json").read_bytes()
+    key = hashlib.sha1(src + f"{VERSION}:{scale:.3f}".encode()).hexdigest()[:12]
+    name = f"track_hd_{scale:g}x_{key}.png"
+    home = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "formulazero"
+    return [Path(tracks_dir()) / track.id / name, home / f"{track.id}-{name}"]
+
+
+def track_layer(track: Track, scale: float) -> pygame.Surface:
+    """Transparent (TRACK_W x H) * scale surface with the circuit drawn on it."""
+    paths = _cache_path(track, scale)
+    for p in paths:
+        if p.exists():
+            try:
+                return pygame.image.load(str(p))
+            except pygame.error:
+                pass
+    surf = _draw(track, scale)
+    for p in paths[::-1]:          # user cache first; the repo copy is written by `bake --hd`
+        try:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            pygame.image.save(surf, str(p))
+            break
+        except OSError:
+            continue
+    return surf
+
+
+def bake_shipped(track: Track, scale: float) -> Path:
+    """Write the cached layer into the track folder (to ship it with the repo)."""
+    surf = _draw(track, scale)
+    p = _cache_path(track, scale)[0]
+    pygame.image.save(surf, str(p))
+    return p
+
+
+def _draw(track: Track, scale: float) -> pygame.Surface:
+    proj = Projection(track)
+    k = scale * SS
+    w, h = int(round(TRACK_W * scale)) * SS, int(round(H * scale)) * SS
+    s = pygame.Surface((w, h), pygame.SRCALPHA)
+    style = STYLES.get(track.render.get("scenery", {}).get("style", "neon-city"), STYLES["neon-city"])
+    hw = proj.half_w
+    n = track.n
+    step = max(1, int(0.6 / (proj.ppm * k)))      # ~0.6 output px between samples
+    pts = []
+    for i in range(0, n, step):
+        x, y, hd = proj.at(i)
+        pts.append((x * k, y * k, hd, i))
+
+    def ring(radius, colour, where=None):
+        r = radius * k
+        for x, y, hd, i in pts:
+            if where is None or where(i):
+                pygame.draw.circle(s, colour, (x, y), r)
+
+    def side_quads(r0, r1, colour_at, every=1):
+        """Bands either side of the centreline between offsets r0 and r1 (world px)."""
+        for a, b in zip(pts[::every], pts[every::every] + pts[:1]):
+            col = colour_at(a[3])
+            if col is None:
+                continue
+            for side in (-1, 1):
+                q = []
+                for (x, y, hd, _), rr in ((a, r0), (a, r1), (b, r1), (b, r0)):
+                    nx, ny = -math.sin(hd) * side, math.cos(hd) * side
+                    q.append((x + nx * rr * k, y + ny * rr * k))
+                pygame.draw.polygon(s, col, q)
+
+    curv = track.curvature
+    kerbed = [abs(curv[i]) > KERB_CURV for i in range(n)]
+
+    # barrier, verge, kerbs, tarmac (outermost first)
+    ring(hw + BARRIER_OUT, style["barrier"])
+    ring(hw + BARRIER_OUT - 0.25, style["barrier_hi"])
+    ring(hw + BARRIER_IN, style["verge"])
+    kerb_m = 5.0                                     # kerb blocks, in metres along the track
+    side_quads(hw - 0.05, hw + KERB_W,
+               lambda i: ((214, 38, 48) if int(i / kerb_m) % 2 else (240, 240, 244)) if kerbed[i] else None)
+    ring(hw, style["asphalt"])
+    ring(hw * 0.35, style["asphalt_hi"])            # a lighter, rubbered-in racing line
+    ring(hw * 0.22, _mix(style["asphalt_hi"], style["asphalt"], 0.5))
+    side_quads(hw - LIMIT_LINE - 0.35, hw - 0.35, lambda i: (226, 228, 236))
+
+    _start_finish(s, track, proj, k, hw)
+    _grid(s, track, proj, k)
+    out = pygame.transform.smoothscale(s, (w // SS, h // SS))
+    return out
+
+
+def _mix(a, b, t):
+    return tuple(int(x + (y - x) * t) for x, y in zip(a, b))
+
+
+def _start_finish(s, track, proj, k, hw):
+    x, y, hd = proj.at(0.0)
+    tx, ty = math.cos(hd), math.sin(hd)
+    nx, ny = -math.sin(hd), math.cos(hd)
+
+    def P(across, along):
+        return ((x + nx * across + tx * along) * k, (y + ny * across + ty * along) * k)
+
+    # chequered band: 2 rows deep across the track
+    cells = 8
+    cw = 2 * (hw - 0.35) / cells
+    for row in range(2):
+        for c in range(cells):
+            a0 = -(hw - 0.35) + c * cw
+            col = (246, 246, 250) if (c + row) % 2 else (12, 12, 16)
+            pygame.draw.polygon(s, col, [P(a0, row * cw), P(a0 + cw, row * cw),
+                                         P(a0 + cw, (row + 1) * cw), P(a0, (row + 1) * cw)])
+    # gantry: a beam across, on two posts outside the barrier, with start lights
+    g = hw + BARRIER_OUT + 1.2
+    beam = [P(-g, -2.6), P(g, -2.6), P(g, -3.6), P(-g, -3.6)]
+    pygame.draw.polygon(s, (84, 88, 108), beam)
+    pygame.draw.polygon(s, (170, 176, 196), [P(-g, -2.6), P(g, -2.6), P(g, -2.9), P(-g, -2.9)])
+    for side in (-1, 1):
+        cx, cy = P(side * g, -3.1)
+        pygame.draw.circle(s, (200, 205, 220), (cx, cy), 0.9 * k)
+        pygame.draw.circle(s, (90, 92, 110), (cx, cy), 0.55 * k)
+    for j in range(5):
+        cx, cy = P(-1.6 + j * 0.8, -3.1)
+        pygame.draw.circle(s, (40, 10, 14), (cx, cy), 0.28 * k)
+
+
+def _grid(s, track, proj, k):
+    g = track.grid
+    first, spacing = g.get("first_slot_m", 6.0), g.get("spacing_m", 8.0)
+    for slot in range(22):
+        sm = -(first + slot * spacing)
+        side = -0.5 if slot % 2 == 0 else 0.5
+        gx, gy, hd = proj.at(sm, side)
+        tx, ty = math.cos(hd), math.sin(hd)
+        nx, ny = -math.sin(hd), math.cos(hd)
+        half = proj.half_w * 0.42
+        lw = 0.22
+
+        def P(across, along):
+            return ((gx + nx * across + tx * along) * k, (gy + ny * across + ty * along) * k)
+        col = (220, 222, 232)
+        # a bracket: line across in front of the car, short legs back along each side
+        pygame.draw.polygon(s, col, [P(-half, 3.2), P(half, 3.2), P(half, 3.2 - lw), P(-half, 3.2 - lw)])
+        for a in (-half, half - lw):
+            pygame.draw.polygon(s, col, [P(a, 3.2), P(a + lw, 3.2), P(a + lw, 1.6), P(a, 1.6)])

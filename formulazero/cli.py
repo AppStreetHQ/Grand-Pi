@@ -223,6 +223,10 @@ def cmd_bake(args) -> int:
     for tid in args.ids or list_tracks():
         background(load_track(tid), rebake=True)
         print(f"baked tracks/{tid}/background.png")
+        if args.hd:
+            from .render.trackhd import bake_shipped
+            for scale in args.hd:
+                print(f"baked {bake_shipped(load_track(tid), scale)}")
     return 0
 
 
@@ -274,6 +278,8 @@ def main(argv: list[str] | None = None) -> int:
 
     bk = sub.add_parser("bake", help="(re)bake venue backgrounds to tracks/<id>/background.png")
     bk.add_argument("ids", nargs="*")
+    bk.add_argument("--hd", type=float, nargs="*", default=[4.0],
+                    help="also bake the hi-res track surface at these screen scales (default 4 = 1080p)")
     bk.set_defaults(func=cmd_bake)
 
     args = p.parse_args(argv)

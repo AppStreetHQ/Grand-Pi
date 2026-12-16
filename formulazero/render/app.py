@@ -25,6 +25,7 @@ from ..sim.race import DNF, RUNNING, Race
 from ..sim.track import load_track
 from .hud import Hud
 from .sprites import make_car_hires
+from .trackhd import track_layer
 from .venue import TRACK_W, W, H, Projection, background
 
 FPS = 30
@@ -72,7 +73,13 @@ class Display:
     def prepare(self, renderer, scale: float):
         """Make the textures for this renderer; scale = screen px per world px."""
         self.renderer, self.scale = renderer, scale
-        self.bg_tex = _texture(renderer, background(self.track), smooth=False)
+        # Pixel-art venue scaled up (nearest) with the hi-res track surface on top, baked into
+        # one opaque screen-size texture: no extra draw or blending per frame on the Pi's GPU.
+        size = (round(W * scale), round(H * scale))
+        world = pygame.transform.scale(background(self.track), size)
+        world.blit(track_layer(self.track, scale), (0, 0))
+        self.bg_tex = _texture(renderer, world, smooth=False)
+        self.bg_tex.blend_mode = 0   # opaque
         self.car_tex = {e.number: _texture(renderer, _car_surface(e.team.primary, e.team.accent, e.driver.helmet, scale), True)
                         for e in self.entries}
         self.sc_tex = _texture(renderer, _car_surface("#e8e8e8", "#ff8c00", "#ff8c00", scale), True)
