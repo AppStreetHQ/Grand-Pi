@@ -29,15 +29,15 @@ from .physics import speed_profile
 from .track import Track
 from .control import SC, SC_IN, VSC, RaceControl
 from .zones import find_zones, reference_profile
-from .line import racing_line
+from .line import half_width_m, racing_line
 
 POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1]
 
 FUEL_START_KG = 105.0
 FUEL_PACE_PER_KG = 0.00030     # speed factor lost per kg of fuel
 TYRE_WEAR_PER_LAP = 0.00045    # speed factor lost per lap on the same tyres (no pits in v1)
-MIN_GAP_M = 7.0                # closest a car can follow without being alongside (m, at low speed)
-MIN_GAP_S = 0.30               # ...and in time at speed
+MIN_GAP_M = 12.0                # closest a car can follow without being alongside (m, at low speed)
+MIN_GAP_S = 0.45               # ...and in time at speed
 DIRTY_AIR_S = 1.0              # following closer than this costs corner speed
 DIRTY_AIR_LOSS = 0.008         # max corner speed lost in dirty air
 # where cars sit across the track (drawn only): the racing line, plus a deviation for passing,
@@ -46,10 +46,13 @@ LINE_RATE = 1.4                # how fast a car moves across, half-widths per se
 PASS_SIDE = 0.95               # attacker pulls this far alongside the defender
 PEEK_DEV, PEEK_S = 0.35, 0.25  # a car stuck close behind pulls out to look for a way by
 PEEK_HOLD_S = 1.5
+STAGGER = 0.90                 # sideways offset from the car ahead when nose to tail
 LAT_GAIN, LAT_ACC = 3.0, 5.0   # steering: 1/s towards the target, half-widths/s^2
 WEAVE_DEV, WEAVE_HZ = 0.40, 0.5  # tyre-warming weave under SC/VSC: size, frequency
 WEAVE_EVERY_S, WEAVE_FOR_S = 14.0, 6.0   # each car weaves for this long in every so often
 WEAVE_CURV = 1 / 250           # only where the track is fairly straight
+LANE_HOLD_MAX_S = 25.0         # race time by which everyone has left their grid lane
+SLIDE_MAX = 0.20               # sideways metres per metre travelled at most (~11 degrees)
 LAT_MAX = 0.9                  # furthest across a car drives on purpose (half-widths)
 AVOID_DEV = 0.7                # swerve round a car spinning in front
 PASS_TIME_S = 2.0              # window for a committed move (cars alongside)
@@ -78,12 +81,12 @@ DUEL_BRAKE = 0.55              # per 1% of entry speed braked later than the def
 DUEL_CRAFT = 1.0               # per unit of (overtaking - defending) / 100
 DUEL_GAP = 0.7                 # penalty at the edge of attack range (scales with the gap)
 DUEL_ZONE = 0.6                # bonus x zone rating (big stops leave room to get alongside)
-DUEL_BIAS = -0.45
+DUEL_BIAS = -0.40
 COVER = 0.45                   # defender covering the inside: penalty to the attacker...
 COVER_COST = 0.012             # ...and the defender's slower exit (speed factor through the zone)
-SQUEEZE = 0.04                 # x both drivers' raciness: a covering defender and a committed attacker touch
-LUNGE, LUNGE_RANGE = 0.12, 0.25   # racy attackers who are nearly there may send it anyway
-CONTACT_S = 0.50               # an attacker who overcooks it closer than this may hit the defender
+SQUEEZE = 0.05                 # x both drivers' raciness: a covering defender and a committed attacker touch
+LUNGE, LUNGE_RANGE = 0.14, 0.25   # racy attackers who are nearly there may send it anyway
+CONTACT_S = 0.65               # an attacker who overcooks it closer than this may hit the defender
 
 # damage and pile-ups
 DAMAGE_P = (0.55, 0.90)        # chance each car in a collision is damaged, gentle / hard impact
@@ -94,11 +97,11 @@ BODY_RETIRE = 0.80             # floor/suspension damage that ends the race on t
 BODY_FAIL = 0.20               # x body^2: chance per lap that damage finishes the car later
 PIT_LOSS_S = 20.0              # time lost driving through the pit lane (track.json pit_lane.loss_s)
 NOSE_S = (6.0, 10.0)           # stationary time for a nose change
-HAZARD_S = 1.0                 # cars closer than this behind a spin or crash must avoid it
+HAZARD_S = 1.25                 # cars closer than this behind a spin or crash must avoid it
 HAZARD_HIT = 0.45              # chance of hitting it from right behind (less with gap and composure)
-ATTACK_S = 0.6                 # within this many seconds a follower can attempt a move
+ATTACK_S = 0.9                 # within this many seconds a follower can attempt a move
 SLIP_S = 1.0                   # slipstream range (s)
-SLIP_GAIN = 0.030              # max straight-line speed gain in the tow
+SLIP_GAIN = 0.040              # max straight-line speed gain in the tow
 GAP_BIN_M = 5.0
 QUALI_NOISE = 0.0025             # std-dev of the 'qualifying' pace grid
 
@@ -160,6 +163,7 @@ class CarState:
     lateral: float = 0.0           # for the renderer: -1..1 across the track
     dev_target: float = 0.0        # wanted offset from the racing line, until dev_until
     dev_until: float = -1.0
+    lane: float | None = None      # grid lane held off the start until there's room to merge
     dev_rate: float = 0.0          # how fast it is moving across (half-widths/s), for drawing
     started: bool = False
 
@@ -208,7 +212,7 @@ class Race:
             s0 = -(g.get("first_slot_m", 6.0) + pos * g.get("spacing_m", 8.0))
             c = CarState(e, prof, pos + 1, s0)
             c.rng = random.Random(seed * 1_000_003 + e.number * 7919)
-            c.lateral = -0.5 if pos % 2 == 0 else 0.5
+            c.lateral = c.lane = -0.5 if pos % 2 == 0 else 0.5
             self.cars.append(c)
         self._pos: dict[int, int] = {}
         self._samples: list[list[int]] = []
@@ -219,6 +223,9 @@ class Race:
         ref = reference_profile(list(profiles.values()))
         self.zones, self._zmap = find_zones(ref)
         self._line = racing_line(track)
+        ppm = (track.render or {}).get("px_per_m")
+        self._overlap_m = 12.5 / ppm if ppm else 0.0    # a car's length on the map, in metres
+        self._hw_m = half_width_m(track)
         n = track.n
         self._zone_time = [sum(1.0 / max(ref[i % n], 1.0) for i in range(z.brake_i, z.brake_i + (z.apex_i - z.brake_i) % n + 1))
                            for z in self.zones]
@@ -507,14 +514,36 @@ class Race:
         if not c.started or (c.off and self.t < c.error_until):
             c.dev_rate = 0.0
             return                                    # on the grid, or off the road: stays where it went
-        dev = c.lateral - self._line_at(s0)
-        if self.t >= c.dev_until and c.ahead and c.ahead[1] < PEEK_S:
-            # stuck right behind: pull out towards the inside of the next corner for a while
-            # (a fixed time, so it doesn't twitch in and out as the gap wobbles)
-            c.dev_target = PEEK_DEV * (1.0 if self._line_at(s1 + 80.0) >= 0 else -1.0)
+        line0 = self._line_at(s0)
+        dev = c.lateral - line0
+        if self.t >= c.dev_until and c.ahead and (c.ahead[1] < PEEK_S or
+                                                   c.ahead[1] * max(c.v, 1.0) < self._overlap_m):
+            # right behind someone (or close enough that the cars would overlap on the map):
+            # pull out alongside its gearbox, towards the inside of the next corner unless the
+            # car ahead is already there, and hold it a while so it doesn't twitch
+            a = c.ahead[0]
+            side = 1.0 if self._line_at(s1 + 80.0) >= 0 else -1.0
+            if (a.lateral - line0) * side > 0.15:
+                side = -side
+            want = max(-LAT_MAX, min(LAT_MAX, a.lateral + side * STAGGER))
+            c.dev_target = want - line0
+            if abs(c.dev_target) < PEEK_DEV:
+                c.dev_target = PEEK_DEV * side
             c.dev_until = self.t + PEEK_HOLD_S
         target = c.dev_target if self.t < c.dev_until else 0.0
-        if self.t >= c.dev_until and self.control.mode in (SC, SC_IN, VSC) \
+        if c.lane is not None:
+            # off the start: keep to the grid lane until no car is alongside or overlapping
+            # (on the map), then merge into the gap
+            L = self.track.length
+            busy = self.t < LANE_HOLD_MAX_S and any(
+                o is not c and o.status == RUNNING and not o.in_pit
+                and abs((o.s - c.s + L / 2) % L - L / 2) < self._overlap_m
+                and o.lane is None for o in self.cars)   # someone already merging or merged
+            if busy:
+                target = c.lane - line0
+            else:
+                c.lane = None
+        elif self.t >= c.dev_until and self.control.mode in (SC, SC_IN, VSC) \
                 and abs(self.track.curvature[self.track.idx(s1 % self.track.length)]) < WEAVE_CURV:
             # behind the Safety Car / under VSC: now and then weave to keep the tyres warm
             ph = self.t + c.number * 3.7
@@ -523,7 +552,8 @@ class Race:
         line1 = self._line_at(s1)
         target = max(-LAT_MAX - line1, min(LAT_MAX - line1, target))   # stay on the tarmac
         # steer smoothly: the sideways speed builds up and dies away (an S-shaped move across)
-        want = max(-LINE_RATE, min(LINE_RATE, LAT_GAIN * (target - dev)))
+        rate = min(LINE_RATE, max(c.v, 0.0) * SLIDE_MAX / self._hw_m)   # turn, don't slide
+        want = max(-rate, min(rate, LAT_GAIN * (target - dev)))
         dv = LAT_ACC * self.dt
         c.dev_rate += max(-dv, min(dv, want - c.dev_rate))
         dev += c.dev_rate * self.dt
