@@ -51,8 +51,14 @@ tracks/<id>/track.json       one folder per venue (art layers to follow)
   class (slow/medium/fast) and braking.
 - Per-lap variation: driver consistency, fuel burn-off, tyre wear. Mistakes, crashes and
   mechanical failures come from driver composure and team reliability.
-- Following cars lose grip in dirty air and gain in the tow. Moves happen at braking zones,
-  with odds from speed advantage and racecraft; lapped cars yield to blue flags.
+- Following cars lose grip in dirty air and gain in the tow. At each braking zone a close
+  follower may have a look (more likely if racy, late in the race or fighting for the podium);
+  the move sticks based on speed advantage and attacker overtaking vs defender defending.
+  Failed moves can end in contact. Lapped cars yield to blue flags.
+- Drivers: raw pace, slow/medium/fast corner strengths, braking, consistency, overtaking,
+  defending, composure, pressure (choking when attacked or leading late), aggression
+  (raciness: going for the win vs banking points) and starts.
+- Grid: `--grid pace` (default, a noisy pace order standing in for qualifying) or `random`.
 - Deterministic for a given seed.
 
 Tuning constants live at the top of `formulazero/sim/race.py` and in the rating-to-physics

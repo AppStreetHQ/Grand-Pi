@@ -3,7 +3,8 @@
 Each car follows its own precomputed speed profile (car + driver + track), scaled per lap by
 driver consistency, fuel load and tyre wear. Cars interact when they close up: dirty air costs
 corner speed, and a car can only get past at a braking zone (or on a long straight with a big
-speed advantage), with the odds set by the speed delta and the two drivers' racecraft.
+speed advantage), with the odds set by the speed delta, the attacker's overtaking vs the
+defender's defending, and how racy the attacker is. Drivers who choke make more mistakes under pressure.
 
 The engine is deterministic for a given seed and never looks at the renderer.
 """
@@ -28,13 +29,16 @@ DIRTY_AIR_S = 1.0              # following closer than this costs corner speed
 DIRTY_AIR_LOSS = 0.012         # max corner speed lost in dirty air
 PASS_TIME_S = 2.0              # window for a committed move (cars alongside)
 PASS_BOOST = 0.025             # attacker gain / defender loss while alongside
-PASS_BASE = 0.015              # chance of a move per braking zone when evenly matched and right behind
-PASS_PER_MS = 0.09             # + per m/s of speed advantage
-PASS_CRAFT = 0.15              # + per unit of racecraft difference (ratings / 100)
+ATTEMPT = 0.18                 # chance per braking zone that a driver right behind has a look
+PASS_BASE = 0.10               # chance an attempted move sticks when evenly matched
+PASS_PER_MS = 0.15             # + per m/s of speed advantage
+PASS_CRAFT = 0.60              # + per unit of (attacker overtaking - defender defending), ratings / 100
+CONTACT = 0.06                 # chance a failed move ends in contact (scaled by raciness and skill)
 ATTACK_S = 0.6                 # within this many seconds a follower can attempt a move
 SLIP_S = 1.0                   # slipstream range (s)
 SLIP_GAIN = 0.025              # max straight-line speed gain in the tow
 GAP_BIN_M = 5.0
+QUALI_NOISE = 0.0025             # std-dev of the 'qualifying' pace grid
 
 RUNNING, FINISHED, DNF = "RUN", "FIN", "DNF"
 
@@ -90,7 +94,7 @@ class CarState:
 
 class Race:
     def __init__(self, track: Track, entries: list[Entry], laps: int | None = None, seed: int = 1,
-                 grid: list[int] | None = None, hz: int = 50):
+                 grid: list[int] | str = "pace", hz: int = 50):
         self.track = track
         self.laps = laps or track.default_laps
         self.seed = seed
@@ -103,18 +107,27 @@ class Race:
         self.fastest: tuple[float, int, int] | None = None   # (time, car number, lap)
         self.best_sector_overall = [None, None, None]
         L = track.length
-        order = grid if grid is not None else self._random_grid(entries)
         by_num = {e.number: e for e in entries}
+        mass = 800.0 + FUEL_START_KG / 2   # profiles at mid-race fuel; fuel effect applied as a factor
+        profiles = {e.number: speed_profile(track, e.team.physics(), mass, e.driver.corner_skill,
+                                            e.driver.brake_skill) for e in entries}
+        if grid == "random":
+            order = self._random_grid(entries)
+        elif grid == "pace":
+            order = self._pace_grid(entries, profiles)
+        else:
+            order = list(grid)
+        self.grid_order = order
         g = track.grid
         self.cars: list[CarState] = []
-        mass = 800.0 + FUEL_START_KG / 2   # profiles at mid-race fuel; fuel effect applied as a factor
         for pos, num in enumerate(order):
             e = by_num[num]
-            prof = speed_profile(track, e.team.physics(), mass, e.driver.corner_skill, e.driver.brake_skill)
+            prof = profiles[num]
             s0 = -(g.get("first_slot_m", 6.0) + pos * g.get("spacing_m", 8.0))
             c = CarState(e, prof, pos + 1, s0)
             c.lateral = -0.35 if pos % 2 == 0 else 0.35
             self.cars.append(c)
+        self._pos: dict[int, int] = {}
         self._samples: list[list[int]] = []
         self._next_sample = 1.0
         self._reported: set[tuple[int, int]] = set()
@@ -125,6 +138,15 @@ class Race:
         self.emit("start", f"LIGHTS OUT AT {track.name.upper()}!")
 
     # ------------------------------------------------------------------ helpers
+    def _pace_grid(self, entries: list[Entry], profiles: dict) -> list[int]:
+        """Stand-in for qualifying: ideal lap time with a little noise for the driver's day."""
+        from .physics import lap_time
+        times = {}
+        for e in entries:
+            noise = self.rng.gauss(0.0, QUALI_NOISE + e.driver.lap_sigma)
+            times[e.number] = lap_time(profiles[e.number]) * (1 + noise)
+        return sorted(times, key=times.get)
+
     def _random_grid(self, entries: list[Entry]) -> list[int]:
         nums = [e.number for e in entries]
         self.rng.shuffle(nums)
@@ -139,7 +161,8 @@ class Race:
     def _new_lap_rolls(self, c: CarState) -> None:
         d, L, rng = c.entry.driver, self.track.length, self.rng
         c.pace = 1.0 + rng.gauss(0.0, d.lap_sigma)
-        c.error_at = rng.uniform(0.05, 0.95) * L if rng.random() < d.error_per_lap else None
+        err = d.error_per_lap * (d.choke if c.laps > 0 and self._under_pressure(c) else 1.0)
+        c.error_at = rng.uniform(0.05, 0.95) * L if rng.random() < err else None
         c.error_crash = rng.random() < 0.07
         c.fail_at = rng.uniform(0, L) if rng.random() < c.entry.team.failure_per_lap else None
 
@@ -154,6 +177,44 @@ class Race:
         if self.t < c.error_until:
             v *= 0.55
         return v
+
+    def _attempts(self, c: CarState, a: CarState, gap_t: float) -> bool:
+        """Does the follower have a go? Racy drivers try more, especially late on or for the win."""
+        d = c.entry.driver
+        closeness = 1.0 - gap_t / ATTACK_S
+        willing = 0.5 + d.raciness
+        pos = self._pos.get(c.number, 22)
+        late = c.laps >= 0.75 * self.laps
+        if late or pos <= 3:
+            willing *= 1.0 + d.raciness          # racers go for it
+            if pos <= 10 and d.raciness < 0.6:
+                willing *= 0.7                   # points collectors bank the result
+        return self.rng.random() < ATTEMPT * closeness * willing
+
+    def _failed_move(self, c: CarState, a: CarState) -> None:
+        d = c.entry.driver
+        risk = CONTACT * (0.5 + d.raciness) * (1.2 - d.attack)
+        r = self.rng.random()
+        if r < risk * 0.08:
+            self._retire(c, "collision")
+            if self.rng.random() < 0.3:
+                self._retire(a, "collision damage")
+        elif r < risk:
+            c.error_until = self.t + self.rng.uniform(2.0, 4.0)
+            self.emit("contact", f"CONTACT! {c.code} TRIES A MOVE ON {a.code} AND SPINS", (c.number, a.number))
+        else:
+            c.error_until = self.t + 0.25           # lifted / ran slightly wide
+
+    def _under_pressure(self, c: CarState) -> bool:
+        L = self.track.length
+        for o in self.cars:
+            if o is c or o.status != RUNNING:
+                continue
+            behind = (c.s - o.s) % L
+            if behind < L / 2 and behind / max(o.v, 1.0) < 1.0 and o.s < c.s:
+                return True
+        pos = self._pos.get(c.number, 22)
+        return pos <= 3 and c.laps >= self.laps - 10
 
     def _braking_zone(self, c: CarState, lap_s: float) -> bool:
         p, n = c.profile, self.track.n
@@ -212,6 +273,9 @@ class Race:
                 lap_s = new_s[c.number] % L
                 i = tr.idx(lap_s)
                 cornering = abs(tr.curvature[i]) > 0.004
+                in_bz = self._braking_zone(c, lap_s)
+                entering = in_bz and not c.in_bz
+                c.in_bz = in_bz
                 # dirty air in corners, slipstream on straights
                 c.dirty = DIRTY_AIR_LOSS * (1 - gap_t / DIRTY_AIR_S) if gap_t < DIRTY_AIR_S else 0.0
                 c.slip = SLIP_GAIN * (1 - gap_t / SLIP_S) if (gap_t < SLIP_S and not cornering) else 0.0
@@ -230,16 +294,17 @@ class Race:
                 if lapping:
                     p = 0.25 if dist < min_gap * 1.5 else 0.0
                 else:
-                    in_bz = self._braking_zone(c, lap_s)
-                    entering = in_bz and not c.in_bz
-                    c.in_bz = in_bz
-                    if entering:  # one attempt per braking zone
+                    p = 0.0
+                    if entering and self._attempts(c, a, gap_t):   # one look per braking zone
                         adv = self._target(c, lap_s) * (1 + c.slip) - self._target(a, new_s[a.number] % L)
-                        closeness = 1.0 - gap_t / ATTACK_S
-                        p = closeness * (PASS_BASE + PASS_PER_MS * max(0.0, adv) + PASS_CRAFT * (d_c.craft - d_a.craft))
-                    else:
-                        p = 0.0
-                if p > 0 and rng.random() < min(p, 0.6):
+                        p = PASS_BASE + PASS_PER_MS * max(0.0, adv) + PASS_CRAFT * (d_c.attack - d_a.defence)
+                        p = max(0.02, min(0.9, p))
+                        if rng.random() >= p:
+                            self._failed_move(c, a)
+                            p = 0.0
+                        else:
+                            p = 1.0
+                if p > 0 and (p >= 1.0 or rng.random() < min(p, 0.6)):
                     c.manoeuvre = (a.number, self.t + PASS_TIME_S)
                     c.pass_extra = (dist + MIN_GAP_M + 4.0) / PASS_TIME_S
                     c.lateral, a.lateral = 0.5, -0.5
@@ -247,12 +312,14 @@ class Race:
                 if dist >= min_gap:
                     continue
                 # blocked: hold station behind
-                if dist < min_gap:
-                    new_s[c.number] = max(c.s, new_s[a.number] - min_gap)
+                if dist < min_gap:   # use the on-track distance: a may be on a different lap
+                    new_s[c.number] = max(c.s, new_s[c.number] - (min_gap - dist))
                 new_v[c.number] = min(new_v[c.number], new_v[a.number])
 
         # 3. commit motion, timing lines, incidents
         for c in running:
+            if c.status != RUNNING:
+                continue   # retired in an incident this tick
             s0, s1 = c.s, new_s[c.number]
             c.v = new_v[c.number]
             c.s = s1
@@ -285,6 +352,8 @@ class Race:
                     b -= 1
 
         # 5. overtakes = race-order swaps among running cars
+        if self.t >= self._next_sample:
+            self._pos = {c.number: i + 1 for i, c in enumerate(self.order())}
         self._update_order()
         if all(c.status != RUNNING for c in self.cars):
             self._finish_race()

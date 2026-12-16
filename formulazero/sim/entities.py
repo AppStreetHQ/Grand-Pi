@@ -34,8 +34,8 @@ class Team:
         return CarPhysics(
             mass=800.0,
             power=_lerp(735e3, 765e3, self.power),
-            cda=_lerp(1.48, 1.40, self.aero_efficiency),
-            cla=_lerp(3.8, 4.3, self.downforce),
+            cda=_lerp(1.49, 1.39, self.aero_efficiency),
+            cla=_lerp(3.75, 4.35, self.downforce),
             mu=_lerp(1.67, 1.75, self.grip),
             brake_mu=_lerp(1.58, 1.68, self.braking),
         )
@@ -52,18 +52,23 @@ class Driver:
     code: str
     name: str
     helmet: str       # hex
-    slow: float       # ratings 0-100
+    pace: float       # ratings 0-100: raw speed, some drivers are just faster
+    slow: float       # corner-type strengths on top of raw pace
     medium: float
     fast: float
     braking: float
-    consistency: float
-    racecraft: float
-    composure: float
+    consistency: float  # lap-to-lap spread
+    overtaking: float   # making a move stick
+    defending: float    # holding a position
+    composure: float    # base mistake rate
+    pressure: float     # resistance to choking when under attack or leading late
+    aggression: float   # raciness: goes for the win/position rather than banking points
     starts: float
 
     @property
     def corner_skill(self) -> tuple[float, float, float]:
-        return tuple(_lerp(0.990, 1.004, r) for r in (self.slow, self.medium, self.fast))
+        base = _lerp(0.988, 1.004, self.pace)
+        return tuple(base * _lerp(0.996, 1.002, r) for r in (self.slow, self.medium, self.fast))
 
     @property
     def brake_skill(self) -> float:
@@ -83,8 +88,21 @@ class Driver:
         return _lerp(0.38, 0.16, self.starts)
 
     @property
-    def craft(self) -> float:
-        return self.racecraft / 100.0
+    def attack(self) -> float:
+        return self.overtaking / 100.0
+
+    @property
+    def defence(self) -> float:
+        return self.defending / 100.0
+
+    @property
+    def raciness(self) -> float:
+        return self.aggression / 100.0
+
+    @property
+    def choke(self) -> float:
+        """Multiplier on the mistake rate when under pressure (1 = unaffected)."""
+        return 1.0 + 3.0 * (1.0 - self.pressure / 100.0)
 
 
 @dataclass(frozen=True)

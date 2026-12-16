@@ -86,7 +86,7 @@ def render_results(race: Race, colour: bool) -> str:
 
 def cmd_sim(args) -> int:
     track = load_track(args.track)
-    race = Race(track, default_entries(), laps=args.laps, seed=args.seed, hz=args.hz)
+    race = Race(track, default_entries(), laps=args.laps, seed=args.seed, hz=args.hz, grid=args.grid)
     colour = _colour_ok() and not args.no_colour
     live = not args.quiet
     next_show = 0.0
@@ -115,12 +115,18 @@ def cmd_batch(args) -> int:
     entries = default_entries()
     fin = defaultdict(list)
     wins, podiums, dnfs, pts, best = defaultdict(int), defaultdict(int), defaultdict(int), defaultdict(int), defaultdict(list)
-    overtakes = []
+    overtakes, lapped1, lapped2, spread, winner_gap = [], [], [], [], []
     t0 = time.monotonic()
     for k in range(args.races):
-        race = Race(track, entries, laps=args.laps, seed=args.seed + k, hz=args.hz)
+        race = Race(track, entries, laps=args.laps, seed=args.seed + k, hz=args.hz, grid=args.grid)
         race.run()
         overtakes.append(sum(1 for e in race.events if e.kind == "overtake"))
+        res = race.results()
+        lapped1.append(sum(1 for r in res if r["status"] == FINISHED and r["laps_down"] == 1))
+        lapped2.append(sum(1 for r in res if r["status"] == FINISHED and r["laps_down"] >= 2))
+        fin_gaps = [r["gap"] for r in res if r["status"] == FINISHED and not r["laps_down"] and r["gap"] is not None]
+        spread.append(max(fin_gaps) if fin_gaps else 0.0)
+        winner_gap.append(fin_gaps[1] if len(fin_gaps) > 1 else 0.0)
         for r in race.results():
             code = r["code"]
             fin[code].append(r["pos"])
@@ -134,8 +140,11 @@ def cmd_batch(args) -> int:
     sys.stderr.write("\n")
     team = {e.driver.code: e.team.name for e in entries}
     rows = sorted(fin, key=lambda c: (-pts[c], statistics.mean(fin[c])))
-    print(f"BATCH: {track.name} x{args.races} races, {args.laps} laps, random grids "
-          f"({time.monotonic() - t0:.0f} s). Overtakes/race: {statistics.mean(overtakes):.0f}")
+    print(f"BATCH: {track.name} x{args.races} races, {args.laps or track.default_laps} laps "
+          f"({time.monotonic() - t0:.0f} s), grid: {args.grid}")
+    print(f"per race: overtakes {statistics.mean(overtakes):.0f}, lapped once {statistics.mean(lapped1):.1f}, "
+          f"lapped 2+ {statistics.mean(lapped2):.2f}, winning margin {statistics.mean(winner_gap):.1f} s, "
+          f"last car on lead lap {statistics.mean(spread):.1f} s")
     print(f"{'DRV':<4} {'TEAM':<20} {'PTS':>5} {'AVG':>5} {'WIN':>4} {'POD':>4} {'DNF':>4} {'BEST LAP':>9}")
     for code in rows:
         bl = min(best[code]) if best[code] else None
@@ -176,6 +185,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--laps", type=int, default=None, help="default: the track's race distance")
     s.add_argument("--seed", type=int, default=1)
     s.add_argument("--hz", type=int, default=50)
+    s.add_argument("--grid", default="pace", choices=["pace", "random"], help="grid order (default: pace, a stand-in for qualifying)")
     s.add_argument("--speed", type=float, default=20.0, help="times real time (default 20x)")
     s.add_argument("--fast", action="store_true", help="as fast as possible")
     s.add_argument("--every", type=float, default=2.0, help="refresh the tower every N sim seconds")
@@ -186,9 +196,10 @@ def main(argv: list[str] | None = None) -> int:
     b = sub.add_parser("batch", help="run many races and summarise (for balancing)")
     b.add_argument("--track", default="neon-strip")
     b.add_argument("--races", type=int, default=20)
-    b.add_argument("--laps", type=int, default=15)
+    b.add_argument("--laps", type=int, default=None, help="default: full race distance")
     b.add_argument("--seed", type=int, default=1)
     b.add_argument("--hz", type=int, default=25)
+    b.add_argument("--grid", default="pace", choices=["pace", "random"])
     b.set_defaults(func=cmd_batch)
 
     t = sub.add_parser("track", help="validate or describe tracks")
