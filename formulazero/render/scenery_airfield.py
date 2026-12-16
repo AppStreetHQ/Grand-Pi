@@ -245,26 +245,33 @@ def draw(bk) -> None:
             return False
         return not any(a <= x <= c and b <= y <= d for a, b, c, d in keep)
 
-    # hardstanding concourses with spectators round grandstands outside the circuit
+    # keep-out round the outside grandstands (no paved concourse: they stand on the grass bank)
     for st in stands:
         if len(st) == 4:
-            x, y0, y1 = st[0], st[1], st[2]
-            pad = pygame.Rect(x - 6, y0 - 4, 21, y1 - y0 + 8)
+            keep.append((st[0] - 4, st[1] - 3, st[0] + 13, st[2] + 3))
         else:
-            x0, x1, y = st
-            pad = pygame.Rect(x0 - 4, y - 16, x1 - x0 + 8, 22)
-        if (int(pad.centerx), int(pad.centery)) in infield:
-            continue
-        for yy in range(pad.top, pad.bottom):
-            for xx in range(pad.left, pad.right):
-                if 0 <= xx < TRACK_W and 0 <= yy < H and not bk.near(xx, yy, hw + 3.6):
-                    s.set_at((xx, yy), (176, 174, 166) if (xx + yy) % 7 else (164, 162, 154))
-        for _ in range(pad.w * pad.h // 14):
-            xx, yy = rnd.randrange(pad.left, pad.right), rnd.randrange(pad.top, pad.bottom)
-            if 0 <= xx < TRACK_W and 0 <= yy < H and not bk.near(xx, yy, hw + 4.5):
-                s.set_at((xx, yy), rnd.choice([(230, 60, 60), (240, 240, 240), (40, 40, 50), (60, 110, 200),
-                                               (240, 200, 60)]))
-        keep.append((pad.left, pad.top, pad.right, pad.bottom + 8))
+            keep.append((st[0] - 3, st[2] - 13, st[1] + 3, st[2] + 3))
+
+    # spectators lining the circuit: specks of colour on the grass just past the barrier, in loose
+    # groups (thinner on the infield side), never in a bay, on a grandstand or on another prop
+    if bank:
+        fans = [(230, 60, 60), (240, 240, 240), (40, 40, 50), (60, 110, 200), (240, 200, 60),
+                (250, 140, 40), (60, 170, 90)]
+        tr = bk.track
+        for i in range(0, tr.n, 3):
+            if (i // 90) % 3 == 2 or rnd.random() < 0.35:
+                continue                                  # gaps between groups
+            x, y, hd = bk.proj.at(i)
+            for side in (-1, 1):
+                d = hw + rnd.uniform(4.2, 6.5)
+                fx, fy = x - math.sin(hd) * d * side, y + math.cos(hd) * d * side
+                if bk.near(fx, fy, hw + 4.0):
+                    continue
+                if (int(fx), int(fy)) in infield and rnd.random() < 0.5:
+                    continue                              # thinner on the infield side
+                if any(k[0] <= fx <= k[2] and k[1] <= fy <= k[3] for k in keep):
+                    continue
+                bk.px(fx, fy, rnd.choice(fans))
 
     sprites = []
     for x, y in oaks:
