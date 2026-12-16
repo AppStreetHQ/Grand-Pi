@@ -1,0 +1,216 @@
+"""HUD: venue banner, timing tower, commentary ticker, start lights and results overlay."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pygame
+
+from ..sim.race import DNF, FINISHED, Race, fmt_gap, fmt_lap
+from .sprites import hex_rgb
+from .venue import TRACK_W, W, H
+
+ASSETS = Path(__file__).resolve().parents[2] / "assets"
+
+WHITE = (240, 240, 250)
+DIMC = (110, 110, 130)
+YELLOW = (255, 230, 90)
+PURPLE = (150, 60, 230)
+RED = (240, 80, 80)
+GREEN = (60, 230, 120)
+PANEL = (14, 15, 30)
+STRIPE = (18, 19, 38)
+HILITE = (20, 60, 50)
+
+TICKER_MIN_S = 3.5      # each commentary line stays up at least this long (real seconds)
+TICKER_STALE_S = 12.0   # skip lines older than this (race seconds) when catching up
+ARROW_S = 6.0           # how long position-change arrows show (race seconds)
+TOGGLE_S = 60.0         # GAP <-> INT
+
+
+class Fonts:
+    def __init__(self):
+        f = ASSETS / "fonts"
+        self.small = pygame.font.Font(str(f / "Silkscreen-Regular.ttf"), 8)
+        self.bold = pygame.font.Font(str(f / "Silkscreen-Bold.ttf"), 8)
+        self.big = pygame.font.Font(str(f / "Silkscreen-Bold.ttf"), 16)
+
+
+def text(surf, font, s, colour, pos, right=False):
+    img = font.render(s, False, colour)
+    x, y = pos
+    if right:
+        x -= img.get_width()
+    surf.blit(img, (x, y))
+    return img.get_width()
+
+
+class Ticker:
+    """Turns sim events into a paced commentary line."""
+    def __init__(self):
+        self.seen = 0
+        self.current = ""
+        self.shown_at = -1e9
+
+    def update(self, race: Race, now_real: float) -> str:
+        if now_real - self.shown_at >= TICKER_MIN_S and self.seen < len(race.events):
+            # take the next event that isn't stale
+            while self.seen < len(race.events):
+                ev = race.events[self.seen]
+                self.seen += 1
+                if race.t - ev.t <= TICKER_STALE_S or ev.kind in ("chequered", "result", "dnf"):
+                    self.current, self.shown_at = ev.text, now_real
+                    break
+        return self.current
+
+
+class Hud:
+    def __init__(self, race: Race, round_no: int = 1, rounds: int = 1):
+        self.race = race
+        self.f = Fonts()
+        scn = race.track.render.get("scenery", {})
+        self.accent = hex_rgb(scn.get("accent", "#ff3cbe"))
+        self.accent2 = hex_rgb(scn.get("accent2", "#3cdcff"))
+        self.round_no, self.rounds = round_no, rounds
+        self.ticker = Ticker()
+        self.prev_pos: dict[int, int] = {}
+        self.moved: dict[int, tuple[int, float]] = {}   # number -> (+1 up / -1 down, race time)
+        self.tower_surf = None
+        self.tower_at = -1.0
+
+    # ------------------------------------------------------------------ banner + ticker
+    def banner(self, surf):
+        name = self.race.track.name.upper()
+        w = self.f.bold.size(name)[0]
+        pygame.draw.rect(surf, (14, 14, 28), (4, 4, w + 9, 15))
+        pygame.draw.rect(surf, self.accent, (4, 4, w + 9, 15), 1)
+        text(surf, self.f.bold, name, (255, 255, 255), (8, 5))
+
+    def ticker_line(self, surf, now_real):
+        line = self.ticker.update(self.race, now_real)
+        if not line:
+            lead = self.race.order()[0]
+            line = f"LAP {self.race.leader_lap()}/{self.race.laps}  {lead.code} LEADS"
+        w = min(TRACK_W - 12, self.f.small.size(line)[0] + 9)
+        pygame.draw.rect(surf, (14, 14, 28), (4, 252, w, 13))
+        pygame.draw.rect(surf, self.accent2, (4, 252, w, 13), 1)
+        text(surf, self.f.small, line, (120, 240, 255), (8, 253))
+
+    # ------------------------------------------------------------------ tower
+    def _track_moves(self, rows):
+        t = self.race.t
+        for r in rows:
+            n, p = r["number"], r["pos"]
+            old = self.prev_pos.get(n)
+            if old is not None and old != p and r["status"] != DNF and t > 3:
+                self.moved[n] = (1 if p < old else -1, t)
+            self.prev_pos[n] = p
+
+    def tower(self, surf):
+        race = self.race
+        # the tower only changes a few times a second: cache it
+        if self.tower_surf is None or race.t - self.tower_at >= 0.25 or race.finished:
+            self.tower_surf = self._draw_tower()
+            self.tower_at = race.t
+        surf.blit(self.tower_surf, (TRACK_W, 0))
+
+    def _draw_tower(self) -> pygame.Surface:
+        race, f = self.race, self.f
+        pw = W - TRACK_W
+        s = pygame.Surface((pw, H))
+        s.fill(PANEL)
+        pygame.draw.line(s, self.accent, (0, 0), (0, H))
+        rows = race.tower()
+        self._track_moves(rows)
+        interval = int(race.t // TOGGLE_S) % 2 == 1 and not race.finished
+        mode = "INT" if interval else "GAP"
+        text(s, f.small, f"RND {self.round_no} / {self.rounds}", (150, 150, 190), (6, 2))
+        text(s, f.bold, "LAP", WHITE, (6, 10))
+        text(s, f.big, f"{race.leader_lap()}/{race.laps}", YELLOW, (30, 5))
+        recent_dnf = any(e.kind == "dnf" and race.t - e.t < 15 for e in race.events[-6:])
+        flag = (250, 250, 250) if race.chequered else ((255, 220, 0) if recent_dnf else (40, 220, 90))
+        pygame.draw.rect(s, flag, (pw - 12, 4, 8, 8))
+        if race.chequered:
+            for k in range(4):
+                for j in range(4):
+                    if (k + j) % 2:
+                        s.set_at((pw - 12 + k * 2, 4 + j * 2), (10, 10, 10))
+        text(s, f.small, mode, (150, 150, 190), (pw - 6, 14), right=True)
+        pygame.draw.line(s, (50, 52, 80), (4, 24), (pw - 4, 24))
+        y0, rh = 27, 10
+        last = None
+        for r in rows:
+            y = y0 + (r["pos"] - 1) * rh
+            if y > H - 22:
+                break
+            n = r["number"]
+            mv = self.moved.get(n)
+            fresh_up = mv and mv[0] > 0 and race.t - mv[1] < ARROW_S
+            if fresh_up:
+                pygame.draw.rect(s, HILITE, (2, y - 1, pw - 4, rh - 1))
+            elif r["pos"] % 2 == 0:
+                pygame.draw.rect(s, STRIPE, (2, y - 1, pw - 4, rh - 1))
+            out = r["status"] == DNF
+            fg = DIMC if out else WHITE
+            text(s, f.small, f"{r['pos']:>2}", fg, (4, y))
+            pygame.draw.rect(s, hex_rgb(r["colour"]), (19, y, 2, 7))
+            text(s, f.bold, r["code"], fg, (24, y))
+            if mv and race.t - mv[1] < ARROW_S:
+                text(s, f.bold if mv[0] > 0 else f.small, "^" if mv[0] > 0 else "v",
+                     GREEN if mv[0] > 0 else RED, (48, y))
+            if r["fastest"]:
+                pygame.draw.rect(s, PURPLE, (48 + 6, y + 2, 16, 9))
+                text(s, f.bold, "FL", (255, 255, 255), (50 + 6, y))
+            g = fmt_gap(r, interval)
+            col = RED if out else (YELLOW if r["pos"] == 1 else ((160, 160, 180) if r["laps_down"] else (200, 200, 220)))
+            text(s, f.small, g, col, (pw - 6, y), right=True)
+            last = y
+        pygame.draw.line(s, (50, 52, 80), (4, 250), (pw - 4, 250))
+        if race.fastest:
+            ft, num, _ = race.fastest
+            pygame.draw.rect(s, PURPLE, (4, 256 + 2, 16, 9))
+            text(s, f.bold, "FL", (255, 255, 255), (6, 256))
+            text(s, f.small, f"{race.car(num).code} {fmt_lap(ft)}", (200, 200, 220), (24, 256))
+        return s
+
+    # ------------------------------------------------------------------ overlays
+    def start_lights(self, surf, lit: int, out: bool):
+        """Five red start lights over the track area. lit = 0..5."""
+        bw, bh = 5 * 14 + 10, 22
+        x0, y0 = (TRACK_W - bw) // 2, 110
+        pygame.draw.rect(surf, (12, 12, 16), (x0, y0, bw, bh))
+        pygame.draw.rect(surf, (90, 92, 110), (x0, y0, bw, bh), 1)
+        for k in range(5):
+            on = (k < lit) and not out
+            c = (240, 30, 30) if on else (50, 20, 24)
+            pygame.draw.circle(surf, c, (x0 + 12 + k * 14, y0 + 11), 5)
+            if on:
+                pygame.draw.circle(surf, (255, 150, 150), (x0 + 11 + k * 14, y0 + 10), 1)
+
+    def results(self, surf):
+        race, f = self.race, self.f
+        bw, bh = 220, 150
+        x0, y0 = (TRACK_W - bw) // 2, 50
+        pygame.draw.rect(surf, (12, 12, 24), (x0, y0, bw, bh))
+        pygame.draw.rect(surf, self.accent, (x0, y0, bw, bh), 1)
+        text(surf, f.bold, f"{race.track.name.upper()}  RESULT", (255, 255, 255), (x0 + 8, y0 + 5))
+        res = race.results()
+        for k, r in enumerate(res[:10]):
+            y = y0 + 20 + k * 11
+            text(surf, f.small, f"{r['pos']:>2}", WHITE, (x0 + 8, y))
+            pygame.draw.rect(surf, hex_rgb(r["colour"]), (x0 + 22, y, 2, 7))
+            text(surf, f.bold, r["code"], WHITE, (x0 + 27, y))
+            text(surf, f.small, r["team"].upper()[:14], DIMC, (x0 + 52, y))
+            if r["pos"] == 1:
+                car = race.car(r["number"])
+                m, sec = divmod(car.finish_time, 60)
+                gtxt = f"{int(m)}:{sec:06.3f}"
+            else:
+                gtxt = fmt_gap(r)
+            text(surf, f.small, gtxt, (200, 200, 220), (x0 + bw - 30, y), right=True)
+            text(surf, f.bold, f"{r['points']}", YELLOW, (x0 + bw - 8, y), right=True)
+        if race.fastest:
+            ft, num, _ = race.fastest
+            y = y0 + bh - 14
+            pygame.draw.rect(surf, PURPLE, (x0 + 8, y + 2, 16, 9))
+            text(surf, f.bold, "FL", (255, 255, 255), (x0 + 10, y))
+            text(surf, f.small, f"{race.car(num).code} {fmt_lap(ft)}", (200, 200, 220), (x0 + 28, y))

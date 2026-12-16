@@ -1,0 +1,264 @@
+"""Venue baking: draws the circuit and its pixel-art scenery once, into a 480x270 background.
+
+The result is cached as ``tracks/<id>/background.png`` so the Pi only pays for it once. Hand-drawn
+art can replace that file later; the renderer just loads whatever is there.
+Scenery styles are procedural for now: ``neon-city`` (night street circuit) and ``forest``.
+"""
+from __future__ import annotations
+
+import math
+import random
+from pathlib import Path
+
+import pygame
+
+from ..sim.track import Track, tracks_dir
+from .sprites import hex_rgb
+
+W, H = 480, 270
+TRACK_W = 340  # the track area; the timing tower panel sits to the right
+
+
+class Projection:
+    """Track metres -> screen pixels."""
+
+    def __init__(self, track: Track):
+        r = track.render
+        self.ppm = r["px_per_m"]
+        self.ox, self.oy = r.get("origin_px", [0, 0])
+        self.half_w = r.get("track_width_px", 14) / 2
+        self.track = track
+
+    def xy(self, x: float, y: float) -> tuple[float, float]:
+        return x * self.ppm + self.ox, y * self.ppm + self.oy
+
+    def at(self, s: float, lateral: float = 0.0) -> tuple[float, float, float]:
+        """Pixel position and heading at lap distance s; lateral in track half-widths (+ = right)."""
+        x, y, hd = self.track.position(s)
+        px, py = self.xy(x, y)
+        off = lateral * self.half_w
+        return px - math.sin(hd) * off, py + math.cos(hd) * off, hd
+
+
+def _shade(c, d):
+    return tuple(max(0, min(255, v + d)) for v in c)
+
+
+class _Baker:
+    def __init__(self, track: Track, seed: int = 7):
+        self.track = track
+        self.proj = Projection(track)
+        self.scn = track.render.get("scenery", {})
+        self.rnd = random.Random(seed)
+        self.surf = pygame.Surface((W, H))
+        n = track.n
+        step = max(1, int(1 / self.proj.ppm / 2))  # ~2 samples per pixel
+        self.pts = [self.proj.xy(track.xs[i], track.ys[i]) + (i,) for i in range(0, n, step)]
+        self.coarse = self.pts[::4]
+        self.half = self.proj.half_w
+
+    def near(self, x: float, y: float, r: float) -> bool:
+        r2 = r * r
+        for px, py, _ in self.coarse:
+            if (px - x) ** 2 + (py - y) ** 2 < r2:
+                return True
+        return False
+
+    def px(self, x, y, c):
+        x, y = int(x), int(y)
+        if 0 <= x < TRACK_W and 0 <= y < H:
+            self.surf.set_at((x, y), c)
+
+    # ------------------------------------------------------------------ circuit
+    def circuit(self, runoff, barrier, asphalt, sheen):
+        d = pygame.draw
+        hw = self.half
+        layers = [(hw + 3.5, runoff), (hw + 2.0, barrier)]
+        for r, col in layers:
+            for x, y, _ in self.pts:
+                d.circle(self.surf, col, (x, y), r)
+        kerb_r = hw + 1.0
+        for x, y, i in self.pts:
+            if abs(self.track.curvature[i]) > 1 / 160:
+                col = (220, 40, 50) if (i // 30) % 2 else (240, 240, 240)
+                d.circle(self.surf, col, (x, y), kerb_r)
+        for x, y, _ in self.pts:
+            d.circle(self.surf, asphalt, (x, y), hw)
+        for x, y, _ in self.pts[::3]:
+            self.px(x, y, sheen)
+
+    def start_finish(self):
+        tr, proj = self.track, self.proj
+        x, y, hd = proj.at(0.0)
+        nx, ny = -math.sin(hd), math.cos(hd)
+        tx, ty = math.cos(hd), math.sin(hd)
+        kw = int(self.half) - 1
+
+        def P(k, j):
+            return x + nx * k + tx * j, y + ny * k + ty * j
+        for k in range(-kw, kw + 1):
+            for j in range(-1, 3):
+                self.px(*P(k, j), (250, 250, 250) if (k + j) % 2 else (8, 8, 8))
+        gw = int(self.half) + 5
+        for k in range(-gw, gw + 1):
+            self.px(*P(k, -3), (170, 175, 195))
+            self.px(*P(k, -4), (90, 92, 110))
+        for k in (-gw, gw):
+            for j in (-5, -4, -3, -2):
+                self.px(*P(k, j), (200, 205, 220))
+        # grid slot markings behind the line
+        g = tr.grid
+        first, spacing = g.get("first_slot_m", 6.0), g.get("spacing_m", 8.0)
+        for slot in range(0, 22):
+            s = -(first + slot * spacing)
+            for side in ((-0.5,) if slot % 2 == 0 else (0.5,)):
+                gx, gy, ghd = proj.at(s, side)
+                nx2, ny2 = -math.sin(ghd), math.cos(ghd)
+                for dk in (-1, 0, 1):
+                    self.px(gx + nx2 * dk, gy + ny2 * dk, (210, 210, 220))
+
+    def grandstand(self, roof):
+        gs = self.scn.get("grandstand_px")
+        if not gs:
+            return
+        x0, x1, gy = gs
+        pygame.draw.rect(self.surf, (60, 62, 80), (x0, gy - 8, x1 - x0, 7))
+        crowd = [(230, 60, 60), (240, 200, 60), (90, 160, 255), (240, 240, 240), (60, 200, 120), (40, 40, 50)]
+        for x in range(x0 + 1, x1):
+            for y in range(gy - 7, gy - 1):
+                if (x + y) % 2 == 0:
+                    self.surf.set_at((x, y), self.rnd.choice(crowd))
+        pygame.draw.rect(self.surf, roof, (x0, gy - 10, x1 - x0, 2))
+
+    def posts(self, every_m, inner, outer):
+        tr = self.track
+        for s in range(0, int(tr.length), every_m):
+            x, y, hd = self.proj.at(s, 1.0)
+            ox, oy = x - math.sin(hd) * 3, y + math.cos(hd) * 3
+            if self.near(ox, oy, self.half + 2):
+                continue
+            for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0)):
+                self.px(ox + dx, oy + dy, outer)
+            self.px(ox, oy, inner)
+
+    # ------------------------------------------------------------------ styles
+    def neon_city(self):
+        rnd, s = self.rnd, self.surf
+        s.fill((10, 12, 26))
+        for y in range(244, H):
+            for x in range(TRACK_W):
+                s.set_at((x, y), (8, 20, 40) if (x // 3 + y) % 7 else (14, 32, 60))
+        for _ in range(40):
+            x, y = rnd.randrange(0, TRACK_W - 6), rnd.randrange(248, H - 1)
+            c = rnd.choice([(255, 80, 200), (60, 220, 255), (255, 210, 90)])
+            pygame.draw.line(s, tuple(v // 2 for v in c), (x, y), (x + rnd.randint(2, 5), y))
+        pygame.draw.line(s, (50, 56, 80), (0, 243), (TRACK_W, 243))
+        boxes = []
+        clear = self.half + 6
+        for _ in range(900):
+            w, h = rnd.randint(8, 22), rnd.randint(8, 20)
+            x, y = rnd.randint(0, TRACK_W - w), rnd.randint(0, 240 - h)
+            b = (x, y, x + w, y + h)
+            if any(not (b[2] + 2 < o[0] or b[0] > o[2] + 2 or b[3] + 2 < o[1] or b[1] > o[3] + 2) for o in boxes):
+                continue
+            if any(self.near(cx, cy, clear) for cx in (x, x + w) for cy in (y, y + h)) or \
+                    self.near(x + w / 2, y + h / 2, clear + 2):
+                continue
+            boxes.append(b)
+        for x0, y0, x1, y1 in boxes:
+            base = rnd.choice([(26, 28, 52), (32, 30, 60), (22, 34, 56)])
+            pygame.draw.rect(s, base, (x0, y0, x1 - x0 + 1, y1 - y0 + 1))
+            pygame.draw.line(s, _shade(base, 18), (x0, y0), (x1, y0))
+            for wy in range(y0 + 2, y1 - 1, 3):
+                for wx in range(x0 + 2, x1 - 1, 3):
+                    r = rnd.random()
+                    if r < 0.35:
+                        s.set_at((wx, wy), (250, 214, 120))
+                    elif r < 0.42:
+                        s.set_at((wx, wy), (120, 200, 255))
+            if rnd.random() < 0.3:
+                c = rnd.choice([(255, 60, 190), (40, 230, 255), (180, 90, 255), (255, 150, 40)])
+                sw = min(x1 - x0 - 2, rnd.randint(5, 12))
+                pygame.draw.rect(s, c, (x0 + 1, y0 - 1, sw + 1, 2))
+        self.circuit(runoff=(20, 22, 38), barrier=(150, 156, 176), asphalt=(52, 54, 66), sheen=(44, 45, 56))
+        self.posts(330, (255, 236, 160), (120, 100, 50))
+        self.grandstand(roof=hex_rgb(self.scn.get("accent", "#ff3cbe")))
+        self.start_finish()
+
+    def forest(self):
+        rnd, s = self.rnd, self.surf
+        s.fill((70, 116, 56))
+        for _ in range(5000):
+            s.set_at((rnd.randrange(TRACK_W), rnd.randrange(H)),
+                     rnd.choice([(62, 106, 50), (78, 124, 60), (66, 110, 52)]))
+        stream = []
+        sp = self.scn.get("stream_px", [])
+        for (x0, y0), (x1, y1) in zip(sp, sp[1:]):
+            for k in range(12):
+                t = k / 12
+                stream.append((x0 + (x1 - x0) * t, y0 + (y1 - y0) * t + math.sin((x0 + t) * 0.3) * 2))
+        for x, y in stream:
+            pygame.draw.circle(s, (46, 92, 120), (x, y), 2.5)
+        for x, y in stream[::3]:
+            self.px(x, y, (120, 170, 200))
+        self.circuit(runoff=(70, 110, 60), barrier=(150, 156, 176), asphalt=(46, 50, 58), sheen=(60, 66, 78))
+        self.posts(660, (255, 140, 30), (60, 60, 60))
+        # side-on fir trees, painter-sorted by base y
+        clearings = [(rnd.uniform(20, 320), rnd.uniform(20, 240), rnd.uniform(10, 22)) for _ in range(7)]
+        gs = self.scn.get("grandstand_px", [0, 0, -100])
+        trees = []
+        clear = self.half + 4
+        for _ in range(4000):
+            x, y = rnd.uniform(2, TRACK_W - 2), rnd.uniform(6, H + 8)
+            h = rnd.choice([12, 14, 15, 16, 18, 20])
+            w = h * 0.32
+            if self.near(x, y, clear) or self.near(x, y - h / 2, clear + w) or self.near(x, y - h, clear):
+                continue
+            if any((x - cx) ** 2 + (y - cy) ** 2 < cr ** 2 for cx, cy, cr in clearings):
+                continue
+            if gs[0] - 10 <= x <= gs[1] + 10 and gs[2] - 21 <= y <= gs[2] + 11:
+                continue
+            if any((x - px) ** 2 + (yy - py) ** 2 < 36 for px, py in stream[::2] for yy in (y, y - h / 2, y - h)):
+                continue
+            if any(abs(x - tx) < 5.5 and abs(y - ty) < 4.5 for tx, ty, _ in trees):
+                continue
+            trees.append((x, y, h))
+        trees.sort(key=lambda t: t[1])
+        for x, y, h in trees:
+            self.fir(int(x), int(y), h, rnd.choice([(28, 78, 44), (34, 88, 48), (24, 70, 42), (40, 96, 52)]))
+        self.grandstand(roof=(120, 80, 50))
+        self.start_finish()
+
+    def fir(self, bx, by, h, shade):
+        dark, light = _shade(shade, -14), _shade(shade, 26)
+        pygame.draw.ellipse(self.surf, (52, 92, 44), (bx - h * 0.25, by - 1, h * 0.7, 3))
+        pygame.draw.line(self.surf, (70, 46, 30), (bx, by), (bx, by - 2))
+        top = by - h
+        tiers = max(2, h // 4)
+        for row in range(by - 2, top - 1, -1):
+            t = (row - top) / max(1, (by - 2 - top))
+            tier_t = (t * tiers) % 1.0
+            half = (0.3 + 0.7 * t) * (h * 0.32) * (0.55 + 0.45 * tier_t)
+            x0, x1 = int(round(bx - half)), int(round(bx + half))
+            for x in range(x0, x1 + 1):
+                c = dark if x > bx else shade
+                if x == x1:
+                    c = (16, 40, 26)
+                elif x == x0 or (x < bx and tier_t > 0.85):
+                    c = light
+                self.px(x, row, c)
+        self.px(bx, top, light)
+
+    def bake(self) -> pygame.Surface:
+        style = self.scn.get("style", "neon-city")
+        {"neon-city": self.neon_city, "forest": self.forest}.get(style, self.neon_city)()
+        return self.surf
+
+
+def background(track: Track, rebake: bool = False) -> pygame.Surface:
+    path = Path(tracks_dir()) / track.id / "background.png"
+    if path.exists() and not rebake:
+        return pygame.image.load(str(path))
+    surf = _Baker(track).bake()
+    pygame.image.save(surf, str(path))
+    return surf

@@ -176,6 +176,34 @@ def cmd_track(args) -> int:
     return rc
 
 
+def cmd_display(args) -> int:
+    try:
+        from .render import app
+    except ImportError as e:  # pragma: no cover
+        print(f"The display needs pygame-ce: pip install pygame-ce ({e})")
+        return 1
+    if args.shots:
+        times = [float(x) for x in args.shots.split(",")]
+        for p in app.screenshots(args.track, times, args.out, laps=args.laps, seed=args.seed, grid=args.grid):
+            print(p)
+        return 0
+    return app.run(args.track, laps=args.laps, seed=args.seed, speed=args.speed, fullscreen=args.fullscreen,
+                   loop=args.loop, grid=args.grid, show_fps=args.fps)
+
+
+def cmd_bake(args) -> int:
+    import os
+    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+    import pygame
+    from .render.venue import background
+    pygame.display.init()
+    pygame.font.init()
+    for tid in args.ids or list_tracks():
+        background(load_track(tid), rebake=True)
+        print(f"baked tracks/{tid}/background.png")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="formulazero", description="FormulaZero race simulator")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -206,6 +234,23 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("action", choices=["check", "info"])
     t.add_argument("ids", nargs="*")
     t.set_defaults(func=cmd_track)
+
+    dsp = sub.add_parser("display", help="show the race on screen (pygame-ce)")
+    dsp.add_argument("--track", default="neon-strip")
+    dsp.add_argument("--laps", type=int, default=None)
+    dsp.add_argument("--seed", type=int, default=1)
+    dsp.add_argument("--speed", type=float, default=1.0, help="times real time (UP/DOWN keys change it)")
+    dsp.add_argument("--grid", default="pace", choices=["pace", "random"])
+    dsp.add_argument("--fullscreen", action="store_true")
+    dsp.add_argument("--loop", action="store_true", help="start another race after the results")
+    dsp.add_argument("--fps", action="store_true", help="show frame rate")
+    dsp.add_argument("--shots", default="", help="headless: comma-separated race times to screenshot")
+    dsp.add_argument("--out", default=".", help="screenshot folder")
+    dsp.set_defaults(func=cmd_display)
+
+    bk = sub.add_parser("bake", help="(re)bake venue backgrounds to tracks/<id>/background.png")
+    bk.add_argument("ids", nargs="*")
+    bk.set_defaults(func=cmd_bake)
 
     args = p.parse_args(argv)
     return args.func(args)

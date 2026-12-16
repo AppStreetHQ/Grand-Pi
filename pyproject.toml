@@ -3,7 +3,10 @@ name = "formulazero"
 version = "0.1.0"
 description = "Pixel-art F1-style race simulator for the Raspberry Pi Zero 2 W"
 requires-python = ">=3.10"
-dependencies = []   # sim core is pure Python; renderer (pygame-ce) and admin (FastAPI) come later
+dependencies = []   # the sim core is pure Python
+
+[project.optional-dependencies]
+display = ["pygame-ce>=2.5"]
 
 [project.scripts]
 fz = "formulazero.cli:main"

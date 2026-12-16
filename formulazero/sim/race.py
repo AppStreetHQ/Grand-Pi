@@ -125,7 +125,7 @@ class Race:
             prof = profiles[num]
             s0 = -(g.get("first_slot_m", 6.0) + pos * g.get("spacing_m", 8.0))
             c = CarState(e, prof, pos + 1, s0)
-            c.lateral = -0.35 if pos % 2 == 0 else 0.35
+            c.lateral = -0.5 if pos % 2 == 0 else 0.5
             self.cars.append(c)
         self._pos: dict[int, int] = {}
         self._samples: list[list[int]] = []

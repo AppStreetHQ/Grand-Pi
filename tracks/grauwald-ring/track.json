@@ -90,9 +90,9 @@
   ],
   "grid": {
     "slots": 22,
-    "spacing_m": 8.0,
+    "spacing_m": 24.0,
     "stagger_m": 3.0,
-    "first_slot_m": 6.0
+    "first_slot_m": 10.0
   },
   "default_laps": 44,
   "pit_lane": null,
@@ -102,6 +102,42 @@
       0,
       0
     ],
-    "track_width_px": 14
+    "track_width_px": 14,
+    "scenery": {
+      "style": "forest",
+      "grandstand_px": [
+        70,
+        200,
+        211
+      ],
+      "accent": "#78c86e",
+      "accent2": "#78c86e",
+      "stream_px": [
+        [
+          330,
+          262
+        ],
+        [
+          300,
+          255
+        ],
+        [
+          270,
+          250
+        ],
+        [
+          240,
+          246
+        ],
+        [
+          210,
+          240
+        ],
+        [
+          180,
+          222
+        ]
+      ]
+    }
   }
 }

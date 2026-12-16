@@ -9,7 +9,7 @@ See [docs/SPEC.md](docs/SPEC.md) for the agreed v1 scope.
 
 - [x] Sim core: metre-based tracks, point-mass car model, 50 Hz race engine, timing, overtakes, errors, DNFs
 - [x] Headless harness: live terminal leaderboard, results, batch balancing runs, track checks
-- [ ] Renderer (pygame-ce, 480x270 pixel art, KMS/DRM on the Pi)
+- [x] Renderer: pygame-ce, 480x270 pixel art scaled to the screen, KMS/DRM on the Pi
 - [ ] Web admin + live timing page (FastAPI, Jinja, htmx, SQLite)
 
 ## Quick start
@@ -26,7 +26,24 @@ python3 -m formulazero track info               # lengths, ideal lap times, car 
 python3 -m unittest discover -s tests
 ```
 
-The live tower toggles between GAP (to leader) and INT (to car ahead) every 60 s of race time,
+### The race display
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install pygame-ce
+.venv/bin/python -m formulazero display                     # Neon Strip in a window, real time
+.venv/bin/python -m formulazero display --track grauwald-ring --laps 10 --speed 4 --fps
+.venv/bin/python -m formulazero display --fullscreen --loop  # what the Pi runs: race after race
+```
+
+Keys: SPACE pause, UP/DOWN double/halve the speed, R new race, F fullscreen, Q quit.
+Venue art is baked once to `tracks/<id>/background.png` (`python -m formulazero bake` to redo it);
+drop in a hand-drawn PNG of the same size to replace it. On the Pi, `deploy/formulazero.service`
+starts the display on HDMI at boot.
+
+Headless screenshots (for checking without a screen):
+`python -m formulazero display --shots=-3,120,600 --out /tmp`
+
+The live terminal tower toggles between GAP (to leader) and INT (to car ahead) every 60 s of race time,
 and shows fastest lap (FL), retirements and the event feed that will drive the commentary ticker.
 
 ## Layout

@@ -1,0 +1,15 @@
+# Raspberry Pi: run the race display on HDMI at boot (no desktop needed).
+# Install:  sudo cp deploy/formulazero.service /etc/systemd/system/ && sudo systemctl enable --now formulazero
+[Unit]
+Description=FormulaZero race display
+After=multi-user.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/FormulaZero
+Environment=SDL_VIDEODRIVER=kmsdrm
+ExecStart=/home/pi/FormulaZero/.venv/bin/python -m formulazero display --fullscreen --loop
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
