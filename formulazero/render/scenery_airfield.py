@@ -224,7 +224,7 @@ def draw(bk) -> None:
         keep.append((x0 - 2, y - 12, x1 + 2, y + 2))
     hp = scn.get("helipad_px")
     if hp:
-        keep.append((hp[0] - 22, hp[1] - 16, hp[0] + 22, hp[1] + 14))
+        keep.append((hp[0] - 26, hp[1] - 15, hp[0] + 30, hp[1] + 14))
 
     placed: list[tuple[float, float, float, float]] = []   # props already put down
 
@@ -298,10 +298,10 @@ def draw(bk) -> None:
             for k in range(n):
                 sprites.append((y, "marquee", (int(x0 + k * gap), y, MARQUEE_STRIPES[k % len(MARQUEE_STRIPES)])))
         if hp:
-            for dx, dy in ((-18, -6), (17, -6), (-18, 10), (17, 10)):
-                hx, hy = hp[0] + dx, hp[1] + dy
-                if (hx - hp[0]) ** 2 + (hy - 3 - hp[1]) ** 2 > (9 + 8) ** 2 * 0.5:   # clear of the pad
-                    sprites.append((hy, "heli", (hx, hy)))
+            # one on each corner, tails and rotors clear of the pad (radius 9 plus its rim)
+            cols = [(30, 32, 40), (180, 30, 40), (220, 222, 228), (30, 70, 140)]
+            for k, (dx, dy) in enumerate(((-17, -6), (22, -6), (-17, 11), (22, 11))):
+                sprites.append((hp[1] + dy, "heli", (hp[0] + dx, hp[1] + dy, cols[k])))
     if wing:
         sprites.append((wing[2], "wing", tuple(wing)))
     for x0, y0, x1, y1 in stubble_fields:    # round hay bales dotted across the stubble
@@ -484,9 +484,8 @@ def _parked_car(bk, x, y, body, sporty=False):
         bk.px(wx + 1, y, (60, 60, 66))
 
 
-def _heli(bk, x, y):
+def _heli(bk, x, y, c):
     """A parked helicopter, side-on: rounded cabin, tail boom, skids, rotor blade."""
-    c = bk.rnd.choice([(30, 32, 40), (220, 222, 228), (180, 30, 40), (30, 70, 140)])
     s = bk.surf
     pygame.draw.ellipse(s, c, (x - 3, y - 5, 7, 4))
     bk.px(x + 2, y - 4, (120, 170, 210))                        # canopy glass

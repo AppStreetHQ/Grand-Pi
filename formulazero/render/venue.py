@@ -230,6 +230,52 @@ class _Baker:
             d.circle(self.surf, asphalt, (x, y), hw)
         for x, y, _ in self.pts[::3]:
             self.px(x, y, sheen)
+        self.snap = self.surf.copy()                 # open ground as it is with the circuit laid
+
+    FANS = [(230, 60, 60), (240, 240, 240), (40, 40, 50), (60, 110, 200), (240, 200, 60),
+            (250, 140, 40), (60, 170, 90)]
+
+    def fans(self, colours=None, ok=None, keep=(), infield_thin=0.5):
+        """Spectators lining the circuit: specks of colour just past the barrier in loose groups,
+        thinner on the infield side. By default a speck only lands on open ground (a pixel nothing
+        has been drawn on since the circuit, and not water); ``ok(x, y)`` overrides that test.
+        Never in a retirement bay, on the grandstand or inside a ``keep`` box (x0, y0, x1, y1)."""
+        rnd, tr, hw = self.rnd, self.track, self.half
+        colours = colours or self.FANS
+        snap = getattr(self, "snap", None)
+        gs = self.scn.get("grandstand_px")
+        keep = list(keep) + ([(gs[0] - 3, gs[2] - 13, gs[1] + 3, gs[2] + 3)] if gs else [])
+        poly = [self.proj.xy(tr.xs[i], tr.ys[i]) for i in range(0, tr.n, 10)]
+
+        def inside(x, y):
+            c = False
+            for (x0, y0), (x1, y1) in zip(poly, poly[1:] + poly[:1]):
+                if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
+                    c = not c
+            return c
+
+        def open_ground(x, y):
+            if snap is None:
+                return True
+            c = tuple(self.surf.get_at((x, y)))[:3]
+            return c == tuple(snap.get_at((x, y)))[:3] and c[2] < c[0] + 40   # untouched, not water
+
+        ok = ok or open_ground
+        for i in range(0, tr.n, 3):
+            if (i // 90) % 3 == 2 or rnd.random() < 0.35:
+                continue                                  # gaps between groups
+            x, y, hd = self.proj.at(i)
+            for side in (-1, 1):
+                d = hw + rnd.uniform(4.2, 6.5)
+                fx, fy = x - math.sin(hd) * d * side, y + math.cos(hd) * d * side
+                ix, iy = int(fx), int(fy)
+                if not (0 <= ix < TRACK_W and 0 <= iy < H) or self.near(fx, fy, hw + 4.0):
+                    continue
+                if infield_thin and rnd.random() < infield_thin and inside(fx, fy):
+                    continue
+                if any(k[0] <= fx <= k[2] and k[1] <= fy <= k[3] for k in keep) or not ok(ix, iy):
+                    continue
+                self.surf.set_at((ix, iy), rnd.choice(colours))
 
     def start_finish(self):
         tr, proj = self.track, self.proj
@@ -400,6 +446,8 @@ class _Baker:
                 pygame.draw.rect(s, c, (x0 + 1, y0 - 1, sw + 1, 2))
         self.circuit(**circuit_colours(self.track))
         self.posts(330, (255, 236, 160), (110, 112, 128))
+        self.fans([(255, 90, 200), (90, 230, 255), (255, 220, 110), (240, 240, 250), (170, 120, 255),
+                   (255, 140, 60)], ok=lambda x, y: tuple(self.surf.get_at((x, y)))[:3] == (10, 12, 26))
         self.grandstand(roof=hex_rgb(self.scn.get("accent", "#ff3cbe")))
         self.start_finish()
 
@@ -444,6 +492,7 @@ class _Baker:
         for x, y, h in trees:
             self.fir(int(x), int(y), h, rnd.choice([(28, 78, 44), (34, 88, 48), (24, 70, 42), (40, 96, 52)]))
         self.posts(330, (255, 236, 170), (88, 90, 96))
+        self.fans()
         self.grandstand(roof=(120, 80, 50))
         self.start_finish()
 

@@ -228,6 +228,7 @@ def draw(bk, variant: str = "harbour-town") -> None:
         _walls(bk, old)
 
     bk.posts(250, (255, 246, 210), (90, 92, 100))       # street lamps along the barriers
+    bk.fans()                                           # spectators along the barriers
     bk.grandstand(roof=(30, 120, 190))
     bk.start_finish()
 
