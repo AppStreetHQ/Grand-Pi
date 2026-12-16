@@ -23,6 +23,7 @@ STRIPE = (18, 19, 38)
 HILITE = (20, 60, 50)
 
 TICKER_MIN_S = 3.5      # each commentary line stays up at least this long (real seconds)
+TICKER_MAX_S = 20.0     # commentary lines clear after this long (real seconds)
 TICKER_STALE_S = 12.0   # skip lines older than this (race seconds) when catching up
 ARROW_S = 6.0           # how long position-change arrows show (race seconds)
 TOGGLE_S = 60.0         # GAP <-> INT
@@ -61,6 +62,8 @@ class Ticker:
                 if race.t - ev.t <= TICKER_STALE_S or ev.kind in ("chequered", "result", "dnf"):
                     self.current, self.shown_at = ev.text, now_real
                     break
+        if self.current and now_real - self.shown_at > TICKER_MAX_S and not race.finished:
+            self.current = ""      # old news: back to the lap / leader line
         return self.current
 
 

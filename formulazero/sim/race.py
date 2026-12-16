@@ -41,7 +41,7 @@ DIRTY_AIR_S = 1.0              # following closer than this costs corner speed
 DIRTY_AIR_LOSS = 0.008         # max corner speed lost in dirty air
 PASS_TIME_S = 2.0              # window for a committed move (cars alongside)
 PASS_BOOST = 0.025             # attacker gain / defender loss while alongside
-ATTEMPT = 0.09                 # chance per braking zone that a driver right behind has a look (x zone factor)
+ATTEMPT = 0.16                 # chance per braking zone that a driver right behind has a look (x zone factor)
 ATTEMPT_ZONE_MIN = 0.25        # zone factor for attempts = MIN + (1 - MIN) * zone rating
 
 # corner execution: entry speed error eps, as a fraction of the corner's apex speed
@@ -65,10 +65,12 @@ DUEL_BRAKE = 0.55              # per 1% of entry speed braked later than the def
 DUEL_CRAFT = 1.0               # per unit of (overtaking - defending) / 100
 DUEL_GAP = 0.7                 # penalty at the edge of attack range (scales with the gap)
 DUEL_ZONE = 0.6                # bonus x zone rating (big stops leave room to get alongside)
-DUEL_BIAS = -0.55
+DUEL_BIAS = -0.45
 COVER = 0.45                   # defender covering the inside: penalty to the attacker...
 COVER_COST = 0.012             # ...and the defender's slower exit (speed factor through the zone)
-CONTACT_S = 0.35               # an attacker who overcooks it closer than this may hit the defender
+SQUEEZE = 0.04                 # x both drivers' raciness: a covering defender and a committed attacker touch
+LUNGE, LUNGE_RANGE = 0.12, 0.25   # racy attackers who are nearly there may send it anyway
+CONTACT_S = 0.50               # an attacker who overcooks it closer than this may hit the defender
 
 # damage and pile-ups
 DAMAGE_P = (0.55, 0.90)        # chance each car in a collision is damaged, gentle / hard impact
@@ -83,7 +85,7 @@ HAZARD_S = 1.0                 # cars closer than this behind a spin or crash mu
 HAZARD_HIT = 0.45              # chance of hitting it from right behind (less with gap and composure)
 ATTACK_S = 0.6                 # within this many seconds a follower can attempt a move
 SLIP_S = 1.0                   # slipstream range (s)
-SLIP_GAIN = 0.025              # max straight-line speed gain in the tow
+SLIP_GAIN = 0.030              # max straight-line speed gain in the tow
 GAP_BIN_M = 5.0
 QUALI_NOISE = 0.0025             # std-dev of the 'qualifying' pace grid
 
@@ -385,9 +387,17 @@ class Race:
         craft = DUEL_CRAFT * (dc.attack - da.defence)
         score = DUEL_BIAS + tow + brake + craft + DUEL_ZONE * z.rating - DUEL_GAP * gap_t / ATTACK_S - cover
         if score > 0.0:
+            if cover and c.rng.random() < SQUEEZE * (dc.raciness + da.raciness):
+                # the defender shut the door on a car that was already committed down the inside
+                self._collide(c, a, z.name, impact=0.25 + 0.3 * c.rng.random())
+                return
             self.zone_stats[zi][1] += 1
             self._move_zone[(c.number, a.number)] = zi
             self._begin_pass(c, a)
+        elif score > -LUNGE_RANGE and c.rng.random() < dc.raciness * LUNGE:
+            # a racer sends it anyway: it's on the defender to leave room, and not everyone does
+            if a.rng.random() < 0.5 + 0.4 * da.raciness:
+                self._collide(c, a, z.name, impact=0.3 + 0.4 * c.rng.random())
 
     def _collide(self, c: CarState, a: CarState, where: str, impact: float = 0.5) -> None:
         """c runs into a. Each car is probably damaged (wing, floor, suspension); bad damage ends
