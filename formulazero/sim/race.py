@@ -96,6 +96,8 @@ CONTACT_S = 0.65               # an attacker who overcooks it closer than this m
 DAMAGE_P = (0.55, 0.90)        # chance each car in a collision is damaged, gentle / hard impact
 WING_SPEED = 0.06              # corner speed lost with a front wing fully gone
 BODY_SPEED = (0.05, 0.02)      # corner / straight speed lost with floor+suspension damage at 1.0
+DAMAGE_ENTRY = 0.03            # x damage (wing + body, up to 1): entry speed given up to understeer
+DAMAGE_DEFEND = 1.5            # x damage: a damaged car can't place itself to cover / defend as well
 WING_PIT = 0.25                # front wing damage at which the team calls the car in for a new nose
 BODY_RETIRE = 0.80             # floor/suspension damage that ends the race on the spot
 BODY_FAIL = 0.20               # x body^2: chance per lap that damage finishes the car later
@@ -349,6 +351,7 @@ class Race:
             lapse *= d.choke
         if c.rng.random() < lapse:
             eps += c.rng.uniform(*LAPSE_EPS)
+        eps -= DAMAGE_ENTRY * min(1.0, c.wing + c.body)    # a damaged car can't brake as late
         c.exec_zone, c.eps = zi, eps
         tol = EXEC_TOL + 0.008 * d.braking / 100.0
         x = eps - tol
@@ -417,13 +420,14 @@ class Race:
         if a.off and self.t < a.error_until:
             return                        # defender made a mistake: c simply drives past
         cover = 0.0
-        if a.rng.random() < da.defence * (0.4 + 0.4 * da.raciness):
+        hurt = max(0.0, 1.0 - DAMAGE_DEFEND * min(1.0, a.wing + a.body))   # damage blunts defending
+        if a.rng.random() < da.defence * hurt * (0.4 + 0.4 * da.raciness):
             cover = COVER                 # defender covers the inside: harder to pass, slower exit
             a.zone_boost -= COVER_COST
             self._hold(a, self._inside(zi) * PASS_OUTSIDE, self.t + 1.5)
         tow = DUEL_TOW * max(0.0, adv) * min(1.0, 0.2 + z.run_m / 600.0)
         brake = DUEL_BRAKE * (c.eps - a.eps) * 100.0
-        craft = DUEL_CRAFT * (dc.attack - da.defence)
+        craft = DUEL_CRAFT * (dc.attack - da.defence * hurt)
         score = DUEL_BIAS + tow + brake + craft + DUEL_ZONE * z.rating - DUEL_GAP * gap_t / ATTACK_S - cover
         # not covered: the attacker gets its nose down the inside, and if it's nearly there the
         # car on the outside has to leave room rather than turn in on it
