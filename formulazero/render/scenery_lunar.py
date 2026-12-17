@@ -12,6 +12,7 @@ Hints in track.json render.scenery (all in 480x270 map px):
 ``base_px``      [x0, y0, x1, y1] the moon base: domes, modules, solar arrays, a dish
 ``pad_px``       [x, y, r] a landing pad with a lander parked on it
 ``rocket_px``    [x, y] a retro rocket standing on its fins, side-on (base centre), on a launch pad
+``buggies_px``   [[x, y, heading_deg], ...] open two-seater moon buggies with astronauts aboard
 ``rovers_px``    [[x, y, heading_deg], ...] rovers, each trailing tyre tracks behind it
 ``monolith_px``  [x, y] a black monolith (base centre) with astronauts round it
 ``stands_px``    extra grandstands as in the airfield style: [x0, x1, y] or [x, y0, y1, "v"]
@@ -119,6 +120,8 @@ def draw(bk) -> None:
         _pad(bk, *pad)
     for x, y, hd in scn.get("rovers_px", []):
         _rover(bk, x, y, math.radians(hd))
+    for k, (x, y, hd) in enumerate(scn.get("buggies_px", [])):
+        _buggy(bk, x, y, math.radians(hd), k)
     if mono:
         _monolith(bk, *mono)
     if rocket:
@@ -247,6 +250,49 @@ def _pad(bk, x, y, r):
     bk.px(x - 1, y - 2, (220, 222, 228))
     for k in range(5):                                        # its shadow to the east
         bk.px(x + 4, y - 2 + k, SHADOW)
+
+
+def _tracks(bk, x, y, cx, cy, nx, ny, gauge, length, wob_amp=2.0):
+    s = bk.surf
+    for k in range(5, length):                                # tyre tracks, wobbling a little
+        if k % 2:
+            continue
+        wob = math.sin(k * 0.12) * wob_amp
+        for side in (-gauge, gauge):
+            tx, ty = x - cx * k + nx * (side + wob), y - cy * k + ny * (side + wob)
+            if not (0 <= int(tx) < s.get_width() and 0 <= int(ty) < s.get_height()):
+                continue
+            if bk.near(tx, ty, bk.half + 3):
+                continue
+            bk.px(tx, ty, _shade(tuple(s.get_at((int(tx), int(ty))))[:3], -22))
+
+
+def _buggy(bk, x, y, hd, k):
+    """An open two-seat moon buggy from above: six wire wheels, a silver frame, two seats
+    with a suited crew, a mesh dish on a mast at the front, and its tracks curving behind."""
+    cx, cy = math.cos(hd), math.sin(hd)
+    nx, ny = -cy, cx
+    _tracks(bk, x, y, cx, cy, nx, ny, 4.5, 50, 3.0)
+
+    def P(a, b):
+        return x + cx * a + nx * b, y + cy * a + ny * b
+    for a in range(-5, 6):                                    # chassis frame and deck
+        for b in range(-3, 4):
+            edge = abs(b) == 3 or abs(a) == 5
+            bk.px(*P(a, b), (214, 216, 222) if edge else (128, 130, 140))
+    for a, b in ((-4, -4.5), (-4, 4.5), (0, -4.5), (0, 4.5), (4, -4.5), (4, 4.5)):  # six wheels
+        for da in (-1, 0, 1):
+            for db in (-0.5, 0.5):
+                bk.px(*P(a + da, b + db), (30, 30, 34))
+        bk.px(*P(a, b + (-1.6 if b < 0 else 1.6)), (220, 170, 50))
+    visor = VISOR[k % len(VISOR)]
+    for b in (-1.5, 1.5):                                     # crew: white suits, coloured visors
+        bk.px(*P(-1, b), SUIT[0]); bk.px(*P(0, b), SUIT[1]); bk.px(*P(1, b), visor)
+    for a in (5, 6, 7):                                       # mesh dish on its mast, up front
+        bk.px(*P(a, 0), (240, 240, 244))
+    bk.px(*P(6, -1), (240, 240, 244)); bk.px(*P(6, 1), (240, 240, 244))
+    for j in range(-2, 4):                                    # shadow east
+        bk.px(x + 7, y + j, SHADOW)
 
 
 def _rover(bk, x, y, hd):

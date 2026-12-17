@@ -197,6 +197,49 @@ def sc_hires_pixel(lx: float, ly: float, body, accent, _unused=None):
     return _shade(body, 15) if ay < 0.35 else body
 
 
+def buggy_hires_pixel(lx: float, ly: float, body, accent, helmet):
+    """A race car as an open moon buggy (a venue can ask for these, see track.json render.cars),
+    from above, in the same footprint: six wire-mesh wheels under gold fenders, an open
+    tubular frame in the team colour with accent rails, the driver's helmet in the seat with a
+    life-support backpack behind it in the helmet colour (so team-mates still tell apart), a
+    dish antenna up front and a tool rack at the back."""
+    ay = abs(ly)
+    # wheels: wide wire-mesh tyres with a chevron tread, gold fenders over the outer half
+    for wx in (3.7, 0.0, -3.7):
+        if abs(lx - wx) <= 1.15 and 2.3 <= ay <= 3.9:
+            if ay >= 3.55 and abs(lx - wx) <= 0.95:
+                return (214, 168, 52)                               # fender
+            if abs(lx - wx) > 0.95 and ay > 3.5:
+                return None
+            tread = int((lx - wx + 2) / 0.45 + (ay - 2.3) / 0.6) % 2
+            return (64, 66, 72) if tread else (40, 40, 46)
+    # front dish antenna on a short mast, off to the left
+    if (lx - 5.0) ** 2 + (ly + 1.2) ** 2 <= 0.85 ** 2:
+        return (246, 246, 250) if (lx - 5.15) ** 2 + (ly + 1.3) ** 2 > 0.2 else (190, 194, 204)
+    if 4.4 <= lx <= 5.9 and 0.2 <= ly <= 1.6:                       # nose: accent bumper
+        return accent if lx > 5.5 else _shade(body, 20)
+    # the open frame
+    if -4.9 <= lx <= 5.9 and ay <= 2.3:
+        if ay >= 1.95 or lx >= 5.6 or lx <= -4.6:
+            return accent                                           # side and end rails
+        # driver: helmet in the seat, backpack behind in the helmet colour
+        if (lx - 0.5) ** 2 + ly ** 2 <= 0.75 ** 2:
+            return _shade(helmet, 50) if lx > 0.7 and ly < -0.15 else helmet
+        if (lx - 1.15) ** 2 + ly ** 2 <= 0.95 ** 2 and lx > 1.0:
+            return (210, 170, 50)                                   # gold visor
+        if -1.4 <= lx <= -0.25 and ay <= 1.0:
+            return _shade(helmet, -25) if ay > 0.8 else helmet
+        if -0.8 <= lx <= 2.2 and ay <= 1.45:
+            return (236, 236, 240) if ay > 0.95 else (200, 202, 210)  # white suit on the seat
+        if -4.4 <= lx <= -2.4 and ay <= 1.6:                        # tool rack
+            return (48, 48, 54) if int((lx + 4.4) / 0.5) % 2 else (90, 92, 100)
+        # floor pan in the team colour, cross tubes darker
+        if abs(lx - 3.0) < 0.15 or abs(lx + 2.0) < 0.15:
+            return _shade(body, -50)
+        return body if ay < 1.7 else _shade(body, -25)
+    return None
+
+
 def make_car_hires(body_hex: str, accent_hex: str, helmet_hex: str, scale: float,
                    pixel=car_hires_pixel) -> pygame.Surface:
     """The car drawn at output resolution (scale = screen px per world px), facing +x, with

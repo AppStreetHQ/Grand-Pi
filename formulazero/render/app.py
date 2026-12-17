@@ -30,7 +30,7 @@ from ..sim.track import load_track
 from . import standings
 from .canvas import Canvas, reset as canvas_reset
 from .hud import Fonts, Hud
-from .sprites import car_hires_pixel, make_car_hires, sc_hires_pixel
+from .sprites import buggy_hires_pixel, car_hires_pixel, make_car_hires, sc_hires_pixel
 from .trackhd import track_layer
 from .replay import BOX_H, BOX_W, BURST_PX, BURST_S, ZOOM, Incidents, burst_surface
 from ..sim.line import half_width_m
@@ -63,7 +63,8 @@ def _overlap(a, b) -> bool:
 
 def _car_surface(body: str, accent: str, helmet: str, scale: float, kind: str = "f1") -> pygame.Surface:
     """Hi-res car sprite, cached on disk (drawing them is slow-ish on the Pi Zero).
-    kind "sc" is the Safety Car (a road-going sports coupe), otherwise a race car."""
+    kind "sc" is the Safety Car (a road-going sports coupe), "buggy" a race car as a moon buggy,
+    otherwise a race car."""
     tag = "v1" if kind == "f1" else f"{kind}-v1"
     key = hashlib.sha1(f"{tag}:{body}:{accent}:{helmet}:{scale:.3f}".encode()).hexdigest()[:16]
     path = CACHE / f"{key}.png"
@@ -71,7 +72,7 @@ def _car_surface(body: str, accent: str, helmet: str, scale: float, kind: str = 
         return pygame.image.load(str(path))
     except (FileNotFoundError, pygame.error):
         surf = make_car_hires(body, accent, helmet, scale,
-                              pixel=sc_hires_pixel if kind == "sc" else car_hires_pixel)
+                              pixel={"sc": sc_hires_pixel, "buggy": buggy_hires_pixel}.get(kind, car_hires_pixel))
         try:
             CACHE.mkdir(parents=True, exist_ok=True)
             pygame.image.save(surf, str(path))
@@ -107,7 +108,8 @@ class Display:
         # a figure-eight's bridge deck, drawn again over the cars passing underneath it
         self.deck_tex = _texture(renderer, track_layer(self.track, scale, deck=True), smooth=False) \
             if self.track.bridge else None
-        self.car_tex = {e.number: _texture(renderer, _car_surface(e.team.primary, e.team.accent, e.driver.helmet, scale), True)
+        self.car_tex = {e.number: _texture(renderer, _car_surface(e.team.primary, e.team.accent, e.driver.helmet, scale,
+                                                                       kind=self.track.render.get("cars", "f1")), True)
                         for e in self.entries}
         # two frames of the Safety Car, its light bar flashing between them
         self.sc_tex = [_texture(renderer, _car_surface("#d8dce2", a, a, scale, kind="sc"), True)
