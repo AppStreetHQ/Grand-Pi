@@ -69,5 +69,15 @@ class VenuePhysicsTests(unittest.TestCase):
         self.assertGreater(max(moon), max(earth))        # thinner air: faster on the straights
 
 
+class VenueWordsTests(unittest.TestCase):
+    def test_moon_says_buggy(self):
+        t = load_track("moon")
+        self.assertEqual(t.venue_text("SAFETY CAR DEPLOYED"), "SAFETY BUGGY DEPLOYED")
+        self.assertEqual(t.venue_text("VSC END"), "VSB END")
+        self.assertEqual(t.venue_text("LAPPED CARS MAY NOW OVERTAKE"), "LAPPED BUGGIES MAY NOW OVERTAKE")
+        self.assertEqual(t.venue_text("WHAT A CAR!"), "WHAT A BUGGY!")
+        self.assertEqual(load_track("hills").venue_text("SAFETY CAR"), "SAFETY CAR")
+
+
 if __name__ == "__main__":
     unittest.main()

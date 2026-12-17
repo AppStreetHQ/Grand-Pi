@@ -81,7 +81,7 @@ function render(s) {
   const f = s.phase === "grid" ? ["grid", "On the grid"]
     : s.phase === "standings" ? ["dim", "Standings on screen"]
     : s.flag === "chequered" ? ["chequered", s.phase === "racing" ? "Chequered flag" : "Finished"]
-    : s.flag === "sc" ? ["sc", "Safety car"] : s.flag === "vsc" ? ["sc", "Virtual safety car"] : ["green", "Green flag"];
+    : s.flag === "sc" ? ["sc", (s.track && s.track.safety) || "Safety car"] : s.flag === "vsc" ? ["sc", "Virtual " + ((s.track && s.track.safety) || "Safety car").toLowerCase()] : ["green", "Green flag"];
   flag.className = `pill ${f[0]}`; flag.textContent = f[1];
   document.getElementById("paused").hidden = !s.paused;
   document.getElementById("pausebtn").textContent = s.paused ? "Resume" : "Pause";

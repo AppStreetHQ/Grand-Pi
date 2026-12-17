@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -56,6 +57,9 @@ class Track:
     # tyres), air scales drag, downforce, the tow and dirty air (a Moon round runs on both)
     gravity: float = 1.0
     air: float = 1.0
+    # the venue's own words in commentary, radio and HUD, e.g. the Moon's
+    # {"SAFETY CAR": "SAFETY BUGGY", "CAR": "BUGGY", "CARS": "BUGGIES", "SC": "SB", "VSC": "VSB"}
+    words: dict = field(default_factory=dict)
     # derived
     xs: list[float] = field(default_factory=list, repr=False)
     ys: list[float] = field(default_factory=list, repr=False)
@@ -63,6 +67,21 @@ class Track:
     curvature: list[float] = field(default_factory=list, repr=False)
     length: float = 0.0
     digest: str = ""         # hash of the track file: keys cached per-track results
+
+    # ------------------------------------------------------------------ naming
+    def venue_text(self, text: str) -> str:
+        """Commentary, radio or HUD text in the venue's own words (whole words, longest first,
+        keeping the case: CAR -> BUGGY, Car -> Buggy, car -> buggy)."""
+        if not self.words:
+            return text
+        keys = sorted(self.words, key=len, reverse=True)
+        pat = re.compile(r"\b(" + "|".join(re.escape(k) for k in keys) + r")\b", re.IGNORECASE)
+        lookup = {k.upper(): v for k, v in self.words.items()}
+
+        def sub(m):
+            w, new = m.group(0), lookup[m.group(0).upper()]
+            return new.upper() if w.isupper() else new.capitalize() if w[0].isupper() else new.lower()
+        return pat.sub(sub, text)
 
     # ------------------------------------------------------------------ loading
     @classmethod
@@ -82,7 +101,7 @@ class Track:
             sector_fracs=d.get("sectors", [0.0, 1 / 3, 2 / 3]), grid=d["grid"],
             default_laps=d.get("default_laps", 50), render=d.get("render", {}),
             vibe=d.get("vibe", {}), pit_lane=d.get("pit_lane"), bridge=g.get("bridge"),
-            gravity=g.get("gravity", 1.0), air=g.get("air", 1.0),
+            gravity=g.get("gravity", 1.0), air=g.get("air", 1.0), words=d.get("words", {}),
         )
         t.digest = hashlib.sha1(raw).hexdigest()[:16]
         t._build()

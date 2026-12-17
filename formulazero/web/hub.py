@@ -60,7 +60,8 @@ def snapshot(race: Race, phase: str, paused: bool = False, speed: float = 1.0, e
     flag = "chequered" if race.chequered else \
         "sc" if mode in (SC, SC_IN) else "vsc" if mode in (VSC, VSC_ENDING) else "green"
     snap = dict(
-        track=dict(id=race.track.id, name=race.track.name),
+        track=dict(id=race.track.id, name=race.track.name,
+                   safety=race.track.venue_text("SAFETY CAR").capitalize()),
         lap=race.leader_lap(), laps=race.laps, t=round(race.t, 1), seed=race.seed,
         phase=phase, paused=paused, speed=speed, flag=flag, fastest=fl, rows=rows,
         events=[dict(t=e.t, kind=e.kind, text=e.text) for e in race.events[-12:]][::-1],

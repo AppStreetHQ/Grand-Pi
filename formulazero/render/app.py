@@ -30,7 +30,7 @@ from ..sim.track import load_track
 from . import standings
 from .canvas import Canvas, reset as canvas_reset
 from .hud import Fonts, Hud
-from .sprites import buggy_hires_pixel, car_hires_pixel, make_car_hires, sc_hires_pixel
+from .sprites import buggy_hires_pixel, car_hires_pixel, make_car_hires, sb_hires_pixel, sc_hires_pixel
 from .trackhd import track_layer
 from .replay import BOX_H, BOX_W, BURST_PX, BURST_S, ZOOM, Incidents, burst_surface
 from ..sim.line import half_width_m
@@ -72,7 +72,7 @@ def _car_surface(body: str, accent: str, helmet: str, scale: float, kind: str = 
         return pygame.image.load(str(path))
     except (FileNotFoundError, pygame.error):
         surf = make_car_hires(body, accent, helmet, scale,
-                              pixel={"sc": sc_hires_pixel, "buggy": buggy_hires_pixel}.get(kind, car_hires_pixel))
+                              pixel={"sc": sc_hires_pixel, "sb": sb_hires_pixel, "buggy": buggy_hires_pixel}.get(kind, car_hires_pixel))
         try:
             CACHE.mkdir(parents=True, exist_ok=True)
             pygame.image.save(surf, str(path))
@@ -112,7 +112,8 @@ class Display:
                                                                        kind=self.track.render.get("cars", "f1")), True)
                         for e in self.entries}
         # two frames of the Safety Car, its light bar flashing between them
-        self.sc_tex = [_texture(renderer, _car_surface("#d8dce2", a, a, scale, kind="sc"), True)
+        self.sc_tex = [_texture(renderer, _car_surface("#d8dce2", a, a, scale,
+                                                         kind="sb" if self.track.render.get("cars") == "buggy" else "sc"), True)
                        for a in ("#ff7a00", "#ffc428")]
         tri = pygame.Surface((5, 3), pygame.SRCALPHA)
         pygame.draw.polygon(tri, (255, 230, 90), [(0, 0), (4, 0), (2, 2)])

@@ -240,6 +240,17 @@ def buggy_hires_pixel(lx: float, ly: float, body, accent, helmet):
     return None
 
 
+def sb_hires_pixel(lx: float, ly: float, body, accent, _unused=None):
+    """The Safety Buggy (Moon): the race buggy in silver with a flashing light bar across the
+    frame behind the driver; ``accent`` is the bar's colour this frame."""
+    if -2.1 <= lx <= -1.15 and abs(ly) <= 1.95:                      # light bar
+        if lx < -2.0 or lx > -1.25 or abs(ly) > 1.85:
+            return (36, 36, 42)
+        other = (255, 196, 40) if accent[1] < 150 else (255, 122, 0)
+        return accent if int((ly + 1.85) / 0.62) % 2 == 0 else other
+    return buggy_hires_pixel(lx, ly, body, (255, 140, 30), (236, 236, 240))
+
+
 def make_car_hires(body_hex: str, accent_hex: str, helmet_hex: str, scale: float,
                    pixel=car_hires_pixel) -> pygame.Surface:
     """The car drawn at output resolution (scale = screen px per world px), facing +x, with

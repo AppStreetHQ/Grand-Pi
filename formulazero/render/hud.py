@@ -257,7 +257,8 @@ class Hud:
         flag = (250, 250, 250) if race.chequered else ((255, 220, 0) if yellow else (40, 220, 90))
         c.rect(flag, (X + pw - 12, 4, 8, 8))
         if ctl.neutralised and not race.chequered:
-            label = {"VSC": "VSC", "VSC ENDING": "VSC END", "SC": "SC", "SC IN": "SC IN"}[ctl.mode]
+            label = race.track.venue_text(
+                {"VSC": "VSC", "VSC ENDING": "VSC END", "SC": "SC", "SC IN": "SC IN"}[ctl.mode])
             w = c.size("bold", label) + 6
             c.rect((255, 220, 0), (X + pw - 16 - w, 3.5, w, 9), radius=1)
             c.text("bold", label, (10, 10, 10), (X + pw - 13 - w, 0), mid=8)

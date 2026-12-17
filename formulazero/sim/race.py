@@ -281,7 +281,7 @@ class Race:
         return nums
 
     def emit(self, kind: str, text: str, cars: tuple = ()) -> None:
-        self.events.append(Event(round(self.t, 3), kind, text, cars))
+        self.events.append(Event(round(self.t, 3), kind, self.track.venue_text(text), cars))
 
     def car(self, number: int) -> CarState:
         return self._by_num[number]

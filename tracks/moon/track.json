@@ -851,5 +851,12 @@
       ]
     },
     "cars": "buggy"
+  },
+  "words": {
+    "SAFETY CAR": "SAFETY BUGGY",
+    "CAR": "BUGGY",
+    "CARS": "BUGGIES",
+    "SC": "SB",
+    "VSC": "VSB"
   }
 }
