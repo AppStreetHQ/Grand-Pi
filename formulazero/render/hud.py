@@ -274,21 +274,21 @@ class Hud:
             c.rect(hex_rgb(r["colour"]), (X + 18, y + 3.5, 1.5, 6))
             cw = c.text("code", r["code"], fg, (X + 22, y), mid=m)
             car = race.car(n)
-            c.circle(hex_rgb(car.entry.driver.helmet), (X + 22 + cw + 3.2, m), 1.8)
-            c.circle((0, 0, 0), (X + 22 + cw + 3.2, m), 1.8, 1)
+            c.circle(hex_rgb(car.entry.driver.helmet), (X + 22 + cw + 4.2, m), 2.7)
+            c.circle((0, 0, 0), (X + 22 + cw + 4.2, m), 2.7, 1)
             if r.get("damaged"):
-                c.rect((255, 150, 40), (X + 22 + cw + 7, y + 4, 1.5, 5))   # damage marker
+                c.rect((255, 150, 40), (X + 22 + cw + 8.8, y + 4, 1.5, 5))   # damage marker
             if mv and race.t - mv[1] < ARROW_S:
-                ax = X + 51
+                ax = X + 57
                 if mv[0] > 0:
                     c.polygon(GREEN, [(ax, m + 1.8), (ax + 4, m + 1.8), (ax + 2, m - 1.8)])
                 else:
                     c.polygon(RED, [(ax, m - 1.8), (ax + 4, m - 1.8), (ax + 2, m + 1.8)])
             if r["fastest"]:
-                c.rect(PURPLE, (X + 58, y + 2.5, 15, 8), radius=1.5)
-                c.text("bold", "FL", (255, 255, 255), (X + 65.5 - c.size("bold", "FL") / 2, y), mid=m)
+                c.rect(PURPLE, (X + 64, y + 2.5, 15, 8), radius=1.5)
+                c.text("bold", "FL", (255, 255, 255), (X + 71.5 - c.size("bold", "FL") / 2, y), mid=m)
             if not out:
-                self._sector_blocks(c, car, X + 77, y + 4)
+                self._sector_blocks(c, car, X + 83, y + 4)
             g = fmt_gap(r, interval)
             col = RED if out else (ORANGE if r.get("pit") else YELLOW if r["pos"] == 1 else ((160, 160, 180) if r["laps_down"] else (200, 200, 220)))
             c.text("small" if g[:1].isalpha() else "mono", g, col, (X + pw - 5, y), right=True, mid=m)
