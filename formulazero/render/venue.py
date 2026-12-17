@@ -45,6 +45,25 @@ def circuit_colours(track: Track) -> dict:
     return out
 
 
+def flag_post_xy(proj: "Projection", s: int) -> tuple[int, int]:
+    """Screen spot of a flag post at lap sample s: beside the track, on the outside of the bend."""
+    n = proj.track.n
+    ax, ay, _ = proj.at((s - 40) % n)
+    bx, by, _ = proj.at((s + 40) % n)
+    mx, my = (ax + bx) / 2, (ay + by) / 2           # chord midpoint lies inside the bend
+    cands = [proj.at(s, side * 2.3) for side in (1, -1)]
+    x, y, _ = max(cands, key=lambda p: (p[0] - mx) ** 2 + (p[1] - my) ** 2)
+    return round(x), round(y)
+
+
+# render.scenery.flag_posts_at = {"T1": lap metres, ...} moves a sector's post (picture only:
+# the marshal sector itself, and so the race, is unchanged). Scenery keeps clear of moved posts.
+def moved_flag_posts(proj: "Projection") -> dict[str, tuple[int, int]]:
+    scn = (proj.track.render or {}).get("scenery", {})
+    return {name: flag_post_xy(proj, int(s) % proj.track.n)
+            for name, s in scn.get("flag_posts_at", {}).items()}
+
+
 class Projection:
     """Track metres -> screen pixels."""
 

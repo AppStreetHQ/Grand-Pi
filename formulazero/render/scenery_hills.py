@@ -37,7 +37,7 @@ def _mix(a, b, t):
 
 
 def draw(bk) -> None:
-    from .venue import TRACK_W, H, circuit_colours
+    from .venue import TRACK_W, H, circuit_colours, moved_flag_posts
     rnd, s, scn = bk.rnd, bk.surf, bk.scn
     hw = bk.half
 
@@ -98,6 +98,8 @@ def draw(bk) -> None:
             keep.append((st[0] - 3, st[1] - 3, st[0] + 12, st[2] + 3))
         else:
             keep.append((st[0] - 3, st[2] - 13, st[1] + 3, st[2] + 3))
+    for fx, fy in moved_flag_posts(bk.proj).values():     # a moved flag post stands in the clear
+        keep.append((fx - 6, fy - 8, fx + 6, fy + 5))
     terr = [tuple(t) for t in scn.get("terraces_px", [])]
 
     def free(x, y, pad=0.0):

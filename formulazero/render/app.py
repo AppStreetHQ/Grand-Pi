@@ -34,7 +34,8 @@ from .sprites import car_hires_pixel, make_car_hires, sc_hires_pixel
 from .trackhd import track_layer
 from .replay import BOX_H, BOX_W, BURST_PX, BURST_S, ZOOM, Incidents, burst_surface
 from ..sim.line import half_width_m
-from .venue import TRACK_W, W, H, Projection, background, retirement_bays, turn_labels
+from .venue import (TRACK_W, W, H, Projection, background, flag_post_xy, moved_flag_posts,
+                    retirement_bays, turn_labels)
 
 FPS = 30
 PRE_GRID_S = 2.0       # show the grid before the lights
@@ -151,18 +152,10 @@ class Display:
 
     def _flag_posts(self) -> list[tuple[int, int]]:
         """Screen position of each marshal sector's flag post: at the start of the sector (warning
-        of what's coming up), beside the track on the outside of the bend."""
-        tr, n = self.track, self.track.n
-        posts = []
-        for sec in self.race.control.sectors:
-            s = (sec.start + 15) % n
-            ax, ay, _ = self.proj.at((s - 40) % n)
-            bx, by, _ = self.proj.at((s + 40) % n)
-            mx, my = (ax + bx) / 2, (ay + by) / 2           # chord midpoint lies inside the bend
-            cands = [self.proj.at(s, side * 2.3) for side in (1, -1)]
-            x, y, _ = max(cands, key=lambda p: (p[0] - mx) ** 2 + (p[1] - my) ** 2)
-            posts.append((round(x), round(y)))
-        return posts
+        of what's coming up), beside the track on the outside of the bend, unless the venue moves it."""
+        moved = moved_flag_posts(self.proj)
+        return [moved.get(sec.name) or flag_post_xy(self.proj, (sec.start + 15) % self.track.n)
+                for sec in self.race.control.sectors]
 
     # ------------------------------------------------------------------ web pages
     def web_snapshot(self, paused: bool) -> dict:
