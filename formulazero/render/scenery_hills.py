@@ -74,28 +74,9 @@ def draw(bk) -> None:
     pond = scn.get("pond_px")
     keep = []
     if pond:
+        _pond(bk, *pond)
         px_, py_, rx, ry = pond
-        pygame.draw.ellipse(s, (96, 90, 80), (px_ - rx - 1, py_ - ry - 1, 2 * rx + 2, 2 * ry + 2))
-        pygame.draw.ellipse(s, WATER, (px_ - rx, py_ - ry, 2 * rx, 2 * ry))
-        pygame.draw.ellipse(s, WATER_D, (px_ - rx + 2, py_ - ry + 2, 2 * rx - 4, 2 * ry - 3))
-        for _ in range(rx):
-            gx, gy = px_ + rnd.randint(-rx + 3, rx - 3), py_ + rnd.randint(-ry + 2, ry - 2)
-            if rnd.random() < 0.5:
-                pygame.draw.line(s, WATER_L, (gx, gy), (gx + 1, gy))
-        for _ in range(5):                                               # koi
-            gx, gy = px_ + rnd.randint(-rx + 4, rx - 4), py_ + rnd.randint(-ry + 3, ry - 3)
-            c = rnd.choice([(240, 120, 40), (250, 250, 250), (230, 60, 40)])
-            bk.px(gx, gy, c)
-            bk.px(gx + 1, gy, c)
-        # a little red arched footbridge across one end
-        bx = px_ + rx // 2
-        for k in range(-2, 3):
-            bk.px(bx + k * 0 - 0, py_ + k * 2, (196, 48, 40))
-        pygame.draw.line(s, (196, 48, 40), (bx - 2, py_ - ry + 1), (bx - 2, py_ + ry - 1))
-        pygame.draw.line(s, (150, 34, 30), (bx + 2, py_ - ry + 1), (bx + 2, py_ + ry - 1))
-        for yy in range(py_ - ry + 2, py_ + ry - 1, 2):
-            pygame.draw.line(s, (170, 120, 80), (bx - 1, yy), (bx + 1, yy))
-        keep.append((px_ - rx - 3, py_ - ry - 3, px_ + rx + 3, py_ + ry + 3))
+        keep.append((px_ - rx - 4, py_ - ry - 4, px_ + rx + 4, py_ + ry + 4))
 
     # ------------------------------------------------------------------ the circuit
     bk.circuit(**circuit_colours(bk.track))
@@ -175,6 +156,65 @@ def draw(bk) -> None:
 
 
 # ---------------------------------------------------------------------- sprites
+def _pond(bk, cx, cy, rx, ry):
+    """A Japanese garden koi pond: an irregular, lobed outline edged with mossy stones, dark
+    water with lily pads and koi, an arched red bridge across the narrow waist, a stone lantern."""
+    s, rnd = bk.surf, bk.rnd
+    lobes = [(cx - rx * 0.2, cy - ry * 0.55, rx * 0.95, ry * 0.5),     # upper pool
+             (cx + rx * 0.25, cy + ry * 0.55, rx * 0.8, ry * 0.5),     # lower pool, offset
+             (cx, cy, rx * 0.24, ry * 0.55)]                           # the narrow channel between
+
+    def wet(x, y):
+        return any(((x - a) / b) ** 2 + ((y - c) / d) ** 2 <= 1.0 for a, c, b, d in lobes)
+
+    cells = [(x, y) for y in range(int(cy - ry - 2), int(cy + ry + 3))
+             for x in range(int(cx - rx - 2), int(cx + rx + 3)) if wet(x + 0.5, y + 0.5)]
+    water = set(cells)
+    for x, y in cells:                                   # deeper in the middle, lighter at the edge
+        edge = any((x + dx, y + dy) not in water for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+        s.set_at((x, y), WATER if edge else WATER_D)
+    for x, y in cells:                                   # mossy stones and grass round the rim
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            q = (x + dx, y + dy)
+            if q not in water and rnd.random() < 0.55:
+                bk.px(*q, rnd.choice([(140, 138, 128), (118, 116, 108), (96, 120, 80), (162, 160, 150)]))
+    for _ in range(max(3, len(cells) // 30)):            # lily pads, one or two in flower
+        x, y = rnd.choice(cells)
+        if (x + 1, y) in water:
+            bk.px(x, y, (70, 138, 72)); bk.px(x + 1, y, (86, 152, 80))
+            if rnd.random() < 0.3:
+                bk.px(x, y - 1, (250, 200, 220))
+    for _ in range(6):                                   # koi
+        x, y = rnd.choice(cells)
+        if (x + 1, y) in water:
+            c = rnd.choice([(240, 120, 40), (250, 250, 250), (230, 60, 40), (250, 170, 60)])
+            bk.px(x, y, c); bk.px(x + 1, y, c)
+    # an arched red bridge, side-on, across the channel where the water is narrowest
+    rows = {}
+    for x, y in cells:
+        rows.setdefault(y, []).append(x)
+    mid = [y for y in rows if abs(y - cy) <= ry * 0.25 and max(rows[y]) - min(rows[y]) >= 4]
+    if mid:
+        yb = min(mid, key=lambda y: max(rows[y]) - min(rows[y]))
+        xa, xb = min(rows[yb]) - 1, max(rows[yb]) + 1
+        span = xb - xa
+        red, red_d = (206, 52, 42), (150, 34, 30)
+        for x in range(xa, xb + 1):
+            u = (x - xa) / max(1, span)
+            lift = round(3 * math.sin(math.pi * u))                 # the arch
+            bk.px(x, yb - lift, red)                                 # deck
+            bk.px(x, yb - lift + 1, red_d)
+            bk.px(x, yb - lift + 2, _shade(WATER_D, -25))            # its shadow on the water
+            if (x - xa) % 3 == 0:
+                bk.px(x, yb - lift - 2, red)                         # railing posts
+            bk.px(x, yb - lift - 3, red)                             # handrail
+    # a stone lantern on the bank
+    lx, ly = int(cx + rx + 3), int(cy + ry * 0.3)
+    pygame.draw.rect(s, (150, 148, 140), (lx - 1, ly - 4, 3, 4))
+    pygame.draw.line(s, (120, 118, 110), (lx - 2, ly - 5), (lx + 2, ly - 5))
+    bk.px(lx, ly - 3, (250, 220, 140))
+
+
 def _blossom(bk, x, y):
     """A cherry tree in full blossom: dark trunk, round pink canopy with paler highlights and a
     few petals fallen on the grass."""
