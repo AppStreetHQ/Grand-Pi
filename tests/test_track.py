@@ -13,6 +13,7 @@ class TrackTests(unittest.TestCase):
         self.assertIn("boulevard", ids)
         self.assertIn("airfield", ids)
         self.assertIn("hills", ids)
+        self.assertIn("moon", ids)
         for tid in ids:
             t = load_track(tid)
             self.assertEqual(t.check(), [], tid)
@@ -34,7 +35,7 @@ class TrackTests(unittest.TestCase):
             p = speed_profile(t, car, 850)
             self.assertEqual(len(p), t.n)
             self.assertGreater(min(p), 20)           # > 72 km/h everywhere
-            self.assertLess(max(p), car.v_top + 1e-6)
+            self.assertLess(max(p), car.v_top_in(t.air) + 1e-6)   # thinner air: higher top speed
             self.assertTrue(60 < lap_time(p) < 110, lap_time(p))
 
 
@@ -50,6 +51,22 @@ class BridgeTests(unittest.TestCase):
         # the two strands really do cross: their midpoints are (almost) the same spot
         i, j = t.idx((a + b) / 2), t.idx((c + d) / 2)
         self.assertLess(((t.xs[i] - t.xs[j]) ** 2 + (t.ys[i] - t.ys[j]) ** 2) ** 0.5, 5.0)
+
+
+
+
+class VenuePhysicsTests(unittest.TestCase):
+    def test_low_gravity_slows_corners_and_lengthens_braking(self):
+        import dataclasses
+        from formulazero.sim.entities import default_entries
+        from formulazero.sim.physics import speed_profile
+        t = load_track("moon")
+        car = default_entries()[0].team.physics()
+        earth = speed_profile(dataclasses.replace(t, gravity=1.0, air=1.0), car, 850.0)
+        moon = speed_profile(t, car, 850.0)
+        self.assertLess(t.gravity, 1.0)
+        self.assertLess(min(moon), min(earth))           # less weight on the tyres: slower corners
+        self.assertGreater(max(moon), max(earth))        # thinner air: faster on the straights
 
 
 if __name__ == "__main__":

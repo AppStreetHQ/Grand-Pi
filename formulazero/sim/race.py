@@ -409,7 +409,7 @@ class Race:
         if ah and ah[0].status == RUNNING and not (ah[0].manoeuvre and self.t < ah[0].manoeuvre[1]):
             a, gap_t, va = ah
             if self.control.can_overtake(c, a) and self._attempts(c, a, gap_t, self.zones[zi].rating):
-                adv = self._target(c, lap_s) * (1 + SLIP_GAIN * max(0.0, 1 - gap_t / SLIP_S)) - va
+                adv = self._target(c, lap_s) * (1 + SLIP_GAIN * self.track.air * max(0.0, 1 - gap_t / SLIP_S)) - va
                 self._duel(c, a, zi, gap_t, adv)
                 return
         self._execute(c, zi, "defend" if c.behind_t < ATTACK_S else "normal")
@@ -676,7 +676,7 @@ class Race:
             if c.number in defenders:
                 target *= 1.0 - PASS_BOOST / 2
             if target >= c.v:
-                v = min(target, c.v + c.entry.team.physics().accel(c.v, 850.0, tr.grip) * dt)
+                v = min(target, c.v + c.entry.team.physics().accel(c.v, 850.0, tr.grip, tr.gravity, tr.air) * dt)
             else:
                 v = target
             if c.manoeuvre and self.t < c.manoeuvre[1]:
@@ -710,8 +710,8 @@ class Race:
                 if dist < L / 2:
                     a.behind_t = min(a.behind_t, gap_t)
                 # dirty air in corners, slipstream on straights
-                c.dirty = DIRTY_AIR_LOSS * (1 - gap_t / DIRTY_AIR_S) if gap_t < DIRTY_AIR_S else 0.0
-                c.slip = SLIP_GAIN * (1 - gap_t / SLIP_S) if (gap_t < SLIP_S and not cornering) else 0.0
+                c.dirty = DIRTY_AIR_LOSS * tr.air * (1 - gap_t / DIRTY_AIR_S) if gap_t < DIRTY_AIR_S else 0.0
+                c.slip = SLIP_GAIN * tr.air * (1 - gap_t / SLIP_S) if (gap_t < SLIP_S and not cornering) else 0.0
                 man = c.manoeuvre
                 if man and man[0] == a.number:
                     if self.t < man[1]:

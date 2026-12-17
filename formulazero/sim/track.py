@@ -52,6 +52,10 @@ class Track:
     # a figure-eight's crossover: lap-metre spans of the strand on the bridge ("over") and the one
     # running beneath it ("under"); the two may cross there and nowhere else
     bridge: dict | None = None
+    # venue physics, as multiples of Earth's: gravity scales grip and braking (weight on the
+    # tyres), air scales drag, downforce, the tow and dirty air (a Moon round runs on both)
+    gravity: float = 1.0
+    air: float = 1.0
     # derived
     xs: list[float] = field(default_factory=list, repr=False)
     ys: list[float] = field(default_factory=list, repr=False)
@@ -78,6 +82,7 @@ class Track:
             sector_fracs=d.get("sectors", [0.0, 1 / 3, 2 / 3]), grid=d["grid"],
             default_laps=d.get("default_laps", 50), render=d.get("render", {}),
             vibe=d.get("vibe", {}), pit_lane=d.get("pit_lane"), bridge=g.get("bridge"),
+            gravity=g.get("gravity", 1.0), air=g.get("air", 1.0),
         )
         t.digest = hashlib.sha1(raw).hexdigest()[:16]
         t._build()

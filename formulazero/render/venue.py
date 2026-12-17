@@ -32,6 +32,7 @@ CIRCUIT = {
     "caspian": dict(runoff=(138, 140, 148), barrier=(226, 228, 234), asphalt=(56, 58, 66), sheen=(64, 66, 76)),
     "airfield": dict(runoff=(150, 150, 146), barrier=(220, 222, 228), asphalt=(58, 60, 66), sheen=(66, 68, 74)),
     "hills": dict(runoff=(150, 152, 146), barrier=(220, 222, 228), asphalt=(58, 60, 68), sheen=(66, 68, 76)),
+    "lunar": dict(runoff=(110, 108, 106), barrier=(214, 216, 222), asphalt=(50, 52, 60), sheen=(60, 62, 72)),
 }
 DEFAULT_CIRCUIT = CIRCUIT["neon-city"]
 
@@ -174,6 +175,14 @@ def _label_spots(track: Track, avoid, font) -> list[tuple[str, float, float]]:
     if scn.get("funfair_px"):
         a_, b_, c_ = scn["funfair_px"]
         landmarks.append((a_ - 2, c_ - 10, b_ + 2, c_ + 3))
+    if scn.get("base_px"):
+        landmarks.append(tuple(scn["base_px"]))
+    if scn.get("pad_px"):
+        px_, py_, pr_ = scn["pad_px"]
+        landmarks.append((px_ - pr_, py_ - pr_, px_ + pr_, py_ + pr_))
+    if scn.get("monolith_px"):
+        mx_, my_ = scn["monolith_px"]
+        landmarks.append((mx_ - 12, my_ - 15, mx_ + 20, my_ + 8))
     placed: list[tuple[float, float]] = []
     spots = []
     for name, _, _, apex in track.corners():
@@ -617,13 +626,14 @@ class _Baker:
 
     def bake(self) -> pygame.Surface:
         style = self.scn.get("style", "neon-city")
-        from . import scenery_airfield, scenery_harbour, scenery_hills
+        from . import scenery_airfield, scenery_harbour, scenery_hills, scenery_lunar
         styles = {"neon-city": self.neon_city, "forest": self.forest,
                   "harbour-town": lambda: scenery_harbour.draw(self, "harbour-town"),
                   "riviera": lambda: scenery_harbour.draw(self, "riviera"),
                   "caspian": lambda: scenery_harbour.draw(self, "caspian"),
                   "airfield": lambda: scenery_airfield.draw(self),
-                  "hills": lambda: scenery_hills.draw(self)}
+                  "hills": lambda: scenery_hills.draw(self),
+                  "lunar": lambda: scenery_lunar.draw(self)}
         styles.get(style, self.neon_city)()
         return self.surf
 

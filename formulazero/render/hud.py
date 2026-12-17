@@ -150,6 +150,11 @@ class Hud:
         if scn.get("funfair_px"):
             a_, b_, c_ = scn["funfair_px"]
             marks.append((a_ - 2, c_ - 10, b_ + 2, c_ + 3))
+        if scn.get("base_px"):
+            marks.append(tuple(scn["base_px"]))
+        if scn.get("monolith_px"):
+            mx_, my_ = scn["monolith_px"]
+            marks.append((mx_ - 12, my_ - 15, mx_ + 20, my_ + 8))
         best = None
         for y in range(24, 248 - h, 4):
             for x in range(4, TRACK_W - w - 4, 8):
