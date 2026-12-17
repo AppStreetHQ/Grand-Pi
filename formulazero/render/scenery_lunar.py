@@ -11,6 +11,8 @@ Hints in track.json render.scenery (all in 480x270 map px):
 ``maria_px``     [[x, y, rx, ry], ...] darker, smoother mare plains
 ``base_px``      [x0, y0, x1, y1] the moon base: domes, modules, solar arrays, a dish
 ``pad_px``       [x, y, r] a landing pad with a lander parked on it
+``quarry_px``    [x0, y0, x1, y1] a cheese quarry: terraced pit cut into a seam of cheese, a digger
+                 cutting wedges, stacks of wedges and a loaded cart
 ``rocket_px``    [x, y] a retro rocket standing on its fins, side-on (base centre), on a launch pad
 ``buggies_px``   [[x, y, heading_deg], ...] open two-seater moon buggies with astronauts aboard
 ``rovers_px``    [[x, y, heading_deg], ...] rovers, each trailing tyre tracks behind it
@@ -69,6 +71,9 @@ def draw(bk) -> None:
     pad = scn.get("pad_px")
     if pad:
         keep.append((pad[0] - pad[2] - 3, pad[1] - pad[2] - 3, pad[0] + pad[2] + 3, pad[1] + pad[2] + 3))
+    quarry = scn.get("quarry_px")
+    if quarry:
+        keep.append((quarry[0] - 3, quarry[1] - 3, quarry[2] + 3, quarry[3] + 3))
     rocket = scn.get("rocket_px")
     if rocket:
         keep.append((rocket[0] - 12, rocket[1] - 36, rocket[0] + 24, rocket[1] + 8))
@@ -116,6 +121,8 @@ def draw(bk) -> None:
     # ------------------------------------------------------------------ the base and its kit
     if base:
         _base(bk, *base)
+    if quarry:
+        _quarry(bk, *quarry)
     if pad:
         _pad(bk, *pad)
     for x, y, hd in scn.get("rovers_px", []):
@@ -254,7 +261,7 @@ def _pad(bk, x, y, r):
 
 def _tracks(bk, x, y, cx, cy, nx, ny, gauge, length, wob_amp=2.0):
     s = bk.surf
-    for k in range(5, length):                                # tyre tracks, wobbling a little
+    for k in range(6, length):                                # tyre tracks, wobbling a little
         if k % 2:
             continue
         wob = math.sin(k * 0.12) * wob_amp
@@ -296,32 +303,34 @@ def _buggy(bk, x, y, hd, k):
 
 
 def _rover(bk, x, y, hd):
-    """A six-wheeled rover from above, with two lines of tyre tracks trailing behind it."""
+    """A six-wheeled science rover from above, drawn as filled shapes so it reads at any angle:
+    a white body with a blue solar deck, six dark wheels on rockers, a camera mast with a red
+    light, a dish, a shadow to the east and two lines of tyre tracks trailing behind."""
     s = bk.surf
     cx, cy = math.cos(hd), math.sin(hd)
     nx, ny = -cy, cx
-    for k in range(6, 60):                                    # tracks, wobbling a little
-        wob = math.sin(k * 0.12) * 2.0
-        for side in (-2.2, 2.2):
-            tx = x - cx * k + nx * (side + wob)
-            ty = y - cy * k + ny * (side + wob)
-            if k % 2 == 0:
-                if not (0 <= int(tx) < s.get_width() and 0 <= int(ty) < s.get_height()):
-                    continue
-                if bk.near(tx, ty, bk.half + 3):
-                    continue
-                bk.px(tx, ty, _shade(tuple(s.get_at((int(tx), int(ty))))[:3], -16))
-    for a in (-3, 0, 3):                                      # wheels
-        for side in (-2.5, 2.5):
-            bk.px(x + cx * a + nx * side, y + cy * a + ny * side, (40, 40, 44))
-    for a in range(-3, 4):                                    # body
-        for side in (-1, 0, 1):
-            bk.px(x + cx * a + nx * side, y + cy * a + ny * side, (214, 216, 222) if a < 2 else (200, 150, 40))
-    bk.px(x + cx * 2, y + cy * 2, (90, 130, 180))             # cab glass
-    bk.px(x - cx * 2 + nx, y - cy * 2 + ny, (230, 60, 60))    # mast light
-    for k in range(1, 4):                                     # shadow east
-        bk.px(x + 4, y - 2 + k, SHADOW)
+    _tracks(bk, x, y, cx, cy, nx, ny, 3.2, 60)
 
+    def P(a, b):
+        return (x + cx * a + nx * b, y + cy * a + ny * b)
+
+    def quad(a0, a1, b0, b1, col, dx=0.0, dy=0.0):
+        pts = [P(a0, b0), P(a1, b0), P(a1, b1), P(a0, b1)]
+        pygame.draw.polygon(s, col, [(px + dx, py + dy) for px, py in pts])
+    quad(-5, 5, -4, 4, SHADOW, 2.0, 1.5)                                   # shadow
+    for a in (-3.6, 0, 3.6):                                               # wheels
+        for b in (-3.6, 2.6):
+            quad(a - 1.1, a + 1.1, b, b + 1.0, (34, 34, 38))
+    quad(-4.2, 4.2, -2.6, 2.6, (226, 228, 234))                            # body
+    quad(-3.6, 1.6, -2.0, 2.0, (40, 60, 130))                              # solar deck
+    for a in (-2.4, -0.9, 0.6):
+        quad(a, a + 0.3, -2.0, 2.0, (90, 120, 190))                        # panel lines
+    quad(2.4, 4.0, -1.2, 1.2, (196, 198, 206))                             # front instrument box
+    mx, my = P(3.2, 1.6)                                                   # mast and camera head
+    pygame.draw.circle(s, (250, 250, 252), (round(mx), round(my)), 1)
+    bk.px(mx, my, (230, 60, 60))
+    dx_, dy_ = P(-3.0, -1.4)                                               # dish
+    pygame.draw.circle(s, (246, 246, 250), (round(dx_), round(dy_)), 1)
 
 def _monolith(bk, x, y):
     """A tall black slab standing on the regolith (side-on, like the venues' other tall things),
@@ -388,3 +397,86 @@ def _rocket(bk, x, y):
     for k in range(3):                                                    # a little ladder and a visitor
         bk.px(x - 6, base - 1 - k * 2, (176, 178, 186))
     bk.px(x - 10, y, SUIT[0]); bk.px(x - 9, y, VISOR[0]); bk.px(x - 10, y + 1, SHADOW)
+
+
+CHEESE, CHEESE_L, CHEESE_D, CHEESE_RIND = (246, 204, 70), (255, 228, 120), (210, 164, 40), (196, 120, 30)
+
+
+def _wedge(bk, x, y, w=6, h=4, flip=False):
+    """A wedge of cheese, side-on, sitting on its base at (x, y): pale cut face, a slope of rind
+    along the top edge and a couple of holes."""
+    for j in range(h):
+        span = max(1, int(round(w * (j + 1) / h)))
+        for i in range(span):
+            xx = x + (w - 1 - i if flip else i)
+            yy = y - h + 1 + j
+            c = CHEESE_RIND if i == span - 1 else CHEESE_L if j < h // 2 else CHEESE
+            bk.px(xx, yy, c)
+    if w >= 5:
+        bk.px(x + (w - 3 if flip else 2), y - 1, CHEESE_D)                # holes
+    if w >= 7:
+        bk.px(x + (w - 5 if flip else 4), y - 2, CHEESE_D)
+
+
+def _quarry(bk, x0, y0, x1, y1):
+    """A cheese quarry: an open pit stepping down in oval terraces, each bench's cut face a band
+    of cheese pocked with holes, a yellow digger biting wedges out of the face, a haul ramp up to
+    the rim, a cart of wedges and neat stacks of wedges waiting by the pit. Lit from the west."""
+    s = bk.surf
+    rnd = random.Random(1969)
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    rx, ry = (x1 - x0) / 2, (y1 - y0) / 2
+    levels = 4
+    for k in range(levels):                                            # outer rim to pit floor
+        t = k / levels
+        ex, ey = rx * (1 - t * 0.78), ry * (1 - t * 0.78)
+        ox, oy = cx, cy + ry * t * 0.18                                  # floor sits a bit south
+        for yy in range(int(oy - ey), int(oy + ey) + 1):
+            for xx in range(int(ox - ex), int(ox + ex) + 1):
+                d = ((xx + 0.5 - ox) / ex) ** 2 + ((yy + 0.5 - oy) / ey) ** 2
+                if d > 1:
+                    continue
+                c = _shade(DUST, -10 - 9 * k)
+                # the bench's cut face: a band along the northern rim of each level, seen face-on
+                top = oy - ey * math.sqrt(max(0.0, 1 - ((xx + 0.5 - ox) / ex) ** 2))
+                if yy + 0.5 - top < 2.2 and k > 0:
+                    c = CHEESE_L if yy + 0.5 - top < 1 else CHEESE
+                    if rnd.random() < 0.18:
+                        c = CHEESE_D
+                elif (xx - ox) < -ex * 0.75:
+                    c = _shade(c, -14)                                    # west wall in shadow
+                bk.px(xx, yy, c)
+    for _ in range(int(rx * ry / 16)):                                   # crumbs on the pit floor
+        a, d = rnd.uniform(0, math.tau), math.sqrt(rnd.random()) * 0.3
+        bk.px(cx + math.cos(a) * rx * d, cy + ry * 0.15 + math.sin(a) * ry * d,
+              rnd.choice([CHEESE, CHEESE_D, CHEESE_L]))
+    # haul ramp from the floor up the east side to the rim
+    for k in range(int(rx * 0.9)):
+        xx = cx + 2 + k
+        yy = cy + ry * 0.35 - k * (ry * 0.6) / (rx * 0.9)
+        bk.px(xx, yy, _shade(DUST, 16)); bk.px(xx, yy + 1, _shade(DUST, 6))
+    # the digger on the second bench, bucket in the cheese face
+    dx, dy = int(cx - rx * 0.35), int(cy - ry * 0.25)
+    pygame.draw.rect(s, (40, 40, 44), (dx - 1, dy, 8, 2))                # tracks
+    pygame.draw.rect(s, (236, 184, 30), (dx, dy - 4, 6, 4))              # body
+    pygame.draw.rect(s, (250, 210, 70), (dx, dy - 4, 6, 1))
+    bk.px(dx + 1, dy - 3, (120, 176, 214)); bk.px(dx + 2, dy - 3, (120, 176, 214))   # cab glass
+    pygame.draw.line(s, (200, 150, 20), (dx + 5, dy - 4), (dx + 9, dy - 8))   # boom
+    pygame.draw.line(s, (200, 150, 20), (dx + 9, dy - 8), (dx + 11, dy - 5))  # stick
+    pygame.draw.rect(s, (110, 110, 118), (dx + 10, dy - 5, 3, 2))        # bucket
+    _wedge(bk, dx + 13, dy - 1, 5, 3)                                     # a wedge just cut
+    # the cart on the ramp, piled with wedges
+    kx, ky = int(cx + rx * 0.45), int(cy - ry * 0.05)
+    pygame.draw.rect(s, (150, 152, 160), (kx, ky - 3, 8, 3))
+    pygame.draw.rect(s, (110, 112, 120), (kx, ky - 1, 8, 1))
+    _wedge(bk, kx + 1, ky - 3, 3, 2); _wedge(bk, kx + 4, ky - 3, 3, 2, flip=True)
+    bk.px(kx + 1, ky, (40, 40, 44)); bk.px(kx + 6, ky, (40, 40, 44))
+    # stacked wedges by the rim, east side: a little pyramid of big ones
+    sx, sy = int(x1 + 3), int(cy + 2)
+    for i in range(3):
+        _wedge(bk, sx + i * 7, sy, 7, 5, flip=i % 2 == 1)
+    for i in range(2):
+        _wedge(bk, sx + 3 + i * 7, sy - 5, 7, 5, flip=i % 2 == 0)
+    _wedge(bk, sx + 7, sy - 10, 7, 5)
+    for mx, my, v in ((cx - 2, cy + ry * 0.2, 0), (x1 + 1, cy + 5, 1)):   # two miners
+        bk.px(mx, my, SUIT[0]); bk.px(mx + 1, my, VISOR[v]); bk.px(mx, my + 1, SHADOW)

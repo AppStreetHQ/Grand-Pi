@@ -177,6 +177,8 @@ def _label_spots(track: Track, avoid, font) -> list[tuple[str, float, float]]:
         landmarks.append((a_ - 2, c_ - 10, b_ + 2, c_ + 3))
     if scn.get("base_px"):
         landmarks.append(tuple(scn["base_px"]))
+    if scn.get("quarry_px"):
+        landmarks.append(tuple(scn["quarry_px"]))
     for st in scn.get("stands_px", []) + ([scn["grandstand_px"]] if scn.get("grandstand_px") else []):
         if len(st) == 4:                                    # vertical stand: [x, y0, y1, "v"]
             landmarks.append((st[0] - 1, st[1] - 1, st[0] + 10, st[2] + 1))

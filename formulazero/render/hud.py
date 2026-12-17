@@ -152,6 +152,8 @@ class Hud:
             marks.append((a_ - 2, c_ - 10, b_ + 2, c_ + 3))
         if scn.get("base_px"):
             marks.append(tuple(scn["base_px"]))
+        if scn.get("quarry_px"):
+            marks.append(tuple(scn["quarry_px"]))
         if scn.get("monolith_px"):
             mx_, my_ = scn["monolith_px"]
             marks.append((mx_ - 12, my_ - 15, mx_ + 20, my_ + 8))
