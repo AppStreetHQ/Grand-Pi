@@ -481,7 +481,7 @@ class Race:
             self.emit("teamask", f"{c.code} ASKS TO BE LET PAST {a.code}", (c.number, a.number))
             if a.rng.random() < TEAM_LET_BY:
                 a.let_by = (c.number, self.t + TEAM_LET_FOR_S)
-                self.emit("teamorder", f"TEAM ORDERS: {a.code} TOLD TO LET {c.code} THROUGH",
+                self.emit("teamorder", f"TEAM ORDERS: {c.code} ASKED, {a.code} TOLD TO LET THEM THROUGH",
                           (a.number, c.number))
 
     def _collide(self, c: CarState, a: CarState, where: str, impact: float = 0.5) -> None:

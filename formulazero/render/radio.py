@@ -71,6 +71,7 @@ class Radio:
         self.tyre_moans = 0
         self.airing: tuple | None = None      # (kind, car, other) behind self.current
         self.gaps: list[tuple] = []           # (race t, {number: (car ahead number, interval)})
+        self.follow: dict[int, object] = {}   # asker number -> team-mate told to let them by
         self.pressed_since: dict[int, tuple] = {}   # number -> (car behind number, race t)
 
     def _add(self, kind, car, other=None, every_s=120.0, extra=""):
@@ -109,7 +110,8 @@ class Radio:
             elif e.kind == "teamask" and len(cars) == 2:
                 self._add("teammate", cars[0], cars[1], every_s=0)
             elif e.kind == "teamorder" and len(cars) == 2:
-                self._add("teamorder", cars[0], cars[1], every_s=0)
+                # the answer only goes out right after its request has been heard (below)
+                self.follow[cars[1].number] = cars[0]
             elif e.kind == "chequered" and cars:
                 self._add("win", cars[0], every_s=0)
         self.seen = len(race.events)
@@ -201,8 +203,12 @@ class Radio:
         self._state()
         self._catching()
         race = self.race
-        self.queue = [q for q in self.queue if (race.t - q[0] <= STALE_S or q[1] in ("win", "box"))
-                      and self._still_true(*q[1:4])]
+        keep = [q for q in self.queue if (race.t - q[0] <= STALE_S or q[1] in ("win", "box"))
+                and self._still_true(*q[1:4])]
+        for q in self.queue:
+            if q not in keep and q[1] == "teammate":
+                self.follow.pop(q[2].number, None)    # request never aired: nor does its answer
+        self.queue = keep
         if (self.current and self.airing and now_real - self.shown_at >= 2.0
                 and not self._still_true(*self.airing)):
             self.current = self.airing = None
@@ -217,6 +223,9 @@ class Radio:
                 line = line.replace("{G}", extra)
                 self.current = (car.code, car.entry.team.primary, line, kind in TEAM)
                 self.airing = (kind, car, other)
+                if kind == "teammate" and car.number in self.follow:
+                    mate = self.follow.pop(car.number)   # the pit wall answers the request next
+                    self.queue.insert(0, (race.t, "teamorder", mate, car, ""))
                 self.shown_at = now_real
         if self.current and now_real - self.shown_at > RADIO_MAX_S:
             self.current = self.airing = None
