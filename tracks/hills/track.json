@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "hills",
-  "name": "Hanami GP",
+  "name": "Hanami Hills GP",
   "version": "0.1.0",
   "notes": "Original, fictional figure-eight circuit in rolling hills: the lap crosses itself on a bridge, a twisty run of esses along the top, two long diagonal straights through the crossover and a long back straight into a tight hairpin. Centreline authored as closed Catmull-Rom control points in metres (corner vertices with fillet radii, resampled); S/F line is the first point. geometry.bridge gives the lap-metre spans of the strand on the bridge (over) and the one beneath it (under).",
   "vibe": {
