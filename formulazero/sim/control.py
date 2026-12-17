@@ -209,7 +209,13 @@ class RaceControl:
         self.history.append((self.race.t, mode))
 
     def _cancel_moves(self) -> None:
+        """Moves in progress are off. A car caught alongside the one it was passing tucks back in
+        behind it, so the order stays frozen (two cars level would swap back and forth)."""
         for c in self.race.cars:
+            if c.manoeuvre and c.status == "RUN":
+                a = self.race.car(c.manoeuvre[0])
+                if a.status == "RUN" and abs(c.s - a.s) < 8.0:
+                    c.s = min(c.s, a.s - 1.0)
             c.manoeuvre = None
             c.pass_extra = 0.0
 
