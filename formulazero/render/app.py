@@ -57,6 +57,10 @@ def _texture(renderer, surf, smooth: bool):
     return tex
 
 
+def _overlap(a, b) -> bool:
+    return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+
+
 def _car_surface(body: str, accent: str, helmet: str, scale: float, kind: str = "f1") -> pygame.Surface:
     """Hi-res car sprite, cached on disk (drawing them is slow-ish on the Pi Zero).
     kind "sc" is the Safety Car (a road-going sports coupe), otherwise a race car."""
@@ -132,7 +136,8 @@ class Display:
         self.drawn_at = None
         self.flag_posts = self._flag_posts()
         self.bays = retirement_bays(self.track)
-        self.incidents = Incidents([self.proj.at(i)[:2] for i in range(0, self.track.n, 10)])
+        self.incidents = Incidents([self.proj.at(i)[:2] for i in range(0, self.track.n, 10)],
+                                   avoid=self.hud.radio_rect())
 
     def _park(self, s: float) -> tuple[float, float, float]:
         """Where a stopped car is put: the next retirement bay it could roll to (or the nearest),
@@ -355,10 +360,12 @@ class Display:
         self._layer("tower", tkey, hud.tower_rect(), hud.tower, opaque=True)
         line = hud.ticker_text(now_real)
         self._layer("ticker", line, hud.ticker_rect(), lambda c: hud.ticker_line(c, line))
-        msg = hud.radio_msg(now_real)
+        rp = self.incidents.replay
+        # the radio never draws over the replay inset: if they would meet, it waits
+        clash = rp is not None and _overlap(hud.radio_rect(), hud.replay_rect(rp["box"], (BOX_W, BOX_H)))
+        msg = None if clash else hud.radio_msg(now_real)
         if msg:
             self._layer("radio", msg, hud.radio_rect(), lambda c: hud.radio_line(c, msg))
-        rp = self.incidents.replay
         if rp is not None:
             flash = int(now_real * 2.5) % 2 == 0
             self._layer("replay", (tuple(rp["box"]), flash), hud.replay_rect(rp["box"], (BOX_W, BOX_H)),

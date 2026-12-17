@@ -170,8 +170,9 @@ class Hud:
         return (x - 1, y - 1, self.RADIO_W + 2, self.RADIO_H + 11)
 
     def radio_line(self, c, msg):
-        """Team radio in its own box: a RADIO tag and the driver in team colours, then the line."""
-        code, colour, line = msg
+        """Team radio in its own box: a RADIO tag and the driver in team colours, then the line.
+        A pit-wall message reads TEAM TO <driver>."""
+        code, colour, line, team = msg
         col = hex_rgb(colour)
         x, y = self.radio_xy
         w, h = self.RADIO_W, self.RADIO_H
@@ -195,6 +196,8 @@ class Hud:
         c.text("bold", "RADIO", (14, 14, 28), (x + 6, y), mid=y + 7.5)
         cx = x + 3 + tag_w + 4
         c.rect(col, (cx, y + 3.5, 1.5, 8))
+        if team:
+            cx += c.text("small", "TEAM TO", (170, 170, 200), (cx + 4, y), mid=y + 7.5) + 3
         c.text("code", code, (255, 255, 255), (cx + 4, y), mid=y + 7.5)
         for i, row in enumerate(rows):
             c.text("small", row, (255, 236, 160), (x + 4, y), mid=y + 17.5 + 9 * i)

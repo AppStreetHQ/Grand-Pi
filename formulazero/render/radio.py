@@ -28,10 +28,20 @@ LINES = {
                "{X} FORCED ME OFF THE TRACK!", "OK, {X} WAS JUST QUICKER"],
     "wing": ["FRONT WING'S BROKEN, I'VE GOT UNDERSTEER", "I'VE LOST PART OF THE WING"],
     "floor": ["SOMETHING'S BROKEN, THE CAR FEELS STRANGE", "I THINK THE FLOOR'S DAMAGED"],
-    "box": ["BOX, BOX. NEW NOSE THIS LAP", "BOX THIS LAP, WE'LL CHANGE THE NOSE"],
+    "box": ["BOX! BOX! BOX!", "BOX THIS LAP. WE'LL CHANGE THE NOSE", "BOX, BOX. NEW NOSE READY"],
     "teammate": ["I'M QUICKER THAN {X}. LET ME THROUGH", "TELL {X} TO MOVE OVER",
                  "WHY AM I STUCK BEHIND {X}?"],
-    "teamorder": ["COPY. I'LL LET {X} BY", "UNDERSTOOD. LETTING {X} THROUGH", "FINE. {X} CAN HAVE IT"],
+    "teamorder": ["{X} IS QUICKER. LET THEM THROUGH", "TEAM ORDERS: LET {X} BY THIS LAP",
+                  "PLEASE LET {X} PASS. WE'LL TALK LATER"],
+    # pit wall to driver
+    "push": ["KEEP PUSHING! GAP TO {X} IS {G}", "{X} IS {G} AHEAD AND YOU'RE CATCHING",
+             "GOOD PACE. {X} IS {G} UP THE ROAD"],
+    "defend": ["{X} IS RIGHT BEHIND YOU. DEFEND", "WATCH YOUR MIRRORS, {X} IS CLOSE",
+               "KEEP IT TIDY, {X} IS ON YOUR GEARBOX"],
+    "fastest": ["FASTEST LAP! GREAT JOB", "PURPLE LAP, KEEP IT UP", "THAT'S THE FASTEST LAP OF THE RACE"],
+    "lastlap": ["LAST LAP. BRING IT HOME", "FINAL LAP. NO MISTAKES NOW"],
+    "sc": ["SAFETY CAR, SAFETY CAR. KEEP THE TYRES WARM", "SAFETY CAR DEPLOYED. STAY CLOSE"],
+    "manage": ["WE SEE THE DAMAGE. BRING IT HOME", "DAMAGE CONFIRMED. KEEP IT ON THE ROAD"],
     "held": ["{X} IS SO SLOW IN THE CORNERS", "I CAN'T GET CLOSE IN THE DIRTY AIR",
              "{X} IS ALL OVER THE PLACE"],
     "tyres": ["THESE TYRES ARE GONE, NO GRIP", "REAR TYRES ARE FINISHED", "I'M SLIDING EVERYWHERE"],
@@ -39,7 +49,13 @@ LINES = {
     "failure": ["I'VE LOST POWER! STOPPING THE CAR", "ENGINE'S GONE. I'M STOPPING"],
     "win": ["GET IN THERE! WHAT A RACE!", "YES! YES! WE DID IT!", "THANK YOU EVERYONE, WHAT A CAR!"],
 }
-URGENT = {"hit", "wing", "floor", "box", "crash", "failure", "win", "teammate", "teamorder"}
+URGENT = {"hit", "wing", "floor", "box", "crash", "failure", "win", "teammate", "teamorder", "lastlap",
+          "sc", "manage"}
+TEAM = {"box", "teamorder", "push", "defend", "fastest", "lastlap", "sc", "manage"}   # pit wall speaking
+PUSH_GAIN_S = 0.3         # catching: the gap to the car ahead shrank by this much...
+PUSH_OVER_S = 20.0        # ...over this many race seconds
+DEFEND_S = 15.0           # race seconds with a car under DEFEND_GAP_S behind before warning
+DEFEND_GAP_S = 0.6
 
 
 class Radio:
@@ -54,13 +70,15 @@ class Radio:
         self.held_since: dict[int, tuple] = {}  # number -> (car ahead number, race t)
         self.tyre_moans = 0
         self.airing: tuple | None = None      # (kind, car, other) behind self.current
+        self.gaps: list[tuple] = []           # (race t, {number: (car ahead number, interval)})
+        self.pressed_since: dict[int, tuple] = {}   # number -> (car behind number, race t)
 
-    def _add(self, kind, car, other=None, every_s=120.0):
+    def _add(self, kind, car, other=None, every_s=120.0, extra=""):
         key = (kind, car.number)
         if self.race.t - self.said.get(key, -1e9) < every_s:
             return
         self.said[key] = self.race.t
-        self.queue.append((self.race.t, kind, car, other))
+        self.queue.append((self.race.t, kind, car, other, extra))
 
     def _events(self):
         race = self.race
@@ -74,7 +92,18 @@ class Radio:
             elif e.kind == "overtake" and len(cars) == 2 and self.rng.random() < 0.12:
                 self._add("passed", cars[1], cars[0], every_s=240)
             elif e.kind == "damage" and cars:
-                self._add("wing" if "WING" in e.text else "floor", cars[0], every_s=0)
+                wing = "WING" in e.text
+                self._add("wing" if wing else "floor", cars[0], every_s=0)
+                if not wing:
+                    self._add("manage", cars[0], every_s=300)
+            elif e.kind == "fastest" and cars and self.rng.random() < 0.5:
+                self._add("fastest", cars[0], every_s=300)
+            elif e.kind == "lastlap" and cars:
+                self._add("lastlap", cars[0], every_s=0)
+            elif e.kind == "sc":
+                lead = race.order()[0]
+                if lead.status == RUNNING:
+                    self._add("sc", lead, every_s=0)
             elif e.kind == "dnf" and cars:
                 self._add("crash" if "CRASH" in e.text else "failure", cars[0], every_s=0)
             elif e.kind == "teamask" and len(cars) == 2:
@@ -109,14 +138,57 @@ class Radio:
                         self._add("held", c, a, every_s=900)
             else:
                 self.held_since.pop(c.number, None)
+            self._pressed(c, t)
             if late and c.behind_t < 0.8 and self.tyre_moans < 2 and self.rng.random() < 0.0015:
                 self.tyre_moans += 1
                 self._add("tyres", c, every_s=10_000)
+
+    def _pressed(self, c, t):
+        """A car sitting right on c's gearbox for a while: the pit wall warns c."""
+        b = next((x for x in self.race.cars if x.ahead and x.ahead[0] is c and x.status == RUNNING
+                  and x.ahead[1] < DEFEND_GAP_S), None) if c.behind_t < DEFEND_GAP_S else None
+        if b is None:
+            self.pressed_since.pop(c.number, None)
+            return
+        since = self.pressed_since.get(c.number)
+        if since is None or since[0] != b.number:
+            self.pressed_since[c.number] = (b.number, t)
+        elif t - since[1] > DEFEND_S and self.rng.random() < 0.0005:
+            self._add("defend", c, b, every_s=400)
+
+    def _catching(self):
+        """Every few seconds, note each car's interval to the car ahead; one that has closed in
+        clearly over the last PUSH_OVER_S (and is not yet in the fight) is told to keep pushing."""
+        race = self.race
+        if race.control.neutralised or race.t < 120.0:
+            self.gaps.clear()
+            return
+        if self.gaps and race.t - self.gaps[-1][0] < 5.0:
+            return
+        rows = race.tower()
+        now, prev = {}, None
+        for r in rows:
+            if prev is not None and r["status"] == RUNNING and not r["pit"] and r["interval"] is not None \
+                    and not r["laps_down"]:
+                now[r["number"]] = (prev, r["interval"])
+            prev = r["number"]
+        self.gaps.append((race.t, now))
+        old = next((g for t, g in self.gaps if race.t - t <= PUSH_OVER_S + 2.5), None)
+        self.gaps = [(t, g) for t, g in self.gaps if race.t - t <= PUSH_OVER_S + 2.5]
+        if not old:
+            return
+        for n, (a, gap) in now.items():
+            was = old.get(n)
+            if was and was[0] == a and 0.9 < gap < 3.0 and was[1] - gap >= PUSH_GAIN_S \
+                    and self.rng.random() < 0.3:
+                self._add("push", race.car(n), race.car(a), every_s=400, extra=f"{gap:.1f}S")
 
     @staticmethod
     def _still_true(kind, car, other) -> bool:
         """Being-held-up moans only make sense while the car is still right behind `other`:
         a queued one that is no longer true is dropped, an aired one is taken down."""
+        if kind == "box":                   # the call stands until the car comes in
+            return car.status == RUNNING and car.pit_due and not car.in_pit
         if kind not in ("teammate", "held"):
             return True
         ah = car.ahead
@@ -127,9 +199,10 @@ class Radio:
         """The message to show now, or None: (driver code, team colour hex, text)."""
         self._events()
         self._state()
+        self._catching()
         race = self.race
-        self.queue = [q for q in self.queue if (race.t - q[0] <= STALE_S or q[1] == "win")
-                      and self._still_true(*q[1:])]
+        self.queue = [q for q in self.queue if (race.t - q[0] <= STALE_S or q[1] in ("win", "box"))
+                      and self._still_true(*q[1:4])]
         if (self.current and self.airing and now_real - self.shown_at >= 2.0
                 and not self._still_true(*self.airing)):
             self.current = self.airing = None
@@ -139,9 +212,10 @@ class Radio:
             if urgent or now_real - self.shown_at >= RADIO_GAP_S:
                 q = (urgent or self.queue)[0]
                 self.queue.remove(q)
-                _, kind, car, other = q
+                _, kind, car, other, extra = q
                 line = self.rng.choice(LINES[kind]).replace("{X}", other.code if other else "")
-                self.current = (car.code, car.entry.team.primary, line)
+                line = line.replace("{G}", extra)
+                self.current = (car.code, car.entry.team.primary, line, kind in TEAM)
                 self.airing = (kind, car, other)
                 self.shown_at = now_real
         if self.current and now_real - self.shown_at > RADIO_MAX_S:

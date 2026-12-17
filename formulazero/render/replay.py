@@ -48,22 +48,27 @@ def burst_surface(size_px: int) -> pygame.Surface:
 
 
 class Incidents:
-    def __init__(self, track_points: list[tuple[float, float]]):
+    def __init__(self, track_points: list[tuple[float, float]], avoid: tuple | None = None):
         self.frames: deque = deque()          # (race_t, [(key, x, y, heading)])
         self.bursts: list[tuple[float, float, float]] = []   # (race_t, x, y) in world px
         self.pending: list[float] = []        # contact times waiting for a replay
         self.replay: dict | None = None
         self.seen = 0
-        self.boxes = self._boxes(track_points)
+        self.boxes = self._boxes(track_points, avoid)
 
     @staticmethod
-    def _boxes(pts) -> list[tuple[float, float, int]]:
-        """Candidate inset positions (top-left, world px) with how much circuit each would hide."""
+    def _boxes(pts, avoid=None) -> list[tuple[float, float, int]]:
+        """Candidate inset positions (top-left, world px) with how much circuit each would hide;
+        one that would cover the `avoid` rect (the team radio box) comes last."""
         cands = [(4, 40), (TRACK_W - BOX_W - 4, 4), (TRACK_W - BOX_W - 4, H - BOX_H - 22),
                  (4, H - BOX_H - 22), ((TRACK_W - BOX_W) / 2, 4)]
         out = []
         for x, y in cands:
             n = sum(1 for px, py in pts if x - 6 <= px <= x + BOX_W + 6 and y - 6 <= py <= y + BOX_H + 6)
+            if avoid is not None:
+                ax, ay, aw, ah = avoid
+                if x < ax + aw + 2 and ax < x + BOX_W + 2 and y < ay + ah + 2 and ay < y + BOX_H + 2:
+                    n += 100_000
             out.append((x, y, n))
         return sorted(out, key=lambda b: b[2])
 
