@@ -228,8 +228,6 @@ class _Baker:
             if abs(self.track.curvature[i]) > 1 / 160:
                 col = (220, 40, 50) if (i // 30) % 2 else (240, 240, 240)
                 d.circle(self.surf, col, (x, y), kerb_r)
-        for x, y in self.bays:                       # clear runoff pads for stopped cars
-            d.circle(self.surf, runoff, (x, y), BAY_R)
         for x, y, _ in self.pts:
             d.circle(self.surf, asphalt, (x, y), hw)
         for x, y, _ in self.pts[::3]:
