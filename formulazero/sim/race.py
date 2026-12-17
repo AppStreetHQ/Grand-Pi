@@ -61,7 +61,9 @@ PASS_INSIDE, PASS_OUTSIDE = 0.55, 0.50   # where the two cars run through a corn
 TEAM_ASK_S = 25.0             # race seconds stuck right behind before asking
 TEAM_ASK_GAP_S = 0.9          # "right behind" = the very next car, this close
 TEAM_ASK_EVERY_S = 360.0      # a driver asks again at most this often
-TEAM_LET_BY = 0.30            # chance the request is granted
+TEAM_LET_BY = 0.30            # chance the request is granted...
+TEAM_LET_BY_PODIUM = 0.05     # ...when the car ahead is P2/P3 (nobody gives up a podium lightly)
+# and never from the lead
 TEAM_LET_FOR_S = 45.0         # a granted swap lapses if it hasn't happened by then
 INSIDE_YIELD = 0.20           # an uncovered attacker this close to winning the duel gets through
 LAT_MAX = 0.9                  # furthest across a car drives on purpose (half-widths)
@@ -479,7 +481,9 @@ class Race:
                 continue
             c.asked_at = self.t
             self.emit("teamask", f"{c.code} ASKS TO BE LET PAST {a.code}", (c.number, a.number))
-            if a.rng.random() < TEAM_LET_BY:
+            pos = self.order().index(a) + 1
+            chance = 0.0 if pos == 1 else TEAM_LET_BY_PODIUM if pos <= 3 else TEAM_LET_BY
+            if chance > 0.0 and a.rng.random() < chance:
                 a.let_by = (c.number, self.t + TEAM_LET_FOR_S)
                 self.emit("teamorder", f"TEAM ORDERS: {c.code} ASKED, {a.code} TOLD TO LET THEM THROUGH",
                           (a.number, c.number))
