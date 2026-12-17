@@ -296,14 +296,28 @@ def draw(bk) -> None:
                 bk.px(fx, fy, rnd.choice(fans))
 
     sprites = []
+    # hedgerow oaks: neighbours along a hedge merge into one loose clump (a few trees round a
+    # point, not a cramped line); own RNG so the rest of the scenery stays put
+    orng = random.Random(23)
+    hubs: list[tuple[float, float]] = []
     for x, y in oaks:
-        if free(x, y) and free(x, y - 7):
-            sprites.append((y, "oak", (int(x), int(y))))
+        if any((x - a) ** 2 + (y - b) ** 2 < 14 ** 2 for a, b in hubs):
+            continue
+        hubs.append((x, y))
+        for k in range(orng.randint(3, 5)):
+            tx, ty = (x, y) if k == 0 else (x + orng.uniform(-6, 6), y + orng.uniform(-4, 4))
+            if free(tx, ty) and free(tx, ty - 7) and \
+                    all((tx - sx) ** 2 + (ty - sy) ** 2 >= 9 for sy, kind, (sx, *_) in sprites if kind == "oak"):
+                sprites.append((ty, "oak", (int(tx), int(ty))))
+    def roomy(x, y):
+        """No oak stacked right above or below this one (a cramped column reads as a line)."""
+        return all(not (abs(x - sx) < 2.5 and abs(y - sy) < 6) for sy, kind, (sx, *_) in sprites if kind == "oak")
+
     for _ in range(26):                      # clumps of trees (copses) in the corners of fields
         cx, cy = rnd.uniform(5, TRACK_W - 5), rnd.uniform(8, H - 4)
         for _ in range(rnd.randint(4, 9)):
             x, y = cx + rnd.uniform(-7, 7), cy + rnd.uniform(-5, 5)
-            if free(x, y, 1) and free(x, y - 7, 1):
+            if free(x, y, 1) and free(x, y - 7, 1) and roomy(x, y):
                 sprites.append((y, "oak", (int(x), int(y))))
     if park:
         inf = tuple(infield)
@@ -311,7 +325,7 @@ def draw(bk) -> None:
             cx, cy = rnd.choice(inf)
             for _ in range(rnd.randint(3, 8)):
                 x, y = cx + rnd.uniform(-8, 8), cy + rnd.uniform(-5, 5)
-                if (int(x), int(y)) in infield and free(x, y, 1) and free(x, y - 7, 1):
+                if (int(x), int(y)) in infield and free(x, y, 1) and free(x, y - 7, 1) and roomy(x, y):
                     sprites.append((y, "oak", (int(x), int(y))))
         for k, (x0, x1, y) in enumerate(scn.get("marquees_px", [])):
             sprites.append((y, "marquee", (x0, x1, y, MARQUEE_STRIPES[k % len(MARQUEE_STRIPES)])))
