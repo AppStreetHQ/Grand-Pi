@@ -141,7 +141,7 @@ def draw(bk) -> None:
             plant(gx + math.cos(a) * d, gy + math.sin(a) * d * 0.8, "blossom")
     for x0, y0, x1, y1 in scn.get("woods_px", []):          # soft-edged oval patches of wood
         cx, cy, rx, ry = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2
-        for _ in range((x1 - x0) * (y1 - y0) // 16):
+        for _ in range((x1 - x0) * (y1 - y0) // 30):
             a, d = rnd.uniform(0, 2 * math.pi), math.sqrt(rnd.random()) * rnd.uniform(0.8, 1.05)
             plant(cx + math.cos(a) * rx * d, cy + math.sin(a) * ry * d, "blossom" if rnd.random() < 0.4 else "pine")
     scattered = 0
