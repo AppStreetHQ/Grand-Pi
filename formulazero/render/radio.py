@@ -17,6 +17,7 @@ RADIO_MIN_S = 6.0         # a message stays up at least this long...
 RADIO_MAX_S = 20.0        # ...and at most this long
 STALE_S = 8.0             # don't air things that happened more than this long ago (race seconds)
 HELD_UP_S = 25.0          # race seconds stuck right behind someone before complaining
+HELD_GAP_S = 0.9          # "right behind" = the very next car ahead, this close (seconds)
 TYRES_FROM = 0.65         # fraction of race distance after which tyres can be "gone"
 
 LINES = {
@@ -51,6 +52,7 @@ class Radio:
         self.said: dict = {}                  # (kind, number) -> race time last said
         self.held_since: dict[int, tuple] = {}  # number -> (car ahead number, race t)
         self.tyre_moans = 0
+        self.airing: tuple | None = None      # (kind, car, other) behind self.current
 
     def _add(self, kind, car, other=None, every_s=120.0):
         key = (kind, car.number)
@@ -91,7 +93,7 @@ class Radio:
             if c.pit_due:
                 self._add("box", c, every_s=600)
             ah = c.ahead
-            if ah and ah[1] < 0.9 and ah[0].status == RUNNING:
+            if ah and ah[1] < HELD_GAP_S and ah[0].status == RUNNING:
                 a = ah[0]
                 since = self.held_since.get(c.number)
                 if since is None or since[0] != a.number:
@@ -108,12 +110,26 @@ class Radio:
                 self.tyre_moans += 1
                 self._add("tyres", c, every_s=10_000)
 
+    @staticmethod
+    def _still_true(kind, car, other) -> bool:
+        """Being-held-up moans only make sense while the car is still right behind `other`:
+        a queued one that is no longer true is dropped, an aired one is taken down."""
+        if kind not in ("teammate", "held"):
+            return True
+        ah = car.ahead
+        return (car.status == RUNNING and ah is not None and ah[0] is other
+                and ah[1] < HELD_GAP_S)
+
     def update(self, now_real: float):
         """The message to show now, or None: (driver code, team colour hex, text)."""
         self._events()
         self._state()
         race = self.race
-        self.queue = [q for q in self.queue if race.t - q[0] <= STALE_S or q[1] == "win"]
+        self.queue = [q for q in self.queue if (race.t - q[0] <= STALE_S or q[1] == "win")
+                      and self._still_true(*q[1:])]
+        if (self.current and self.airing and now_real - self.shown_at >= 2.0
+                and not self._still_true(*self.airing)):
+            self.current = self.airing = None
         busy = self.current is not None and now_real - self.shown_at < RADIO_MIN_S
         if self.queue and not busy:
             urgent = [q for q in self.queue if q[1] in URGENT]
@@ -123,7 +139,8 @@ class Radio:
                 _, kind, car, other = q
                 line = self.rng.choice(LINES[kind]).replace("{X}", other.code if other else "")
                 self.current = (car.code, car.entry.team.primary, line)
+                self.airing = (kind, car, other)
                 self.shown_at = now_real
         if self.current and now_real - self.shown_at > RADIO_MAX_S:
-            self.current = None
+            self.current = self.airing = None
         return self.current
