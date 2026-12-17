@@ -190,12 +190,12 @@ def _pond(bk, cx, cy, rx, ry):
         if (x + 1, y) in water:
             c = rnd.choice([(240, 120, 40), (250, 250, 250), (230, 60, 40), (250, 170, 60)])
             bk.px(x, y, c); bk.px(x + 1, y, c)
-    # more koi, from their own RNG so the rest of the scenery stays put: some two-tone (kohaku)
+    # a few more koi in the top pool, from their own RNG so the rest of the scenery stays put
     import random
     krnd = random.Random(int(cx * 1000 + cy))
-    deep = [(x, y) for x, y in cells if all((x + dx, y + dy) in water for dx in (-1, 0, 1, 2)
+    deep = [(x, y) for x, y in cells if y < cy - ry * 0.25 and all((x + dx, y + dy) in water for dx in (-1, 0, 1, 2)
                                              for dy in (-1, 0, 1))]
-    for _ in range(14):
+    for _ in range(5):                                   # a few more, in the top pool
         if not deep:
             break
         x, y = krnd.choice(deep)
