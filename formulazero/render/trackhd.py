@@ -43,24 +43,25 @@ def _style(track: Track) -> dict:
                 runoff=c["runoff"], limit=(168, 172, 184) if light else (150, 154, 172))
 
 
-def _cache_path(track: Track, scale: float) -> list[Path]:
+def _cache_path(track: Track, scale: float, part: str = "") -> list[Path]:
     src = (Path(tracks_dir()) / track.id / "track.json").read_bytes()
     key = hashlib.sha1(src + f"{VERSION}:{scale:.3f}".encode()).hexdigest()[:12]
-    name = f"track_hd_{scale:g}x_{key}.png"
+    name = f"track_hd{part}_{scale:g}x_{key}.png"
     home = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "formulazero"
     return [Path(tracks_dir()) / track.id / name, home / f"{track.id}-{name}"]
 
 
-def track_layer(track: Track, scale: float) -> pygame.Surface:
-    """Transparent (TRACK_W x H) * scale surface with the circuit drawn on it."""
-    paths = _cache_path(track, scale)
+def track_layer(track: Track, scale: float, deck: bool = False) -> pygame.Surface:
+    """Transparent (TRACK_W x H) * scale surface with the circuit drawn on it.
+    deck=True: only a figure-eight's bridge deck (drawn again over cars passing beneath it)."""
+    paths = _cache_path(track, scale, "_deck" if deck else "")
     for p in paths:
         if p.exists():
             try:
                 return pygame.image.load(str(p))
             except pygame.error:
                 pass
-    surf = _draw(track, scale)
+    surf = _draw(track, scale, deck_only=deck)
     for p in paths[::-1]:          # user cache first; the repo copy is written by `bake --hd`
         try:
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -72,14 +73,15 @@ def track_layer(track: Track, scale: float) -> pygame.Surface:
 
 
 def bake_shipped(track: Track, scale: float) -> Path:
-    """Write the cached layer into the track folder (to ship it with the repo)."""
-    surf = _draw(track, scale)
-    p = _cache_path(track, scale)[0]
-    pygame.image.save(surf, str(p))
-    return p
+    """Write the cached layer(s) into the track folder (to ship them with the repo)."""
+    for deck in ((False, True) if track.bridge else (False,)):
+        surf = _draw(track, scale, deck_only=deck)
+        p = _cache_path(track, scale, "_deck" if deck else "")[0]
+        pygame.image.save(surf, str(p))
+    return _cache_path(track, scale)[0]
 
 
-def _draw(track: Track, scale: float) -> pygame.Surface:
+def _draw(track: Track, scale: float, deck_only: bool = False) -> pygame.Surface:
     proj = Projection(track)
     k = scale * SS
     w, h = int(round(TRACK_W * scale)) * SS, int(round(H * scale)) * SS
@@ -147,6 +149,10 @@ def _draw(track: Track, scale: float) -> pygame.Surface:
             for m in range(-pad, ln + pad):
                 kerbed[(a + m) % n] = True
 
+    if deck_only:
+        _deck(s, track, pts, k, hw, style, ring, side_quads)
+        return pygame.transform.smoothscale(s, (w // SS, h // SS))
+
     # runoff (hides the pixel barrier), tarmac, racing line, then kerbs and edge lines on top
     ring(hw + COVER, style["runoff"])
     edge = hw + TARMAC
@@ -160,8 +166,39 @@ def _draw(track: Track, scale: float) -> pygame.Surface:
 
     _start_finish(s, track, proj, k, hw)
     _grid(s, track, proj, k)
+    if track.bridge:
+        _deck(s, track, pts, k, hw, style, ring, side_quads)
     out = pygame.transform.smoothscale(s, (w // SS, h // SS))
     return out
+
+
+PARAPET, PARAPET_D = (206, 204, 196), (120, 118, 112)
+
+
+def _deck(s, track, pts, k, hw, style, ring, side_quads):
+    """A figure-eight's crossover: the strand on the bridge drawn again on top, as a deck with
+    concrete parapets along both sides, casting a soft shadow across the road below."""
+    a, b = track.bridge["over"]
+    mid_lo, mid_hi = a + (b - a) * 0.12, b - (b - a) * 0.12       # where it's actually over the road
+    on = lambda i: track.on_bridge(i)                              # noqa: E731 (samples are 1 m)
+    mid = lambda i: mid_lo <= i <= mid_hi or mid_lo <= i + track.length <= mid_hi   # noqa: E731
+    edge = hw + TARMAC
+    shadow = pygame.Surface(s.get_size(), pygame.SRCALPHA)
+    sw = edge + 1.2
+    for p0, p1 in zip(pts, pts[1:]):                 # one band, offset a little down-right
+        if mid(p0[3]) and mid(p1[3]):
+            q = []
+            for (x, y, hd, _), side in ((p0, -1), (p0, 1), (p1, 1), (p1, -1)):
+                q.append((x - math.sin(hd) * sw * side * k + 1.2 * k, y + math.cos(hd) * sw * side * k + 2.0 * k))
+            pygame.draw.polygon(shadow, (0, 0, 0, 90), q)
+    s.blit(shadow, (0, 0))
+    # bands, not discs, so the deck's ends meet the road without a visible cap
+    side_quads(0, edge, lambda i: style["asphalt"] if on(i) else None)
+    side_quads(0, hw * 0.35, lambda i: style["asphalt_hi"] if on(i) else None)
+    side_quads(0, hw * 0.22, lambda i: _mix(style["asphalt_hi"], style["asphalt"], 0.5) if on(i) else None)
+    side_quads(edge - LIMIT_LINE, edge, lambda i: style["limit"] if on(i) else None)
+    side_quads(edge, edge + 1.3, lambda i: PARAPET_D if mid(i) else None)
+    side_quads(edge, edge + 0.9, lambda i: PARAPET if mid(i) else None)
 
 
 def _mix(a, b, t):

@@ -49,6 +49,9 @@ class Track:
     render: dict
     vibe: dict = field(default_factory=dict)
     pit_lane: dict | None = None
+    # a figure-eight's crossover: lap-metre spans of the strand on the bridge ("over") and the one
+    # running beneath it ("under"); the two may cross there and nowhere else
+    bridge: dict | None = None
     # derived
     xs: list[float] = field(default_factory=list, repr=False)
     ys: list[float] = field(default_factory=list, repr=False)
@@ -74,7 +77,7 @@ class Track:
             control_points=[tuple(p) for p in g["centreline_m"]],
             sector_fracs=d.get("sectors", [0.0, 1 / 3, 2 / 3]), grid=d["grid"],
             default_laps=d.get("default_laps", 50), render=d.get("render", {}),
-            vibe=d.get("vibe", {}), pit_lane=d.get("pit_lane"),
+            vibe=d.get("vibe", {}), pit_lane=d.get("pit_lane"), bridge=g.get("bridge"),
         )
         t.digest = hashlib.sha1(raw).hexdigest()[:16]
         t._build()
@@ -161,6 +164,21 @@ class Track:
                 best = (d, name)
         return best[1] if best else ""
 
+    def on_bridge(self, s: float) -> bool:
+        """Is lap position s on the bridge deck (the strand that crosses over)?"""
+        return self._in_span(s, "over")
+
+    def under_bridge(self, s: float) -> bool:
+        """Is lap position s on the strand that runs under the bridge?"""
+        return self._in_span(s, "under")
+
+    def _in_span(self, s: float, which: str) -> bool:
+        if not self.bridge:
+            return False
+        a, b = self.bridge[which]
+        s, a, b = s % self.length, a % self.length, b % self.length
+        return a <= s <= b if a <= b else (s >= a or s <= b)
+
     def idx(self, s: float) -> int:
         return int(s // DS) % self.n
 
@@ -205,6 +223,9 @@ class Track:
                 arc = min(ib - ia, self.n - (ib - ia))
                 if arc < 150:
                     continue
+                if (self.on_bridge(ia * DS) and self.under_bridge(ib * DS)) or \
+                        (self.under_bridge(ia * DS) and self.on_bridge(ib * DS)):
+                    continue                  # the crossover: one strand passes over the other
                 dd = math.hypot(xa - xb, ya - yb)
                 if dd < worst[0]:
                     worst = (dd, ia, ib)

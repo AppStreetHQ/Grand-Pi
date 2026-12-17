@@ -12,6 +12,7 @@ class TrackTests(unittest.TestCase):
         self.assertIn("harbour", ids)
         self.assertIn("boulevard", ids)
         self.assertIn("airfield", ids)
+        self.assertIn("hills", ids)
         for tid in ids:
             t = load_track(tid)
             self.assertEqual(t.check(), [], tid)
@@ -35,6 +36,20 @@ class TrackTests(unittest.TestCase):
             self.assertGreater(min(p), 20)           # > 72 km/h everywhere
             self.assertLess(max(p), car.v_top + 1e-6)
             self.assertTrue(60 < lap_time(p) < 110, lap_time(p))
+
+
+class BridgeTests(unittest.TestCase):
+    def test_figure_eight_crosses_only_at_its_bridge(self):
+        from formulazero.sim.track import load_track
+        t = load_track("hills")
+        self.assertEqual(t.check(), [])
+        a, b = t.bridge["over"]
+        c, d = t.bridge["under"]
+        self.assertTrue(t.on_bridge((a + b) / 2) and not t.under_bridge((a + b) / 2))
+        self.assertTrue(t.under_bridge((c + d) / 2) and not t.on_bridge((c + d) / 2))
+        # the two strands really do cross: their midpoints are (almost) the same spot
+        i, j = t.idx((a + b) / 2), t.idx((c + d) / 2)
+        self.assertLess(((t.xs[i] - t.xs[j]) ** 2 + (t.ys[i] - t.ys[j]) ** 2) ** 0.5, 5.0)
 
 
 if __name__ == "__main__":

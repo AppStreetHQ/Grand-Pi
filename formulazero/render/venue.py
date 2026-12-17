@@ -31,6 +31,7 @@ CIRCUIT = {
     "riviera": dict(runoff=(138, 140, 148), barrier=(226, 228, 234), asphalt=(56, 58, 66), sheen=(64, 66, 76)),
     "caspian": dict(runoff=(138, 140, 148), barrier=(226, 228, 234), asphalt=(56, 58, 66), sheen=(64, 66, 76)),
     "airfield": dict(runoff=(150, 150, 146), barrier=(220, 222, 228), asphalt=(58, 60, 66), sheen=(66, 68, 74)),
+    "hills": dict(runoff=(150, 152, 146), barrier=(220, 222, 228), asphalt=(58, 60, 68), sheen=(66, 68, 76)),
 }
 DEFAULT_CIRCUIT = CIRCUIT["neon-city"]
 
@@ -148,6 +149,12 @@ def _label_spots(track: Track, avoid, font) -> list[tuple[str, float, float]]:
     if scn.get("chalet_px"):
         chx, chy = scn["chalet_px"]
         landmarks.append((chx - 19, chy - 32, chx + 18, chy + 8))
+    if scn.get("ferris_px"):
+        fx, fy, fr = scn["ferris_px"]
+        landmarks.append((fx - fr - 2, fy - fr - 2, fx + fr + 2, fy + fr + 6))
+    if scn.get("funfair_px"):
+        a_, b_, c_ = scn["funfair_px"]
+        landmarks.append((a_ - 2, c_ - 10, b_ + 2, c_ + 3))
     placed: list[tuple[float, float]] = []
     spots = []
     for name, _, _, apex in track.corners():
@@ -591,12 +598,13 @@ class _Baker:
 
     def bake(self) -> pygame.Surface:
         style = self.scn.get("style", "neon-city")
-        from . import scenery_airfield, scenery_harbour
+        from . import scenery_airfield, scenery_harbour, scenery_hills
         styles = {"neon-city": self.neon_city, "forest": self.forest,
                   "harbour-town": lambda: scenery_harbour.draw(self, "harbour-town"),
                   "riviera": lambda: scenery_harbour.draw(self, "riviera"),
                   "caspian": lambda: scenery_harbour.draw(self, "caspian"),
-                  "airfield": lambda: scenery_airfield.draw(self)}
+                  "airfield": lambda: scenery_airfield.draw(self),
+                  "hills": lambda: scenery_hills.draw(self)}
         styles.get(style, self.neon_city)()
         return self.surf
 

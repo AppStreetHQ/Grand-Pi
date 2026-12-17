@@ -99,6 +99,9 @@ class Display:
         world.blit(pygame.transform.scale(turn_labels(self.track, self.flag_posts), size), (0, 0))
         self.bg_tex = _texture(renderer, world, smooth=False)
         self.bg_tex.blend_mode = 0   # opaque
+        # a figure-eight's bridge deck, drawn again over the cars passing underneath it
+        self.deck_tex = _texture(renderer, track_layer(self.track, scale, deck=True), smooth=False) \
+            if self.track.bridge else None
         self.car_tex = {e.number: _texture(renderer, _car_surface(e.team.primary, e.team.accent, e.driver.helmet, scale), True)
                         for e in self.entries}
         # two frames of the Safety Car, its light bar flashing between them
@@ -248,24 +251,32 @@ class Display:
                 car(self.car_tex[c.number], x, y, hd)
                 box(x + 6, y - 7, 0.5, 5, (200, 200, 200, 255))
                 box(x + 6.5, y - 7, 3, 2.5, (255, 220, 0, 255))
-        # cars on track, back of the field first so leaders draw on top
+        # cars on track, back of the field first so leaders draw on top; on a figure-eight, the
+        # cars passing under the bridge go first and the bridge deck is drawn over them
         order = race.order()
         poses = []
-        for c in reversed(order):
-            if c.status != RUNNING and not (c.status == "FIN" and race.t - (c.finish_time or 0) < 4):
-                continue
-            if c.in_pit:
-                continue   # no pit lane drawn in v1: the car is simply away from the track
-            x, y, hd = pose(c.number, c.s, c.lateral, c.dev_rate, c.v)
-            car(self.car_tex[c.number], x, y, hd)
-            poses.append((c.number, x, y, hd))
         ctl = race.control
-        if ctl.sc_leader is not None:
-            s_sc = race.car(ctl.sc_leader).s + max(45.0, ctl.queue_m)
-            x, y, hd = pose("sc", s_sc, race.line_at(s_sc), 0.0, 30.0)
-            sc_frame = int(race.t * 4) % 2
-            car(self.sc_tex[sc_frame], x, y, hd)
-            poses.append((("sc", sc_frame), x, y, hd))
+        tr = self.track
+        under = (lambda s: tr.under_bridge(s % tr.length)) if self.deck_tex else (lambda s: False)
+        s_sc = race.car(ctl.sc_leader).s + max(45.0, ctl.queue_m) if ctl.sc_leader is not None else None
+        for below in ((True, False) if self.deck_tex else (False,)):
+            for c in reversed(order):
+                if c.status != RUNNING and not (c.status == "FIN" and race.t - (c.finish_time or 0) < 4):
+                    continue
+                if c.in_pit:
+                    continue   # no pit lane drawn in v1: the car is simply away from the track
+                if self.deck_tex and under(c.s) != below:
+                    continue
+                x, y, hd = pose(c.number, c.s, c.lateral, c.dev_rate, c.v)
+                car(self.car_tex[c.number], x, y, hd)
+                poses.append((c.number, x, y, hd))
+            if s_sc is not None and (not self.deck_tex or under(s_sc) == below):
+                x, y, hd = pose("sc", s_sc, race.line_at(s_sc), 0.0, 30.0)
+                sc_frame = int(race.t * 4) % 2
+                car(self.sc_tex[sc_frame], x, y, hd)
+                poses.append((("sc", sc_frame), x, y, hd))
+            if below:
+                self.deck_tex.draw(dstrect=pygame.FRect(ox, oy, self.deck_tex.width, self.deck_tex.height))
         lead = order[0]
         if lead.status == RUNNING:
             x, y, _ = self.proj.at(lead.s, lead.lateral)

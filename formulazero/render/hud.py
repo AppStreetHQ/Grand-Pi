@@ -137,15 +137,25 @@ class Hud:
         pts = [proj.at(i)[:2] for i in range(0, tr.n, 8)]
         hw = proj.half_w + 2
         w, h = self.RADIO_W, self.RADIO_H + 9
+        scn = tr.render.get("scenery", {})
+        marks = []                      # landmarks the box must leave in view (x0, y0, x1, y1)
+        if scn.get("chalet_px"):
+            cx_, cy_ = scn["chalet_px"]
+            marks.append((cx_ - 20, cy_ - 33, cx_ + 20, cy_ + 9))
+        if scn.get("ferris_px"):
+            fx_, fy_, fr_ = scn["ferris_px"]
+            marks.append((fx_ - fr_ - 2, fy_ - fr_ - 2, fx_ + fr_ + 2, fy_ + fr_ + 6))
+        if scn.get("funfair_px"):
+            a_, b_, c_ = scn["funfair_px"]
+            marks.append((a_ - 2, c_ - 10, b_ + 2, c_ + 3))
         best = None
         for y in range(24, 248 - h, 4):
             for x in range(4, TRACK_W - w - 4, 8):
                 near = [(px, py) for px, py in pts if x - hw < px < x + w + hw and y - hw < py < y + h + hw]
                 gs = tr.render.get("scenery", {}).get("grandstand_px")
                 stand = bool(gs) and x < gs[1] + 2 and x + w > gs[0] - 2 and y < gs[2] + 4 and y + h > gs[2] - 12
-                ch = tr.render.get("scenery", {}).get("chalet_px")     # a landmark: keep it in view
-                chalet = bool(ch) and x < ch[0] + 20 and x + w > ch[0] - 20 and y < ch[1] + 9 and y + h > ch[1] - 33
-                key = (len(near) + (50 if stand else 0) + (50 if chalet else 0), (x - 4) + (248 - h - y))
+                landmark = any(x < a1 and x + w > a0 and y < b1 and y + h > b0 for a0, b0, a1, b1 in marks)
+                key = (len(near) + (50 if stand else 0) + (50 if landmark else 0), (x - 4) + (248 - h - y))
                 if best is None or key < best[0]:
                     best = (key, (x, y))
         return best[1]
