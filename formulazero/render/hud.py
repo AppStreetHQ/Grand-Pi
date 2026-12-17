@@ -91,26 +91,35 @@ class Hud:
         self.radio_xy = self._radio_spot()
         self.prev_pos: dict[int, int] = {}
         self.moved: dict[int, tuple[int, float]] = {}   # number -> (+1 up / -1 down, race time)
-        self.tower_surf = None
-        self.tower_at = -1.0
 
     # ------------------------------------------------------------------ banner + ticker
-    def banner(self, surf):
-        name = self.race.track.name.upper()
-        w = self.f.bold.size(name)[0]
-        pygame.draw.rect(surf, (14, 14, 28), (4, 4, w + 9, 15))
-        pygame.draw.rect(surf, self.accent, (4, 4, w + 9, 15), 1)
-        text(surf, self.f.bold, name, (255, 255, 255), (8, 5))
+    # Each piece draws on a hi-res Canvas (see canvas.py) in world coordinates; the display keeps
+    # one texture per piece and redraws it only when what it shows changes.
+    def banner_rect(self):
+        return (0, 0, TRACK_W, 22)
 
-    def ticker_line(self, surf, now_real):
+    def banner(self, c):
+        name = self.race.track.name.upper()
+        w = c.size("code", name)
+        c.rect((14, 14, 28), (4, 4, w + 10, 15))
+        c.rect(self.accent, (4, 4, w + 10, 15), 1)
+        c.text("code", name, (255, 255, 255), (9, 5), mid=11.5)
+
+    def ticker_text(self, now_real) -> str:
         line = self.ticker.update(self.race, now_real)
         if not line:
             lead = self.race.order()[0]
             line = f"LAP {self.race.leader_lap()}/{self.race.laps}  {lead.code} LEADS"
-        w = min(TRACK_W - 12, self.f.small.size(line)[0] + 9)
-        pygame.draw.rect(surf, (14, 14, 28), (4, 252, w, 13))
-        pygame.draw.rect(surf, self.accent2, (4, 252, w, 13), 1)
-        text(surf, self.f.small, line, (120, 240, 255), (8, 253))
+        return line
+
+    def ticker_rect(self):
+        return (0, 248, TRACK_W, 22)
+
+    def ticker_line(self, c, line):
+        w = min(TRACK_W - 12, c.size("small", line) + 10)
+        c.rect((14, 14, 28), (4, 252, w, 13))
+        c.rect(self.accent2, (4, 252, w, 13), 1)
+        c.text("small", line, (120, 240, 255), (9, 253), mid=258.5)
 
     RADIO_W, RADIO_H = 150, 24      # one line of message; two lines add 9 px
     def _radio_spot(self) -> tuple[int, int]:
@@ -139,11 +148,15 @@ class Hud:
                     best = (key, (x, y))
         return best[1]
 
-    def radio_line(self, surf, now_real):
+    def radio_msg(self, now_real):
+        return self.radio.update(now_real)
+
+    def radio_rect(self):
+        x, y = self.radio_xy
+        return (x - 1, y - 1, self.RADIO_W + 2, self.RADIO_H + 11)
+
+    def radio_line(self, c, msg):
         """Team radio in its own box: a RADIO tag and the driver in team colours, then the line."""
-        msg = self.radio.update(now_real)
-        if not msg:
-            return
         code, colour, line = msg
         col = hex_rgb(colour)
         x, y = self.radio_xy
@@ -152,7 +165,7 @@ class Hud:
         words, rows, cur = line.split(), [], ""
         for wd in words:
             t = (cur + " " + wd).strip()
-            if self.f.small.size(t)[0] > w - 8 and cur:
+            if c.size("small", t) > w - 8 and cur:
                 rows.append(cur)
                 cur = wd
             else:
@@ -160,34 +173,33 @@ class Hud:
         rows.append(cur)
         if len(rows) > 2:
             rows = [rows[0], " ".join(rows[1:])]
-        pygame.draw.rect(surf, (14, 14, 28), (x, y, w, h))
-        pygame.draw.rect(surf, col, (x, y, w, h), 1)
-        tag_w = self.f.bold.size("RADIO")[0] + 6
-        pygame.draw.rect(surf, (230, 230, 236), (x + 2, y + 2, tag_w, 9))
-        text(surf, self.f.bold, "RADIO", (14, 14, 28), (x + 5, y + 1))
-        cx = x + 2 + tag_w + 4
-        pygame.draw.rect(surf, col, (cx, y + 3, 2, 7))
-        text(surf, self.f.bold, code, (255, 255, 255), (cx + 4, y + 1))
-        if len(rows) == 1:
-            text(surf, self.f.small, rows[0], (255, 236, 160), (x + 4, y + 12))
-        else:
-            # first line beside the name if it fits, else both below
-            text(surf, self.f.small, rows[0], (255, 236, 160), (x + 4, y + 12))
-            pygame.draw.rect(surf, (14, 14, 28), (x + 1, y + h - 1, w - 2, 10))
-            pygame.draw.rect(surf, col, (x, y, w, h + 9), 1)
-            text(surf, self.f.small, rows[1], (255, 236, 160), (x + 4, y + 21))
+        h = h if len(rows) == 1 else h + 9
+        c.rect((14, 14, 28), (x, y, w, h))
+        c.rect(col, (x, y, w, h), 1)
+        tag_w = c.size("bold", "RADIO") + 6
+        c.rect((230, 230, 236), (x + 3, y + 3, tag_w, 9), radius=1)
+        c.text("bold", "RADIO", (14, 14, 28), (x + 6, y), mid=y + 7.5)
+        cx = x + 3 + tag_w + 4
+        c.rect(col, (cx, y + 3.5, 1.5, 8))
+        c.text("code", code, (255, 255, 255), (cx + 4, y), mid=y + 7.5)
+        for i, row in enumerate(rows):
+            c.text("small", row, (255, 236, 160), (x + 4, y), mid=y + 17.5 + 9 * i)
 
-    def replay_frame(self, surf, pos, size, now_real):
+    def replay_rect(self, pos, size):
+        x, y = round(pos[0]), round(pos[1])
+        return (x - 3, y - 3, size[0] + 6, size[1] + 6)
+
+    def replay_frame(self, c, pos, size, flash: bool):
         """Border and label for the replay inset, with a flashing R."""
         x, y = round(pos[0]), round(pos[1])
         w, h = size
-        pygame.draw.rect(surf, (14, 14, 28), (x - 2, y - 2, w + 4, h + 4), 2)
-        pygame.draw.rect(surf, self.accent, (x - 1, y - 1, w + 2, h + 2), 1)
-        pygame.draw.rect(surf, (14, 14, 28), (x + 2, y + 2, 46, 11))
-        if int(now_real * 2.5) % 2 == 0:
-            pygame.draw.rect(surf, (220, 30, 40), (x + 3, y + 3, 9, 9))
-            text(surf, self.f.bold, "R", (255, 255, 255), (x + 5, y + 3))
-        text(surf, self.f.small, "REPLAY", (255, 255, 255), (x + 15, y + 3))
+        c.rect((14, 14, 28), (x - 2, y - 2, w + 4, h + 4), 2)
+        c.rect(self.accent, (x - 1, y - 1, w + 2, h + 2), 1)
+        c.rect((14, 14, 28), (x + 2, y + 2, 46, 11))
+        if flash:
+            c.rect((220, 30, 40), (x + 3, y + 3, 9, 9), radius=1)
+            c.text("bold", "R", (255, 255, 255), (x + 7.5 - c.size("bold", "R") / 2, y), mid=y + 7.5)
+        c.text("bold", "REPLAY", (255, 255, 255), (x + 15, y), mid=y + 7.5)
 
     # ------------------------------------------------------------------ tower
     def _track_moves(self, rows):
@@ -199,142 +211,149 @@ class Hud:
                 self.moved[n] = (1 if p < old else -1, t)
             self.prev_pos[n] = p
 
-    def tower(self, surf):
-        race = self.race
-        # the tower only changes a few times a second: cache it
-        if self.tower_surf is None or race.t - self.tower_at >= 0.25 or race.finished:
-            self.tower_surf = self._draw_tower()
-            self.tower_at = race.t
-        surf.blit(self.tower_surf, (TRACK_W, 0))
+    def tower_rect(self):
+        return (TRACK_W, 0, W - TRACK_W, H)
 
-    def _draw_tower(self) -> pygame.Surface:
-        race, f = self.race, self.f
+    def tower(self, c):
+        race = self.race
         pw = W - TRACK_W
-        s = pygame.Surface((pw, H))
-        s.fill(PANEL)
-        pygame.draw.line(s, self.accent, (0, 0), (0, H))
+        X = TRACK_W
+        c.fill(PANEL)
+        c.line(self.accent, (X, 0), (X, H), 2)
         rows = race.tower()
         self._track_moves(rows)
         interval = int(race.t // TOGGLE_S) % 2 == 1 and not race.finished
         mode = "INT" if interval else "GAP"
-        text(s, f.small, f"RND {self.round_no} / {self.rounds}", (150, 150, 190), (6, 2))
-        text(s, f.bold, "LAP", WHITE, (6, 10))
-        text(s, f.big, f"{race.leader_lap()}/{race.laps}", YELLOW, (30, 5))
+        c.text("small", f"RND {self.round_no} / {self.rounds}", (150, 150, 190), (X + 6, 0), mid=5)
+        c.text("bold", "LAP", WHITE, (X + 6, 0), mid=15.5)
+        c.text("big", f"{race.leader_lap()}/{race.laps}", YELLOW, (X + 26, 0), mid=14)
         ctl = race.control
         yellow = ctl.neutralised or "Y" in ctl.flags()
         flag = (250, 250, 250) if race.chequered else ((255, 220, 0) if yellow else (40, 220, 90))
-        pygame.draw.rect(s, flag, (pw - 12, 4, 8, 8))
+        c.rect(flag, (X + pw - 12, 4, 8, 8))
         if ctl.neutralised and not race.chequered:
             label = {"VSC": "VSC", "VSC ENDING": "VSC END", "SC": "SC", "SC IN": "SC IN"}[ctl.mode]
-            w = 6 * len(label) + 6
-            pygame.draw.rect(s, (255, 220, 0), (pw - 16 - w, 4, w, 9))
-            text(s, f.bold, label, (10, 10, 10), (pw - 13 - w, 2))
+            w = c.size("bold", label) + 6
+            c.rect((255, 220, 0), (X + pw - 16 - w, 3.5, w, 9), radius=1)
+            c.text("bold", label, (10, 10, 10), (X + pw - 13 - w, 0), mid=8)
         if race.chequered:
-            for k in range(4):
-                for j in range(4):
-                    if (k + j) % 2:
-                        s.set_at((pw - 12 + k * 2, 4 + j * 2), (10, 10, 10))
-        text(s, f.small, mode, (150, 150, 190), (pw - 6, 14), right=True)
-        pygame.draw.line(s, (50, 52, 80), (4, 24), (pw - 4, 24))
+            for a in range(4):
+                for b in range(4):
+                    if (a + b) % 2:
+                        c.rect((10, 10, 10), (X + pw - 12 + a * 2, 4 + b * 2, 2, 2))
+        c.text("small", mode, (150, 150, 190), (X + pw - 5, 0), right=True, mid=19)
+        c.line((50, 52, 80), (X + 4, 24), (X + pw - 4, 24))
         y0, rh = 27, 10
-        last = None
         for r in rows:
             y = y0 + (r["pos"] - 1) * rh
             if y > H - 22:
                 break
             n = r["number"]
+            m = y + 6.5                                  # middle of the row
             mv = self.moved.get(n)
             fresh_up = mv and mv[0] > 0 and race.t - mv[1] < ARROW_S
             if fresh_up:
-                pygame.draw.rect(s, HILITE, (2, y + 2, pw - 4, rh - 1))
+                c.rect(HILITE, (X + 2, y + 2, pw - 4, rh - 1))
             elif r["pos"] % 2 == 0:
-                pygame.draw.rect(s, STRIPE, (2, y + 2, pw - 4, rh - 1))
+                c.rect(STRIPE, (X + 2, y + 2, pw - 4, rh - 1))
             out = r["status"] == DNF
             fg = DIMC if out else WHITE
-            text(s, f.small, f"{r['pos']:>2}", fg, (4, y))
-            pygame.draw.rect(s, hex_rgb(r["colour"]), (19, y + 3, 2, 7))
-            text(s, f.bold, r["code"], fg, (24, y))
+            c.text("monob", f"{r['pos']}", fg, (X + 15, y), right=True, mid=m)
+            c.rect(hex_rgb(r["colour"]), (X + 18, y + 3.5, 1.5, 6))
+            cw = c.text("code", r["code"], fg, (X + 22, y), mid=m)
+            car = race.car(n)
+            c.circle(hex_rgb(car.entry.driver.helmet), (X + 22 + cw + 3.2, m), 1.8)
+            c.circle((0, 0, 0), (X + 22 + cw + 3.2, m), 1.8, 1)
             if r.get("damaged"):
-                pygame.draw.rect(s, (255, 150, 40), (51, y + 4, 2, 5))   # damage marker, clear of the code
+                c.rect((255, 150, 40), (X + 22 + cw + 7, y + 4, 1.5, 5))   # damage marker
             if mv and race.t - mv[1] < ARROW_S:
-                text(s, f.bold if mv[0] > 0 else f.small, "^" if mv[0] > 0 else "v",
-                     GREEN if mv[0] > 0 else RED, (54, y))
+                ax = X + 51
+                if mv[0] > 0:
+                    c.polygon(GREEN, [(ax, m + 1.8), (ax + 4, m + 1.8), (ax + 2, m - 1.8)])
+                else:
+                    c.polygon(RED, [(ax, m - 1.8), (ax + 4, m - 1.8), (ax + 2, m + 1.8)])
             if r["fastest"]:
-                pygame.draw.rect(s, PURPLE, (60, y + 2, 16, 9))
-                text(s, f.bold, "FL", (255, 255, 255), (62, y))
+                c.rect(PURPLE, (X + 58, y + 2.5, 15, 8), radius=1.5)
+                c.text("bold", "FL", (255, 255, 255), (X + 65.5 - c.size("bold", "FL") / 2, y), mid=m)
             if not out:
-                self._sector_blocks(s, race.car(n), 78, y + 4)
+                self._sector_blocks(c, car, X + 77, y + 4)
             g = fmt_gap(r, interval)
             col = RED if out else (ORANGE if r.get("pit") else YELLOW if r["pos"] == 1 else ((160, 160, 180) if r["laps_down"] else (200, 200, 220)))
-            text(s, f.small, g, col, (pw - 6, y), right=True)
-            last = y
-        pygame.draw.line(s, (50, 52, 80), (4, 250), (pw - 4, 250))
+            c.text("small" if g[:1].isalpha() else "mono", g, col, (X + pw - 5, y), right=True, mid=m)
+        c.line((50, 52, 80), (X + 4, 250), (X + pw - 4, 250))
         if race.fastest:
             ft, num, _ = race.fastest
-            pygame.draw.rect(s, PURPLE, (4, 256 + 2, 16, 9))
-            text(s, f.bold, "FL", (255, 255, 255), (6, 256))
-            text(s, f.small, f"{race.car(num).code} {fmt_lap(ft)}", (200, 200, 220), (24, 256))
-        return s
+            c.rect(PURPLE, (X + 4, 257.5, 15, 8), radius=1.5)
+            c.text("bold", "FL", (255, 255, 255), (X + 11.5 - c.size("bold", "FL") / 2, 0), mid=261.5)
+            cw = c.text("code", race.car(num).code, (200, 200, 220), (X + 23, 0), mid=261.5)
+            c.text("mono", fmt_lap(ft), (200, 200, 220), (X + 26 + cw, 0), mid=261.5)
 
-    def _sector_blocks(self, s, c, x, y):
+    def _sector_blocks(self, c, car, x, y):
         """Three small blocks, one per sector (F1 style): white = done, green = the driver's
         personal best, purple = fastest of anyone; dark = not reached yet. The finished lap stays
         up until sector 1 of the next one is done, so its last sector can be seen."""
         best = self.race.best_sector_overall
         # until the first sector of the new lap is done, keep showing the lap just finished
-        shown = c.last_sectors if c.cur_sectors[0] is None and any(c.last_sectors) else c.cur_sectors
+        shown = car.last_sectors if car.cur_sectors[0] is None and any(car.last_sectors) else car.cur_sectors
         for k in range(3):
             t = shown[k]
             if t is None:
                 col = (44, 46, 66)
-            elif best[k] is not None and best[k][1] == c.number and t <= best[k][0] + 1e-9:
+            elif best[k] is not None and best[k][1] == car.number and t <= best[k][0] + 1e-9:
                 col = PURPLE
-            elif c.best_sectors[k] is not None and t <= c.best_sectors[k] + 1e-9:
+            elif car.best_sectors[k] is not None and t <= car.best_sectors[k] + 1e-9:
                 col = SECTOR_GREEN
             else:
                 col = (235, 235, 240)
-            pygame.draw.rect(s, col, (x + k * 4, y, 3, 5))
+            c.rect(col, (x + k * 4.5, y + 0.5, 3.5, 4), radius=0.5)
 
     # ------------------------------------------------------------------ overlays
-    def start_lights(self, surf, lit: int, out: bool):
-        """Five red start lights over the track area. lit = 0..5."""
+    def lights_rect(self):
         bw, bh = 5 * 14 + 10, 22
-        x0, y0 = (TRACK_W - bw) // 2, 110
-        pygame.draw.rect(surf, (12, 12, 16), (x0, y0, bw, bh))
-        pygame.draw.rect(surf, (90, 92, 110), (x0, y0, bw, bh), 1)
+        return ((TRACK_W - bw) // 2, 110, bw, bh)
+
+    def start_lights(self, c, lit: int, out: bool):
+        """Five red start lights over the track area. lit = 0..5."""
+        x0, y0, bw, bh = self.lights_rect()
+        c.rect((12, 12, 16), (x0, y0, bw, bh), radius=2)
+        c.rect((90, 92, 110), (x0, y0, bw, bh), 1, radius=2)
         for k in range(5):
             on = (k < lit) and not out
-            c = (240, 30, 30) if on else (50, 20, 24)
-            pygame.draw.circle(surf, c, (x0 + 12 + k * 14, y0 + 11), 5)
+            col = (240, 30, 30) if on else (50, 20, 24)
+            c.circle(col, (x0 + 12 + k * 14, y0 + 11), 5)
             if on:
-                pygame.draw.circle(surf, (255, 150, 150), (x0 + 11 + k * 14, y0 + 10), 1)
+                c.circle((255, 150, 150), (x0 + 10.5 + k * 14, y0 + 9.5), 1.3)
 
-    def results(self, surf):
-        race, f = self.race, self.f
+    def results_rect(self):
         bw, bh = 220, 150
-        x0, y0 = (TRACK_W - bw) // 2, 50
-        pygame.draw.rect(surf, (12, 12, 24), (x0, y0, bw, bh))
-        pygame.draw.rect(surf, self.accent, (x0, y0, bw, bh), 1)
-        text(surf, f.bold, f"{race.track.name.upper()}  RESULT", (255, 255, 255), (x0 + 8, y0 + 5))
-        text(surf, f.small, f"SEED {race.seed}", DIMC, (x0 + bw - 8, y0 + 5), right=True)
+        return ((TRACK_W - bw) // 2, 50, bw, bh)
+
+    def results(self, c):
+        race = self.race
+        x0, y0, bw, bh = self.results_rect()
+        c.rect((12, 12, 24), (x0, y0, bw, bh), radius=2)
+        c.rect(self.accent, (x0, y0, bw, bh), 1, radius=2)
+        c.text("code", f"{race.track.name.upper()}  RESULT", (255, 255, 255), (x0 + 8, y0 + 5))
+        c.text("small", f"SEED {race.seed}", DIMC, (x0 + bw - 8, y0 + 5), right=True)
         res = race.results()
         for k, r in enumerate(res[:10]):
             y = y0 + 20 + k * 11
-            text(surf, f.small, f"{r['pos']:>2}", WHITE, (x0 + 8, y))
-            pygame.draw.rect(surf, hex_rgb(r["colour"]), (x0 + 22, y + 3, 2, 7))
-            text(surf, f.bold, r["code"], WHITE, (x0 + 27, y))
-            text(surf, f.small, r["team"].upper()[:14], DIMC, (x0 + 52, y))
+            c.text("monob", f"{r['pos']}", WHITE, (x0 + 18, y), right=True)
+            c.rect(hex_rgb(r["colour"]), (x0 + 22, y + 2.5, 1.5, 6))
+            c.text("code", r["code"], WHITE, (x0 + 27, y))
+            c.text("small", r["team"].upper()[:24], DIMC, (x0 + 52, y))
             if r["pos"] == 1:
                 car = race.car(r["number"])
                 m, sec = divmod(car.finish_time, 60)
                 gtxt = f"{int(m)}:{sec:06.3f}"
             else:
                 gtxt = fmt_gap(r)
-            text(surf, f.small, gtxt, (200, 200, 220), (x0 + bw - 30, y), right=True)
-            text(surf, f.bold, f"{r['points']}", YELLOW, (x0 + bw - 8, y), right=True)
+            c.text("small" if gtxt[:1].isalpha() else "mono", gtxt, (200, 200, 220), (x0 + bw - 30, y), right=True)
+            c.text("monob", f"{r['points']}", YELLOW, (x0 + bw - 8, y), right=True)
         if race.fastest:
             ft, num, _ = race.fastest
             y = y0 + bh - 14
-            pygame.draw.rect(surf, PURPLE, (x0 + 8, y + 2, 16, 9))
-            text(surf, f.bold, "FL", (255, 255, 255), (x0 + 10, y))
-            text(surf, f.small, f"{race.car(num).code} {fmt_lap(ft)}", (200, 200, 220), (x0 + 28, y))
+            c.rect(PURPLE, (x0 + 8, y + 2, 15, 8), radius=1.5)
+            c.text("bold", "FL", (255, 255, 255), (x0 + 15.5 - c.size("bold", "FL") / 2, y))
+            cw = c.text("code", race.car(num).code, (200, 200, 220), (x0 + 28, y))
+            c.text("mono", fmt_lap(ft), (200, 200, 220), (x0 + 31 + cw, y))

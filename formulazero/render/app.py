@@ -28,7 +28,8 @@ from ..sim.entities import default_entries
 from ..sim.race import DNF, RUNNING, Race
 from ..sim.track import load_track
 from . import standings
-from .hud import Hud
+from .canvas import Canvas, reset as canvas_reset
+from .hud import Fonts, Hud
 from .sprites import car_hires_pixel, make_car_hires, sc_hires_pixel
 from .trackhd import track_layer
 from .replay import BOX_H, BOX_W, BURST_PX, BURST_S, ZOOM, Incidents, burst_surface
@@ -89,6 +90,7 @@ class Display:
     def prepare(self, renderer, scale: float):
         """Make the textures for this renderer; scale = screen px per world px."""
         self.renderer, self.scale = renderer, scale
+        canvas_reset()
         # Pixel-art venue scaled up (nearest) with the hi-res track surface on top, baked into
         # one opaque screen-size texture: no extra draw or blending per frame on the Pi's GPU.
         size = (round(W * scale), round(H * scale))
@@ -106,8 +108,7 @@ class Display:
         pygame.draw.polygon(tri, (255, 230, 90), [(0, 0), (4, 0), (2, 2)])
         self.lead_tex = _texture(renderer, tri, smooth=False)
         self.burst_tex = _texture(renderer, burst_surface(max(8, round(BURST_PX * scale))), True)
-        self.hud_surf = pygame.Surface((W, H), pygame.SRCALPHA)
-        self.hud_tex = None
+        self.layers: dict = {}       # hi-res HUD pieces: name -> [key, texture, world rect]
         self.hud_at = -1.0
 
     def new_race(self, seed: int | None):
@@ -115,6 +116,8 @@ class Display:
         self.seed = self.race.seed
         print(f"{self.track.name}: {self.race.laps} laps, seed {self.seed}", flush=True)
         self.hud = Hud(self.race, self.round_no, self.champ.total if self.champ else 1)
+        self.layers = {}
+        self.hud_at = -1.0
         self.recorded = False
         self.standings_at = None    # season mode: when the standings screen went up
         self.phase_t = 0.0          # real seconds spent in pre-race
@@ -275,11 +278,13 @@ class Display:
         rt = inc.replay_time(now_real)
         if rt is not None:
             self._draw_replay(rt, ox, oy)
-        # the pixel HUD, redrawn a few times a second
-        if self.hud_tex is None or now_real - self.hud_at >= 1.0 / HUD_HZ or now_real < self.hud_at:
-            self._draw_hud(now_real)
+        # the HUD: hi-res pieces, each redrawn only when what it shows changes
+        if not self.layers or now_real - self.hud_at >= 1.0 / HUD_HZ or now_real < self.hud_at:
+            self._update_hud(now_real)
             self.hud_at = now_real
-        self.hud_tex.draw(dstrect=pygame.FRect(ox, oy, W * k, H * k))
+        for name in self.hud_order:
+            key, tex, (x, y, w, h) = self.layers[name]
+            tex.draw(dstrect=pygame.FRect(ox + x * k, oy + y * k, tex.width, tex.height))
 
     def _burst(self, x: float, y: float, age: float, zoom: float = 1.0):
         """Impact burst centred on (x, y) screen px; age 0..1 over its life: pops, then fades."""
@@ -315,30 +320,56 @@ class Display:
             self._burst((rp["cx"] * k - sx) * ZOOM, (rp["cy"] * k - sy) * ZOOM, age, zoom=ZOOM * 0.8)
         r.set_viewport(None)
 
-    def _draw_hud(self, now_real: float):
-        s = self.hud_surf
-        s.fill((0, 0, 0, 0))
-        race = self.race
-        self.hud.banner(s)
-        self.hud.tower(s)
-        self.hud.ticker_line(s, now_real)
-        self.hud.radio_line(s, now_real)
-        if self.incidents.replay is not None:
-            self.hud.replay_frame(s, self.incidents.replay["box"], (BOX_W, BOX_H), now_real)
+    def _layer(self, name: str, key, rect, draw, opaque: bool = False):
+        """Keep HUD piece `name` (world rect) up to date: redraw it hi-res only if key changed."""
+        self.hud_order.append(name)
+        cur = self.layers.get(name)
+        if cur is not None and cur[0] == key and cur[2] == rect:
+            return
+        k = self.scale
+        x, y, w, h = rect
+        size = (max(1, round(w * k)), max(1, round(h * k)))
+        surf = pygame.Surface(size) if opaque else pygame.Surface(size, pygame.SRCALPHA)
+        if not opaque:
+            surf.fill((0, 0, 0, 0))
+        draw(Canvas(surf, k, x, y))
+        if cur is not None and (cur[1].width, cur[1].height) == size:
+            cur[1].update(surf)
+            tex = cur[1]
+        else:
+            tex = _texture(self.renderer, surf, smooth=False)
+            if opaque:
+                tex.blend_mode = 0
+        self.layers[name] = [key, tex, rect]
+
+    def _update_hud(self, now_real: float):
+        hud, race = self.hud, self.race
+        self.hud_order = []
+        self._layer("banner", race.track.name, hud.banner_rect(), hud.banner)
+        # the tower changes a few times a second at most
+        tkey = (int(race.t * 4), race.finished, race.chequered, race.control.mode)
+        self._layer("tower", tkey, hud.tower_rect(), hud.tower, opaque=True)
+        line = hud.ticker_text(now_real)
+        self._layer("ticker", line, hud.ticker_rect(), lambda c: hud.ticker_line(c, line))
+        msg = hud.radio_msg(now_real)
+        if msg:
+            self._layer("radio", msg, hud.radio_rect(), lambda c: hud.radio_line(c, msg))
+        rp = self.incidents.replay
+        if rp is not None:
+            flash = int(now_real * 2.5) % 2 == 0
+            self._layer("replay", (tuple(rp["box"]), flash), hud.replay_rect(rp["box"], (BOX_W, BOX_H)),
+                        lambda c: hud.replay_frame(c, rp["box"], (BOX_W, BOX_H), flash))
         if self.phase_t < PRE_GRID_S + 5 * LIGHT_STEP_S + 0.6:
             lit = max(0, min(5, int((self.phase_t - PRE_GRID_S) / LIGHT_STEP_S) + 1)) if self.phase_t >= PRE_GRID_S else 0
             out = self.phase_t >= PRE_GRID_S + 5 * LIGHT_STEP_S
-            self.hud.start_lights(s, lit, out)
+            self._layer("lights", (lit, out), hud.lights_rect(), lambda c: hud.start_lights(c, lit, out))
         elif self.standings_at is not None:
             nxt = self.champ.next_round()
-            standings.draw(s, self.hud.f, self.champ, self.hud.accent,
-                           load_track(nxt[1]).name if nxt else None)
+            nxt_name = load_track(nxt[1]).name if nxt else None
+            self._layer("standings", (self.champ.done, nxt_name), (0, 0, W, H),
+                        lambda c: standings.draw(c, self.champ, hud.accent, nxt_name), opaque=True)
         elif race.finished:
-            self.hud.results(s)
-        if self.hud_tex is None:
-            self.hud_tex = _texture(self.renderer, s, smooth=False)
-        else:
-            self.hud_tex.update(s)
+            self._layer("results", race.seed, hud.results_rect(), hud.results)
 
 
 def _scale_for(size: tuple[int, int]) -> float:
@@ -374,7 +405,7 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
     d.prepare(renderer, _scale_for(size))
     clock = pygame.time.Clock()
     paused = False
-    fps_font = d.hud.f.small
+    fps_font = Fonts().small
     hub = web = None
     if web_port:
         from ..web.hub import Hub
@@ -488,7 +519,7 @@ def screenshots(track_id: str, times: list[float], out_dir: str, laps=None, seed
                 real += d.race.dt
                 if int(d.race.t * 50) % 25 == 0:
                     d.hud.ticker.update(d.race, real)   # keep the ticker paced in race time
-        d.hud_tex = None                                  # force a fresh HUD for this frame
+        d.hud_at = -1.0                                   # force a fresh HUD for this frame
         d.draw(real, size)
         p = os.path.join(out_dir, f"{track_id}-{k:02d}-t{int(t)}.png")
         pygame.image.save(renderer.to_surface(), p)
