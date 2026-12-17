@@ -195,6 +195,8 @@ def _label_spots(track: Track, avoid, font) -> list[tuple[str, float, float]]:
     spots = []
     for name, _, _, apex in track.corners():
         inside = 1.0 if track.curvature[apex] > 0 else -1.0
+        if name in scn.get("labels_outside", ()):      # a venue can put a label outside the bend
+            inside = -inside
         img_w, img_h = font.size(name)
         r = max(img_w, img_h) / 2 + 1
         x, y, hd = proj.at(apex)
@@ -208,7 +210,8 @@ def _label_spots(track: Track, avoid, font) -> list[tuple[str, float, float]]:
                 a = math.radians(ang)
                 ux, uy = nx * math.cos(a) + tx_ * math.sin(a), ny * math.cos(a) + ty_ * math.sin(a)
                 cx, cy = x + ux * (hw + dist), y + uy * (hw + dist)
-                if not (img_w / 2 + 3 <= cx <= TRACK_W - img_w / 2 - 3 and 24 + r <= cy <= 232 - r):
+                top = 24 if cx < 110 else 10                 # the venue-name banner is top left
+                if not (img_w / 2 + 3 <= cx <= TRACK_W - img_w / 2 - 3 and top + r <= cy <= 232 - r):
                     continue
                 # the label's backing box must keep clear of the tarmac and kerbs (hw + 1.6) with a
                 # little air: measure from each centreline point to the box, not to a circle
