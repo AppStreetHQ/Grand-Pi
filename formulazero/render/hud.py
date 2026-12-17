@@ -144,7 +144,7 @@ class Hud:
                 gs = tr.render.get("scenery", {}).get("grandstand_px")
                 stand = bool(gs) and x < gs[1] + 2 and x + w > gs[0] - 2 and y < gs[2] + 4 and y + h > gs[2] - 12
                 ch = tr.render.get("scenery", {}).get("chalet_px")     # a landmark: keep it in view
-                chalet = bool(ch) and x < ch[0] + 20 and x + w > ch[0] - 20 and y < ch[1] + 9 and y + h > ch[1] - 27
+                chalet = bool(ch) and x < ch[0] + 20 and x + w > ch[0] - 20 and y < ch[1] + 9 and y + h > ch[1] - 33
                 key = (len(near) + (50 if stand else 0) + (50 if chalet else 0), (x - 4) + (248 - h - y))
                 if best is None or key < best[0]:
                     best = (key, (x, y))

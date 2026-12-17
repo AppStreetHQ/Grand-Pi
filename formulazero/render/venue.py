@@ -147,7 +147,7 @@ def _label_spots(track: Track, avoid, font) -> list[tuple[str, float, float]]:
     landmarks = []                  # scenery features a label mustn't sit on (x0, y0, x1, y1)
     if scn.get("chalet_px"):
         chx, chy = scn["chalet_px"]
-        landmarks.append((chx - 19, chy - 26, chx + 18, chy + 8))
+        landmarks.append((chx - 19, chy - 32, chx + 18, chy + 8))
     placed: list[tuple[float, float]] = []
     spots = []
     for name, _, _, apex in track.corners():
@@ -482,7 +482,7 @@ class _Baker:
         gs = self.scn.get("grandstand_px", [0, 0, -100])
         ch = self.scn.get("chalet_px")
         if ch:                                   # the chalet sits in its own little clearing
-            clearings.append((ch[0], ch[1] - 6, 22))
+            clearings.append((ch[0], ch[1] - 10, 24))
         trees = []
         clear = self.half + 4
         for _ in range(4000):
@@ -534,17 +534,20 @@ class _Baker:
             pygame.draw.rect(s, (60, 70, 90), (wx, y - 5, 3, 3))
         pygame.draw.rect(s, beam, (x - 1, y - 4, 3, 4))                              # door
         # steep slate roof, eaves overhanging, two dormers and a chimney
-        for k in range(10):
-            a, b = x0 - 2 + k, x1 + 1 - k
+        k = 0
+        while True:                                  # rows narrow to a single peak at the ridge
+            a, b = round(x0 - 2 + k * 1.15), round(x1 + 1 - k * 1.15)
             if a > b:
                 break
             pygame.draw.line(s, slate if k % 2 else slate_d, (a, y - 14 - k), (b, y - 14 - k))
+            self.px(a, y - 14 - k, slate_l)          # light verge up the left slope
+            k += 1
         pygame.draw.line(s, slate_l, (x0 - 2, y - 14), (x1 + 1, y - 14))
         for dx in (x0 + 6, x1 - 9):
             pygame.draw.rect(s, wall, (dx, y - 19, 3, 3))
             pygame.draw.line(s, slate_d, (dx - 1, y - 20), (dx + 3, y - 20))
             self.px(dx + 1, y - 18, (250, 220, 140))
-        pygame.draw.rect(s, (120, 112, 104), (x1 - 6, y - 25, 2, 5))
+        pygame.draw.rect(s, (120, 112, 104), (x1 - 9, y - 24, 2, 6))            # chimney
         # long balcony along the first floor, crowded with fans watching the track
         pygame.draw.line(s, beam_l, (x0 - 2, y - 7), (x1 + 1, y - 7))
         pygame.draw.line(s, beam, (x0 - 2, y - 6), (x1 + 1, y - 6))
