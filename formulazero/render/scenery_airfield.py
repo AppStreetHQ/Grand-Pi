@@ -21,6 +21,7 @@ Layout hints from ``render.scenery`` in track.json (world pixels, all optional):
                  tree clumps, paths) instead of farm fields
 ``carparks_px``  [x0, y0, x1, y1] car parks; ``marquees_px`` [x0, x1, y] a big hospitality marquee
 ``helipad_px``   [x, y] a helipad with parked helicopters round it
+``bus_px``       [x, y] a red double-decker spectator bus, side-on (base left corner)
 """
 from __future__ import annotations
 
@@ -239,6 +240,9 @@ def draw(bk) -> None:
         keep.append((x0 - 1, y0 - 1, x1 + 1, y1 + 1))
     for x0, x1, y in scn.get("marquees_px", []):
         keep.append((x0 - 4, y - 19, x1 + 4, y + 3))
+    bus = scn.get("bus_px")
+    if bus:
+        keep.append((bus[0] - 3, bus[1] - 14, bus[0] + 24, bus[1] + 3))
     hp = scn.get("helipad_px")
     if hp:
         keep.append((hp[0] - 30, hp[1] - 16, hp[0] + 34, hp[1] + 14))   # pad + helis + tree room
@@ -344,11 +348,13 @@ def draw(bk) -> None:
                     x += crnd.choice([8, 9, 10])
                 else:
                     x += 4
+    if bus:
+        sprites.append((bus[1], "bus", (int(bus[0]), int(bus[1]))))
     sprites.sort(key=lambda t: t[0])
     for _, kind, a in sprites:
         {"oak": _oak, "bale": _bale, "hangar": _hangar, "tower": _tower,
          "caravan": _caravan, "tent": _tent, "marquee": _marquee, "heli": _heli,
-         "wing": _wing}[kind](bk, *a)
+         "wing": _wing, "bus": _bus}[kind](bk, *a)
 
     for st in stands:
         if len(st) == 4:
@@ -513,6 +519,31 @@ def _heli(bk, x, y, c):
     pygame.draw.line(s, (60, 60, 64), (x - 3, y), (x + 3, y))  # skids
     pygame.draw.line(s, (90, 90, 96), (x - 7, y - 6), (x + 7, y - 6))   # rotor
     bk.px(x, y - 6, (40, 40, 44))
+
+
+def _bus(bk, x, y):
+    """A red double-decker bus parked side-on (the one fans hop on to warm up): two decks of
+    windows, a cream band between them, a door at the front, two wheels. Faces right."""
+    s = bk.surf
+    red, red_d, glass = (200, 30, 40), (150, 20, 30), (150, 190, 215)
+    w, h = 21, 11
+    pygame.draw.rect(s, red, (x, y - h, w, h - 1))
+    pygame.draw.line(s, red_d, (x, y - 2), (x + w - 1, y - 2))           # skirt shadow
+    pygame.draw.line(s, (236, 228, 200), (x, y - 6), (x + w - 1, y - 6))  # cream band
+    for wx in range(x + 2, x + w - 2, 4):                                 # upper deck windows
+        pygame.draw.rect(s, glass, (wx, y - 10, 3, 2))
+    for wx in range(x + 2, x + w - 6, 4):                                 # lower deck windows
+        pygame.draw.rect(s, glass, (wx, y - 5, 3, 2))
+    pygame.draw.rect(s, (60, 64, 72), (x + w - 4, y - 5, 2, 4))          # front door
+    bk.px(x + w - 1, y - 9, glass); bk.px(x + w - 1, y - 4, glass)       # windscreens
+    bk.px(x + w - 1, y - 2, (255, 230, 140))                              # headlamp
+    for cx in (x + 4, x + w - 5):                                         # wheels
+        pygame.draw.rect(s, (28, 28, 32), (cx - 1, y - 1, 3, 2))
+        bk.px(cx, y - 1, (120, 120, 126))
+    rnd = bk.rnd                                                          # a few fans beside it
+    for k in range(5):
+        bk.px(x + w + 2 + k * 2 + rnd.randint(0, 1), y - rnd.randint(0, 1),
+              rnd.choice([(230, 60, 60), (240, 240, 240), (60, 110, 200), (240, 200, 60)]))
 
 
 def _wing(bk, x0, x1, y):

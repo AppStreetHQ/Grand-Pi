@@ -805,6 +805,7 @@
     "track_width_px": 14,
     "scenery": {
       "style": "airfield",
+      "bus_px": [9, 44],
       "accent": "#e8e8f0",
       "accent2": "#d0283c",
       "campsite_px": [
