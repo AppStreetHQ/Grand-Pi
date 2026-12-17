@@ -304,33 +304,31 @@ def _buggy(bk, x, y, hd, k):
 
 def _rover(bk, x, y, hd):
     """A six-wheeled science rover from above, drawn as filled shapes so it reads at any angle:
-    a white body with a blue solar deck, six dark wheels on rockers, a camera mast with a red
-    light, a dish, a shadow to the east and two lines of tyre tracks trailing behind."""
+    a white body around a blue solar deck, six chunky dark wheels, a camera mast with a red
+    light at the front, a soft shadow to the east and tyre tracks trailing behind."""
     s = bk.surf
-    cx, cy = math.cos(hd), math.sin(hd)
+    hd = round(hd / (math.pi / 2)) * (math.pi / 2)    # square to the pixel grid: crisp wheels
+    cx, cy = round(math.cos(hd)), round(math.sin(hd))
     nx, ny = -cy, cx
-    _tracks(bk, x, y, cx, cy, nx, ny, 3.2, 60)
+    _tracks(bk, x, y, cx, cy, nx, ny, 4.2, 60, 4.0)
+    k = 1.35                                                               # a size up (Nige)
 
     def P(a, b):
-        return (x + cx * a + nx * b, y + cy * a + ny * b)
+        return (x + (cx * a + nx * b) * k, y + (cy * a + ny * b) * k)
 
     def quad(a0, a1, b0, b1, col, dx=0.0, dy=0.0):
         pts = [P(a0, b0), P(a1, b0), P(a1, b1), P(a0, b1)]
         pygame.draw.polygon(s, col, [(px + dx, py + dy) for px, py in pts])
-    quad(-5, 5, -4, 4, SHADOW, 2.0, 1.5)                                   # shadow
-    for a in (-3.6, 0, 3.6):                                               # wheels
-        for b in (-3.6, 2.6):
-            quad(a - 1.1, a + 1.1, b, b + 1.0, (34, 34, 38))
-    quad(-4.2, 4.2, -2.6, 2.6, (226, 228, 234))                            # body
-    quad(-3.6, 1.6, -2.0, 2.0, (40, 60, 130))                              # solar deck
-    for a in (-2.4, -0.9, 0.6):
-        quad(a, a + 0.3, -2.0, 2.0, (90, 120, 190))                        # panel lines
-    quad(2.4, 4.0, -1.2, 1.2, (196, 198, 206))                             # front instrument box
-    mx, my = P(3.2, 1.6)                                                   # mast and camera head
+    quad(-4.6, 4.6, -3.6, 3.6, _shade(DUST, -34), 2.0, 1.5)               # shadow
+    for a in (-3.4, 0, 3.4):                                               # wheels, with gaps
+        for b in (-3.9, 2.4):
+            quad(a - 0.9, a + 0.9, b, b + 1.5, (28, 28, 32))
+    quad(-4.0, 4.0, -2.5, 2.5, (236, 238, 244))                            # body
+    quad(-3.2, 1.4, -1.7, 1.7, (44, 70, 150))                              # solar deck
+    quad(2.2, 3.8, -1.0, 1.0, (180, 184, 194))                             # instrument box
+    mx, my = P(3.0, 1.8)                                                   # camera mast head
     pygame.draw.circle(s, (250, 250, 252), (round(mx), round(my)), 1)
-    bk.px(mx, my, (230, 60, 60))
-    dx_, dy_ = P(-3.0, -1.4)                                               # dish
-    pygame.draw.circle(s, (246, 246, 250), (round(dx_), round(dy_)), 1)
+    bk.px(mx, my, (230, 50, 50))
 
 def _monolith(bk, x, y):
     """A tall black slab standing on the regolith (side-on, like the venues' other tall things),
@@ -455,28 +453,62 @@ def _quarry(bk, x0, y0, x1, y1):
         xx = cx + 2 + k
         yy = cy + ry * 0.35 - k * (ry * 0.6) / (rx * 0.9)
         bk.px(xx, yy, _shade(DUST, 16)); bk.px(xx, yy + 1, _shade(DUST, 6))
-    # the digger on the second bench, bucket in the cheese face
-    dx, dy = int(cx - rx * 0.35), int(cy - ry * 0.25)
-    pygame.draw.rect(s, (40, 40, 44), (dx - 1, dy, 8, 2))                # tracks
-    pygame.draw.rect(s, (236, 184, 30), (dx, dy - 4, 6, 4))              # body
-    pygame.draw.rect(s, (250, 210, 70), (dx, dy - 4, 6, 1))
-    bk.px(dx + 1, dy - 3, (120, 176, 214)); bk.px(dx + 2, dy - 3, (120, 176, 214))   # cab glass
-    pygame.draw.line(s, (200, 150, 20), (dx + 5, dy - 4), (dx + 9, dy - 8))   # boom
-    pygame.draw.line(s, (200, 150, 20), (dx + 9, dy - 8), (dx + 11, dy - 5))  # stick
-    pygame.draw.rect(s, (110, 110, 118), (dx + 10, dy - 5, 3, 2))        # bucket
-    _wedge(bk, dx + 13, dy - 1, 5, 3)                                     # a wedge just cut
-    # the cart on the ramp, piled with wedges
-    kx, ky = int(cx + rx * 0.45), int(cy - ry * 0.05)
-    pygame.draw.rect(s, (150, 152, 160), (kx, ky - 3, 8, 3))
-    pygame.draw.rect(s, (110, 112, 120), (kx, ky - 1, 8, 1))
-    _wedge(bk, kx + 1, ky - 3, 3, 2); _wedge(bk, kx + 4, ky - 3, 3, 2, flip=True)
-    bk.px(kx + 1, ky, (40, 40, 44)); bk.px(kx + 6, ky, (40, 40, 44))
-    # stacked wedges by the rim, east side: a little pyramid of big ones
-    sx, sy = int(x1 + 3), int(cy + 2)
-    for i in range(3):
-        _wedge(bk, sx + i * 7, sy, 7, 5, flip=i % 2 == 1)
-    for i in range(2):
-        _wedge(bk, sx + 3 + i * 7, sy - 5, 7, 5, flip=i % 2 == 0)
-    _wedge(bk, sx + 7, sy - 10, 7, 5)
-    for mx, my, v in ((cx - 2, cy + ry * 0.2, 0), (x1 + 1, cy + 5, 1)):   # two miners
+    # a scoop buggy parked at the pit's west rim, a wedge in its raised scoop
+    _scoop_buggy(bk, int(x0 - 2), int(y1 + 4))
+    # classic wedges lined up on a pallet by the east rim, ready for collection
+    px_, py_ = int(x1 - 6), int(cy + ry * 0.75)
+    pygame.draw.rect(s, (150, 110, 60), (px_ - 1, py_ + 1, 46, 2))            # pallet
+    pygame.draw.line(s, (110, 80, 44), (px_ - 1, py_ + 2), (px_ + 44, py_ + 2))
+    for k in range(3):
+        _classic_wedge(bk, px_ + k * 15, py_, flip=k == 1)
+    for mx, my, v in ((cx - 2, cy + ry * 0.2, 0), (x1 + 2, cy + ry * 0.55 - 9, 1)):   # two miners
         bk.px(mx, my, SUIT[0]); bk.px(mx + 1, my, VISOR[v]); bk.px(mx, my + 1, SHADOW)
+
+
+def _classic_wedge(bk, x, y, flip=False):
+    """A big classic wedge of cheese, side-on (13 x 8), base at (x, y): a pale triangular face
+    full of round holes, an orange rind along the sloping top, a darker underside."""
+    w, h = 13, 8
+    for j in range(h):
+        span = max(1, int(round(w * (j + 1) / h)))
+        for i in range(span):
+            xx = x + (w - 1 - i if flip else i)
+            yy = y - h + 1 + j
+            if i >= span - 1:
+                c = CHEESE_RIND
+            elif j == h - 1:
+                c = CHEESE_D
+            else:
+                c = CHEESE_L if i < span * 0.35 else CHEESE
+            bk.px(xx, yy, c)
+    for hx, hy in ((2, -2), (5, -1), (3, -4), (7, -2), (9, -1)):         # round holes
+        hx = w - 1 - hx if flip else hx
+        bk.px(x + hx, y + hy, CHEESE_D)
+        bk.px(x + hx + (1 if not flip else -1), y + hy, _shade(CHEESE_D, 30))
+    for i in range(w + 1):                                                # shadow east
+        bk.px(x + 1 + i, y + 1, SHADOW)
+
+
+def _scoop_buggy(bk, x, y):
+    """A cheese-scoop buggy, side-on, facing right (x, y = ground under its middle): a white
+    work body with an orange stripe, three big wheels, an astronaut at the controls, a lamp on a
+    mast and a big front scoop held up with a wedge in it."""
+    s = bk.surf
+    for i in range(24):                                                   # shadow east
+        bk.px(x - 8 + i, y + 2, SHADOW)
+    pygame.draw.rect(s, (232, 234, 240), (x - 9, y - 7, 17, 5))          # body
+    pygame.draw.rect(s, (255, 130, 30), (x - 9, y - 5, 17, 1))           # stripe
+    pygame.draw.rect(s, (176, 178, 188), (x - 9, y - 3, 17, 1))
+    for wx in (-6, 0, 6):                                                 # wheels
+        pygame.draw.circle(s, (30, 30, 34), (x + wx, y - 1), 3)
+        pygame.draw.circle(s, (110, 110, 118), (x + wx, y - 1), 1)
+    pygame.draw.rect(s, SUIT[0], (x - 5, y - 10, 3, 3))                  # driver
+    bk.px(x - 3, y - 9, VISOR[0])
+    pygame.draw.line(s, (120, 122, 130), (x - 8, y - 7), (x - 8, y - 12))  # lamp mast
+    bk.px(x - 8, y - 13, (255, 140, 40))
+    pygame.draw.line(s, (80, 82, 90), (x + 7, y - 6), (x + 11, y - 11), 2)   # scoop arm
+    pygame.draw.polygon(s, (150, 152, 162), [(x + 10, y - 15), (x + 18, y - 15), (x + 17, y - 10), (x + 11, y - 10)])
+    pygame.draw.line(s, (196, 198, 206), (x + 10, y - 15), (x + 18, y - 15))
+    for j, span in enumerate((2, 4, 6)):                                  # wedge in the scoop
+        for i in range(span):
+            bk.px(x + 11 + i, y - 18 + j, CHEESE_RIND if i == span - 1 else CHEESE)
