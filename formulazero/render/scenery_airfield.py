@@ -245,7 +245,7 @@ def draw(bk) -> None:
         keep.append((bus[0] - 3, bus[1] - 14, bus[0] + 24, bus[1] + 3))
     hp = scn.get("helipad_px")
     if hp:
-        keep.append((hp[0] - 30, hp[1] - 16, hp[0] + 34, hp[1] + 14))   # pad + helis + tree room
+        keep.append((hp[0] - 37, hp[1] - 16, hp[0] + 34, hp[1] + 14))   # pad + helis + tree room
 
     placed: list[tuple[float, float, float, float]] = []   # props already put down
 
@@ -318,7 +318,7 @@ def draw(bk) -> None:
         if hp:
             # one on each corner, tails and rotors clear of the pad (radius 9 plus its rim)
             cols = [(30, 32, 40), (180, 30, 40), (220, 222, 228), (30, 70, 140)]
-            for k, (dx, dy) in enumerate(((-17, -6), (22, -6), (-17, 11), (22, 11))):
+            for k, (dx, dy) in enumerate(((-17, -6), (22, -6), (-23, 12), (22, 11))):
                 sprites.append((hp[1] + dy, "heli", (hp[0] + dx, hp[1] + dy, cols[k])))
     if wing:
         sprites.append((wing[2], "wing", tuple(wing)))
