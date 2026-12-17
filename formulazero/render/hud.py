@@ -70,6 +70,8 @@ class Ticker:
             while self.seen < len(race.events):
                 ev = race.events[self.seen]
                 self.seen += 1
+                if ev.kind == "teamask":
+                    continue           # heard on the team radio instead
                 if race.t - ev.t <= TICKER_STALE_S or ev.kind in ("chequered", "result", "dnf"):
                     self.current, self.shown_at = ev.text, now_real
                     break

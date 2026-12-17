@@ -31,6 +31,7 @@ LINES = {
     "box": ["BOX, BOX. NEW NOSE THIS LAP", "BOX THIS LAP, WE'LL CHANGE THE NOSE"],
     "teammate": ["I'M QUICKER THAN {X}. LET ME THROUGH", "TELL {X} TO MOVE OVER",
                  "WHY AM I STUCK BEHIND {X}?"],
+    "teamorder": ["COPY. I'LL LET {X} BY", "UNDERSTOOD. LETTING {X} THROUGH", "FINE. {X} CAN HAVE IT"],
     "held": ["{X} IS SO SLOW IN THE CORNERS", "I CAN'T GET CLOSE IN THE DIRTY AIR",
              "{X} IS ALL OVER THE PLACE"],
     "tyres": ["THESE TYRES ARE GONE, NO GRIP", "REAR TYRES ARE FINISHED", "I'M SLIDING EVERYWHERE"],
@@ -38,7 +39,7 @@ LINES = {
     "failure": ["I'VE LOST POWER! STOPPING THE CAR", "ENGINE'S GONE. I'M STOPPING"],
     "win": ["GET IN THERE! WHAT A RACE!", "YES! YES! WE DID IT!", "THANK YOU EVERYONE, WHAT A CAR!"],
 }
-URGENT = {"hit", "wing", "floor", "box", "crash", "failure", "win"}
+URGENT = {"hit", "wing", "floor", "box", "crash", "failure", "win", "teammate", "teamorder"}
 
 
 class Radio:
@@ -76,6 +77,10 @@ class Radio:
                 self._add("wing" if "WING" in e.text else "floor", cars[0], every_s=0)
             elif e.kind == "dnf" and cars:
                 self._add("crash" if "CRASH" in e.text else "failure", cars[0], every_s=0)
+            elif e.kind == "teamask" and len(cars) == 2:
+                self._add("teammate", cars[0], cars[1], every_s=0)
+            elif e.kind == "teamorder" and len(cars) == 2:
+                self._add("teamorder", cars[0], cars[1], every_s=0)
             elif e.kind == "chequered" and cars:
                 self._add("win", cars[0], every_s=0)
         self.seen = len(race.events)
@@ -100,9 +105,7 @@ class Radio:
                     self.held_since[c.number] = (a.number, t)
                 elif t - since[1] > HELD_UP_S and t > 90.0:
                     mate = a.entry.team is c.entry.team or a.entry.team.name == c.entry.team.name
-                    if mate and c.entry.driver.pace > a.entry.driver.pace:
-                        self._add("teammate", c, a, every_s=360)
-                    elif not mate and self.rng.random() < 0.01:
+                    if not mate and self.rng.random() < 0.01:   # team-mates: see the sim's team orders
                         self._add("held", c, a, every_s=900)
             else:
                 self.held_since.pop(c.number, None)

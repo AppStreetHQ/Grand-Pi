@@ -56,6 +56,13 @@ WEAVE_CURV = 1 / 250           # only where the track is fairly straight
 LANE_HOLD_MAX_S = 25.0         # race time by which everyone has left their grid lane
 SLIDE_MAX = 0.20               # sideways metres per metre travelled at most (~11 degrees)
 PASS_INSIDE, PASS_OUTSIDE = 0.55, 0.50   # where the two cars run through a corner pass
+# team orders: a driver stuck right behind a slower team-mate asks to be let by; the one ahead
+# (or the pit wall) agrees some of the time, and then lets the team-mate through on the road
+TEAM_ASK_S = 25.0             # race seconds stuck right behind before asking
+TEAM_ASK_GAP_S = 0.9          # "right behind" = the very next car, this close
+TEAM_ASK_EVERY_S = 360.0      # a driver asks again at most this often
+TEAM_LET_BY = 0.30            # chance the request is granted
+TEAM_LET_FOR_S = 45.0         # a granted swap lapses if it hasn't happened by then
 INSIDE_YIELD = 0.20           # an uncovered attacker this close to winning the duel gets through
 LAT_MAX = 0.9                  # furthest across a car drives on purpose (half-widths)
 AVOID_DEV = 0.7                # swerve round a car spinning in front
@@ -158,6 +165,9 @@ class CarState:
     wing: float = 0.0              # front wing damage 0..1 (repairable in the pits)
     body: float = 0.0              # floor / suspension damage 0..1 (not repairable)
     pit_due: bool = False
+    held: tuple | None = None      # (number of the car right ahead, race t since) for team orders
+    asked_at: float = -math.inf    # last time this driver asked to be let past a team-mate
+    let_by: tuple | None = None    # (team-mate number, until): told to let them through
     pit_until: float | None = None  # in the pits until this time
     pits: int = 0
 
@@ -444,6 +454,36 @@ class Race:
             if a.rng.random() < 0.5 + 0.4 * da.raciness:
                 self._collide(c, a, z.name, impact=0.3 + 0.4 * c.rng.random())
 
+    def _team_orders(self, running: list) -> None:
+        """A driver held up right behind a team-mate for a while, who is genuinely quicker (better
+        driver, car no more damaged), asks to be let through; TEAM_LET_BY of the time the team-mate
+        is told to, and does so on the road (no defending, it lifts once they're close)."""
+        neutral = self.control.neutralised
+        for c in running:
+            if c.let_by and self.t >= c.let_by[1]:
+                c.let_by = None
+            ah = c.ahead
+            if neutral or not ah or ah[1] >= TEAM_ASK_GAP_S or ah[0].status != RUNNING:
+                c.held = None
+                continue
+            a = ah[0]
+            if not c.held or c.held[0] != a.number:
+                c.held = (a.number, self.t)
+                continue
+            if (self.t - c.held[1] < TEAM_ASK_S or self.t - c.asked_at < TEAM_ASK_EVERY_S
+                    or self.t < 90.0 or a.let_by):
+                continue
+            mate = c.entry.team is a.entry.team or c.entry.team.name == a.entry.team.name
+            if not mate or c.entry.driver.pace <= a.entry.driver.pace \
+                    or c.wing + c.body > a.wing + a.body + 0.05:
+                continue
+            c.asked_at = self.t
+            self.emit("teamask", f"{c.code} ASKS TO BE LET PAST {a.code}", (c.number, a.number))
+            if a.rng.random() < TEAM_LET_BY:
+                a.let_by = (c.number, self.t + TEAM_LET_FOR_S)
+                self.emit("teamorder", f"TEAM ORDERS: {a.code} TOLD TO LET {c.code} THROUGH",
+                          (a.number, c.number))
+
     def _collide(self, c: CarState, a: CarState, where: str, impact: float = 0.5) -> None:
         """c runs into a. Each car is probably damaged (wing, floor, suspension); bad damage ends
         the race there and then, a broken nose brings the car in, and both lose time."""
@@ -691,6 +731,12 @@ class Race:
                 if dist > L / 2 or gap_t > ATTACK_S:
                     continue
                 lapping = c.s > a.s + L / 2      # c is a lap (or more) ahead of a: blue flags
+                lb = a.let_by
+                if (not lapping and lb and lb[0] == c.number and self.t < lb[1]
+                        and dist < min_gap * 1.5 and self.control.can_overtake(c, a)):
+                    a.let_by = None              # team orders: a lifts and lets its team-mate by
+                    self._begin_pass(c, a, dist)
+                    continue
                 if lapping:
                     if dist < min_gap * 1.5 and self.control.can_overtake(c, a) and a.rng.random() < 0.25:
                         self._begin_pass(c, a, dist)
@@ -744,6 +790,7 @@ class Race:
                     b -= 1
 
         self.control.update()
+        self._team_orders(running)
 
         # 5. overtakes = race-order swaps among running cars
         if self.t >= self._next_sample:
