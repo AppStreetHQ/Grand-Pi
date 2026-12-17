@@ -155,6 +155,9 @@ class Hud:
         if scn.get("monolith_px"):
             mx_, my_ = scn["monolith_px"]
             marks.append((mx_ - 12, my_ - 15, mx_ + 20, my_ + 8))
+        if scn.get("rocket_px"):
+            rx_, ry_ = scn["rocket_px"]
+            marks.append((rx_ - 12, ry_ - 34, rx_ + 12, ry_ + 6))
         best = None
         for y in range(24, 248 - h, 4):
             for x in range(4, TRACK_W - w - 4, 8):

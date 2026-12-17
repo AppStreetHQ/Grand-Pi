@@ -183,6 +183,9 @@ def _label_spots(track: Track, avoid, font) -> list[tuple[str, float, float]]:
     if scn.get("monolith_px"):
         mx_, my_ = scn["monolith_px"]
         landmarks.append((mx_ - 12, my_ - 15, mx_ + 20, my_ + 8))
+    if scn.get("rocket_px"):
+        rx_, ry_ = scn["rocket_px"]
+        landmarks.append((rx_ - 12, ry_ - 34, rx_ + 12, ry_ + 6))
     placed: list[tuple[float, float]] = []
     spots = []
     for name, _, _, apex in track.corners():

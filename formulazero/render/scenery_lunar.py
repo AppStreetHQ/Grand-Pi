@@ -11,6 +11,7 @@ Hints in track.json render.scenery (all in 480x270 map px):
 ``maria_px``     [[x, y, rx, ry], ...] darker, smoother mare plains
 ``base_px``      [x0, y0, x1, y1] the moon base: domes, modules, solar arrays, a dish
 ``pad_px``       [x, y, r] a landing pad with a lander parked on it
+``rocket_px``    [x, y] a retro rocket standing on its fins, side-on (base centre), on a launch pad
 ``rovers_px``    [[x, y, heading_deg], ...] rovers, each trailing tyre tracks behind it
 ``monolith_px``  [x, y] a black monolith (base centre) with astronauts round it
 ``stands_px``    extra grandstands as in the airfield style: [x0, x1, y] or [x, y0, y1, "v"]
@@ -67,6 +68,9 @@ def draw(bk) -> None:
     pad = scn.get("pad_px")
     if pad:
         keep.append((pad[0] - pad[2] - 3, pad[1] - pad[2] - 3, pad[0] + pad[2] + 3, pad[1] + pad[2] + 3))
+    rocket = scn.get("rocket_px")
+    if rocket:
+        keep.append((rocket[0] - 12, rocket[1] - 36, rocket[0] + 24, rocket[1] + 8))
     mono = scn.get("monolith_px")
     if mono:
         keep.append((mono[0] - 14, mono[1] - 20, mono[0] + 24, mono[1] + 9))
@@ -117,6 +121,8 @@ def draw(bk) -> None:
         _rover(bk, x, y, math.radians(hd))
     if mono:
         _monolith(bk, *mono)
+    if rocket:
+        _rocket(bk, *rocket)
 
     # ------------------------------------------------------------------ crowd and furniture
     # spectators in spacesuits: white specks, a few with a coloured visor or suit stripe
@@ -292,3 +298,47 @@ def _monolith(bk, x, y):
         bk.px(x + ax, y + ay, SUIT[rnd.randrange(3)])
         bk.px(x + ax + 1, y + ay, VISOR[v])
         bk.px(x + ax, y + ay + 1, SHADOW)
+
+
+def _rocket(bk, x, y):
+    """A 1950s-style rocket standing on three fins, seen side-on: a cream body with a red nose
+    and red fins, a porthole, rivet bands and a nozzle, on a scorched pad, its shadow thrown east."""
+    s = bk.surf
+    pygame.draw.ellipse(s, (92, 92, 94), (x - 11, y - 3, 23, 7))           # scorched launch pad
+    pygame.draw.ellipse(s, (172, 172, 168), (x - 11, y - 3, 23, 7), 1)
+    for k in range(26):                                                   # long shadow, low sun
+        w = 3 if k < 18 else 2 if k < 24 else 1
+        for j in range(w):
+            bk.px(x + 5 + k, y + 1 - j, _mix(_shade(DUST, -48), DUST_D, k / 34))
+    cream, cream_l, cream_d = (238, 230, 206), (252, 248, 232), (196, 186, 160)
+    red, red_l, red_d = (210, 40, 46), (238, 84, 80), (150, 24, 32)
+    top, base = y - 33, y - 6                                             # the body's extent
+    for yy in range(top, base + 1):                                       # pointed nose, fat body
+        r = yy - top
+        if r < 11:
+            half = 0.4 + 3.4 * (r / 11) ** 0.55                           # ogive nose cone
+        else:
+            t = (r - 11) / (base - top - 11)
+            half = 3.8 + 0.5 * math.sin(math.pi * t * 0.8) - 1.2 * max(0.0, t - 0.8) / 0.2
+        for xx in range(int(round(x - half)), int(round(x + half)) + 1):
+            u = (xx - (x - half)) / (2 * half + 1e-6)                     # 0 west .. 1 east
+            nose = r < 11
+            c = (red_l if u < 0.3 else red if u < 0.75 else red_d) if nose else \
+                (cream_l if u < 0.3 else cream if u < 0.75 else cream_d)
+            bk.px(xx, yy, c)
+    for yy in (top + 11, base - 3):                                       # rivet bands
+        pygame.draw.line(s, (150, 150, 158), (x - 3, yy), (x + 3, yy))
+    bk.px(x, top - 1, (180, 180, 190))                                    # tip
+    pygame.draw.circle(s, (120, 124, 136), (x, top + 16), 2)              # porthole
+    bk.px(x, top + 16, (110, 170, 230)); bk.px(x - 1, top + 15, (200, 230, 250))
+    for side in (-1, 1):                                                  # swept side fins to the ground
+        pts = [(x + side * 3, base - 11), (x + side * 9, base + 1), (x + side * 9, base + 5),
+               (x + side * 3, base)]
+        pygame.draw.polygon(s, red if side < 0 else red_d, pts)
+        pygame.draw.line(s, red_l if side < 0 else red, pts[0], pts[1])
+    pygame.draw.line(s, red_d, (x, base - 7), (x, base + 5))              # centre fin, edge-on
+    pygame.draw.polygon(s, (110, 112, 120), [(x - 2, base + 1), (x + 2, base + 1), (x + 3, base + 4),
+                                              (x - 3, base + 4)])         # nozzle
+    for k in range(3):                                                    # a little ladder and a visitor
+        bk.px(x - 6, base - 1 - k * 2, (176, 178, 186))
+    bk.px(x - 10, y, SUIT[0]); bk.px(x - 9, y, VISOR[0]); bk.px(x - 10, y + 1, SHADOW)
