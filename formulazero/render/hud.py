@@ -255,15 +255,15 @@ class Hud:
             pygame.draw.rect(s, hex_rgb(r["colour"]), (19, y + 3, 2, 7))
             text(s, f.bold, r["code"], fg, (24, y))
             if r.get("damaged"):
-                pygame.draw.rect(s, (255, 150, 40), (43, y + 4, 2, 5))   # damage marker
+                pygame.draw.rect(s, (255, 150, 40), (51, y + 4, 2, 5))   # damage marker, clear of the code
             if mv and race.t - mv[1] < ARROW_S:
                 text(s, f.bold if mv[0] > 0 else f.small, "^" if mv[0] > 0 else "v",
-                     GREEN if mv[0] > 0 else RED, (48, y))
+                     GREEN if mv[0] > 0 else RED, (54, y))
             if r["fastest"]:
-                pygame.draw.rect(s, PURPLE, (48 + 6, y + 2, 16, 9))
-                text(s, f.bold, "FL", (255, 255, 255), (50 + 6, y))
+                pygame.draw.rect(s, PURPLE, (60, y + 2, 16, 9))
+                text(s, f.bold, "FL", (255, 255, 255), (62, y))
             if not out:
-                self._sector_blocks(s, race.car(n), 72, y + 4)
+                self._sector_blocks(s, race.car(n), 78, y + 4)
             g = fmt_gap(r, interval)
             col = RED if out else (ORANGE if r.get("pit") else YELLOW if r["pos"] == 1 else ((160, 160, 180) if r["laps_down"] else (200, 200, 220)))
             text(s, f.small, g, col, (pw - 6, y), right=True)
@@ -293,7 +293,7 @@ class Hud:
                 col = SECTOR_GREEN
             else:
                 col = (235, 235, 240)
-            pygame.draw.rect(s, col, (x + k * 5, y, 4, 5))
+            pygame.draw.rect(s, col, (x + k * 4, y, 3, 5))
 
     # ------------------------------------------------------------------ overlays
     def start_lights(self, surf, lit: int, out: bool):
