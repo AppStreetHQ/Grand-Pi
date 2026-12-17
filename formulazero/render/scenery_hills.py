@@ -8,6 +8,7 @@ Hints in track.json render.scenery (all in 480x270 map px):
 ``ferris_px``    [x, y, r] ferris wheel: hub at (x, y), radius r, on an A-frame to the ground
 ``funfair_px``   [x0, x1, y] a row of striped stalls and a little carousel at the wheel's foot
 ``pond_px``      [x, y, rx, ry] a koi pond with a red footbridge
+``woods_px``     [x0, y0, x1, y1] patches of mixed woodland: green trees with cherry trees among them
 ``blossom``      how many cherry trees to scatter (default 70); ``groves_px`` [[x, y, r], ...]
                  put clusters of them in particular spots
 ``stands_px``    extra grandstands as in the airfield style: [x0, x1, y] or [x, y0, y1, "v"]
@@ -138,10 +139,18 @@ def draw(bk) -> None:
         for _ in range(int(gr * gr / 9)):
             a, d = rnd.uniform(0, 2 * math.pi), gr * math.sqrt(rnd.random())
             plant(gx + math.cos(a) * d, gy + math.sin(a) * d * 0.8, "blossom")
-    for _ in range(scn.get("blossom", 70) * 4):
-        if len([1 for sp in sprites if sp[1] == "blossom"]) >= scn.get("blossom", 70) + 40:
+    for x0, y0, x1, y1 in scn.get("woods_px", []):          # soft-edged oval patches of wood
+        cx, cy, rx, ry = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2
+        for _ in range((x1 - x0) * (y1 - y0) // 16):
+            a, d = rnd.uniform(0, 2 * math.pi), math.sqrt(rnd.random()) * rnd.uniform(0.8, 1.05)
+            plant(cx + math.cos(a) * rx * d, cy + math.sin(a) * ry * d, "blossom" if rnd.random() < 0.4 else "pine")
+    scattered = 0
+    for _ in range(scn.get("blossom", 70) * 4):              # cherry trees dotted everywhere else
+        if scattered >= scn.get("blossom", 70):
             break
+        n0 = len(sprites)
         plant(rnd.uniform(4, TRACK_W - 4), rnd.uniform(14, H - 2), "blossom")
+        scattered += len(sprites) - n0
     for _ in range(160):                                   # green trees, mostly on the skyline
         y = rnd.uniform(10, 60) if rnd.random() < 0.6 else rnd.uniform(14, H - 2)
         plant(rnd.uniform(4, TRACK_W - 4), y, "pine")
