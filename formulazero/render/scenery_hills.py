@@ -97,7 +97,7 @@ def draw(bk) -> None:
         if len(st) == 4:
             keep.append((st[0] - 3, st[1] - 3, st[0] + 12, st[2] + 3))
         else:
-            keep.append((st[0] - 3, st[2] - 13, st[1] + 3, st[2] + 3))
+            keep.append((st[0] - 3, st[2] - 13, st[1] + 3, st[2] + 14))   # and its view of the track
     for fx, fy in moved_flag_posts(bk.proj).values():     # a moved flag post stands in the clear
         keep.append((fx - 6, fy - 8, fx + 6, fy + 5))
     terr = [tuple(t) for t in scn.get("terraces_px", [])]
@@ -273,6 +273,16 @@ def _ferris(bk, x, y, r):
         pygame.draw.rect(s, cols[k % len(cols)], (round(gx) - 1, round(gy), 3, 3))
         bk.px(gx, gy + 3, _shade(cols[k % len(cols)], -50))
     pygame.draw.circle(s, (240, 240, 246), (x, y), 2)
+    # a crowd milling round the base, queueing for a ride (own RNG: the rest of the scenery stays put)
+    import random
+    crnd = random.Random(x * 1000 + y)
+    for _ in range(90):
+        a = crnd.uniform(0, math.tau)
+        d = crnd.uniform(0.35, 1.0)
+        fx, fy = x + math.cos(a) * (r * 1.1) * d, base + 2 + math.sin(a) * 6 * d
+        if abs(fx - x) < 2 and fy < base:
+            continue
+        bk.px(fx, fy, crnd.choice(bk.FANS))
 
 
 def _funfair(bk, x0, x1, y):
