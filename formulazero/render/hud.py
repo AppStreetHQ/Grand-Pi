@@ -256,6 +256,9 @@ class Hud:
         c.text("small", mode, (150, 150, 190), (X + pw - 5, 0), right=True, mid=19)
         c.line((50, 52, 80), (X + 4, 24), (X + pw - 4, 24))
         y0, rh = 27, 10
+        # helmet dot and damage marker sit in fixed columns after the widest code in the field,
+        # so they line up down the tower (capped so arrows/FL keep their own columns)
+        hx = X + 22 + min(23.5, max(c.size("code", car.code) for car in race.cars)) + 4.2
         for r in rows:
             y = y0 + (r["pos"] - 1) * rh
             if y > H - 22:
@@ -272,12 +275,12 @@ class Hud:
             fg = DIMC if out else WHITE
             c.text("monob", f"{r['pos']}", fg, (X + 15, y), right=True, mid=m)
             c.rect(hex_rgb(r["colour"]), (X + 18, y + 3.5, 1.5, 6))
-            cw = c.text("code", r["code"], fg, (X + 22, y), mid=m)
+            c.text("code", r["code"], fg, (X + 22, y), mid=m)
             car = race.car(n)
-            c.circle(hex_rgb(car.entry.driver.helmet), (X + 22 + cw + 4.2, m), 2.7)
-            c.circle((0, 0, 0), (X + 22 + cw + 4.2, m), 2.7, 1)
+            c.circle(hex_rgb(car.entry.driver.helmet), (hx, m), 2.7)
+            c.circle((0, 0, 0), (hx, m), 2.7, 1)
             if r.get("damaged"):
-                c.rect((255, 150, 40), (X + 22 + cw + 8.8, y + 4, 1.5, 5))   # damage marker
+                c.rect((255, 150, 40), (hx + 4.6, y + 4, 1.5, 5))   # damage marker
             if mv and race.t - mv[1] < ARROW_S:
                 ax = X + 57
                 if mv[0] > 0:
