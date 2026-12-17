@@ -143,6 +143,11 @@ def _label_spots(track: Track, avoid, font) -> list[tuple[str, float, float]]:
     clear = hw + 2.5                # past the kerbs (hw + 1.6) with a pixel of air
     pts = [proj.at(i)[:2] for i in range(0, track.n, 4)]
     bays = [(x, y) for _, x, y, _ in retirement_bays(track)]
+    scn = (track.render or {}).get("scenery", {})
+    landmarks = []                  # scenery features a label mustn't sit on (x0, y0, x1, y1)
+    if scn.get("chalet_px"):
+        chx, chy = scn["chalet_px"]
+        landmarks.append((chx - 15, chy - 18, chx + 14, chy + 7))
     placed: list[tuple[float, float]] = []
     spots = []
     for name, _, _, apex in track.corners():
@@ -169,6 +174,8 @@ def _label_spots(track: Track, avoid, font) -> list[tuple[str, float, float]]:
                             if max(abs(px - cx) - bx_, 0) ** 2 + max(abs(py - cy) - by_, 0) ** 2 < clear ** 2)
                 clash += 3 * sum(1 for bx, by in bays if (bx - cx) ** 2 + (by - cy) ** 2 < (BAY_R + r) ** 2)
                 clash += 20 * sum(1 for ax_, ay_ in avoid if abs(ax_ - cx) < img_w / 2 + 5 and abs(ay_ - cy) < 7)
+                clash += 20 * sum(1 for a0, b0, a1, b1 in landmarks
+                                  if cx + bx_ > a0 and cx - bx_ < a1 and cy + by_ > b0 and cy - by_ < b1)
                 clash += 20 * sum(1 for bx, by in placed if (bx - cx) ** 2 + (by - cy) ** 2 < (2 * r) ** 2)
                 key = (clash, dist + min(ang, 360 - ang) / 30)
                 if best is None or key < best[0]:
@@ -473,6 +480,9 @@ class _Baker:
         # side-on fir trees, painter-sorted by base y
         clearings = [(rnd.uniform(20, 320), rnd.uniform(20, 240), rnd.uniform(10, 22)) for _ in range(7)]
         gs = self.scn.get("grandstand_px", [0, 0, -100])
+        ch = self.scn.get("chalet_px")
+        if ch:                                   # the chalet sits in its own little clearing
+            clearings.append((ch[0], ch[1] - 4, 17))
         trees = []
         clear = self.half + 4
         for _ in range(4000):
@@ -493,10 +503,50 @@ class _Baker:
         trees.sort(key=lambda t: t[1])
         for x, y, h in trees:
             self.fir(int(x), int(y), h, rnd.choice([(28, 78, 44), (34, 88, 48), (24, 70, 42), (40, 96, 52)]))
+        if ch:
+            self.chalet(*ch)
         self.posts(330, (255, 236, 170), (88, 90, 96))
         self.fans()
         self.grandstand(roof=(120, 80, 50))
         self.start_finish()
+
+    def chalet(self, x, y):
+        """A wooden alpine chalet (base centre x, y) with a beer terrace out front: trestle
+        tables, fans in team colours and glasses of beer."""
+        s, rnd = self.surf, self.rnd
+        wood, wood_d, wood_l = (150, 96, 52), (112, 70, 38), (178, 124, 72)
+        roof, roof_d = (86, 58, 44), (60, 40, 32)
+        # mown terrace in front
+        pygame.draw.ellipse(s, (92, 138, 70), (x - 15, y - 3, 30, 10))
+        # log walls with dark log lines, two windows with red shutters and a door
+        pygame.draw.rect(s, wood, (x - 9, y - 9, 18, 9))
+        for yy in range(y - 8, y, 2):
+            pygame.draw.line(s, wood_d, (x - 9, yy), (x + 8, yy))
+        for wx in (x - 6, x + 3):
+            pygame.draw.rect(s, (250, 220, 140), (wx, y - 7, 3, 3))      # warm lit window
+            self.px(wx - 1, y - 7, (180, 40, 40)); self.px(wx - 1, y - 6, (180, 40, 40))
+            self.px(wx + 3, y - 7, (180, 40, 40)); self.px(wx + 3, y - 6, (180, 40, 40))
+        pygame.draw.rect(s, wood_d, (x - 1, y - 4, 2, 4))                   # door
+        # broad, low pitched roof with deep eaves, a snow-free ridge and a chimney
+        for k in range(6):
+            pygame.draw.line(s, roof if k % 2 else roof_d, (x - 12 + k, y - 10 - k), (x + 11 - k, y - 10 - k))
+        pygame.draw.line(s, wood_l, (x - 12, y - 10), (x + 11, y - 10))       # eave board
+        pygame.draw.rect(s, (110, 104, 98), (x + 5, y - 17, 2, 4))           # chimney
+        # balcony rail under the gable
+        pygame.draw.line(s, wood_l, (x - 9, y - 9), (x + 8, y - 9))
+        # terrace: two trestle tables, drinkers round them with beers
+        crowd = [(230, 60, 60), (240, 240, 240), (60, 110, 200), (240, 200, 60), (60, 170, 90), (40, 40, 50)]
+        for tx in (x - 12, x + 5):
+            pygame.draw.line(s, wood_l, (tx, y + 3), (tx + 6, y + 3))
+            for k in range(0, 7, 2):
+                self.px(tx + k, y + 2, rnd.choice(crowd))                   # one side of the bench
+                self.px(tx + k + 1, y + 4, rnd.choice(crowd))               # the other side
+            for k in (1, 4):
+                self.px(tx + k, y + 3, (240, 180, 40))                      # a beer on the table
+        for _ in range(5):                                                  # a few standing, glass in hand
+            fx, fy = x + rnd.randint(-13, 12), y + rnd.randint(5, 6)
+            self.px(fx, fy, rnd.choice(crowd))
+            self.px(fx + 1, fy, (240, 180, 40))
 
     def fir(self, bx, by, h, shade):
         dark, light = _shade(shade, -14), _shade(shade, 26)
