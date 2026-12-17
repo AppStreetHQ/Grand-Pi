@@ -76,6 +76,7 @@ class VenueWordsTests(unittest.TestCase):
         self.assertEqual(t.venue_text("VSC END"), "VSB END")
         self.assertEqual(t.venue_text("LAPPED CARS MAY NOW OVERTAKE"), "LAPPED BUGGIES MAY NOW OVERTAKE")
         self.assertEqual(t.venue_text("WHAT A CAR!"), "WHAT A BUGGY!")
+        self.assertEqual(t.venue_text("I CAN'T GET CLOSE IN THE DIRTY AIR"), "I CAN'T GET CLOSE IN ALL HIS MOON DUST")
         self.assertEqual(load_track("hills").venue_text("SAFETY CAR"), "SAFETY CAR")
 
 
