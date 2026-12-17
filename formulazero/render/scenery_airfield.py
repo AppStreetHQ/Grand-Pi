@@ -509,16 +509,47 @@ def _parked_car(bk, x, y, body, sporty=False):
 
 
 def _heli(bk, x, y, c):
-    """A parked helicopter, side-on: rounded cabin, tail boom, skids, rotor blade."""
+    """A parked helicopter, side-on, facing right (x, y = middle of the skids): a rounded pod
+    with a big glass nose, an engine hump, a tapering tail boom with fin and tail rotor, the
+    main rotor on its mast, skids on struts, and a soft shadow on the grass."""
     s = bk.surf
-    pygame.draw.ellipse(s, c, (x - 3, y - 5, 7, 4))
-    bk.px(x + 2, y - 4, (120, 170, 210))                        # canopy glass
-    pygame.draw.line(s, c, (x - 3, y - 4), (x - 8, y - 5))     # tail boom
-    bk.px(x - 8, y - 6, c)
-    bk.px(x - 8, y - 7, c)                                     # fin
-    pygame.draw.line(s, (60, 60, 64), (x - 3, y), (x + 3, y))  # skids
-    pygame.draw.line(s, (90, 90, 96), (x - 7, y - 6), (x + 7, y - 6))   # rotor
-    bk.px(x, y - 6, (40, 40, 44))
+
+    def dark(col, d):
+        return tuple(max(0, min(255, v + d)) for v in col)
+    for dx in range(-5, 8):                                    # shadow on the ground
+        for dy in (1, 2):
+            if dy == 2 and not -3 <= dx <= 6:
+                continue
+            px_, py_ = int(x + dx), int(y + dy)
+            if 0 <= px_ < s.get_width() and 0 <= py_ < s.get_height():
+                bk.px(px_, py_, dark(tuple(s.get_at((px_, py_)))[:3], -28))
+    lit, shade = dark(c, 45), dark(c, -45)
+    pod = {-6: (-2, 2), -5: (-3, 4), -4: (-4, 5), -3: (-4, 5), -2: (-3, 4)}
+    for dy, (a, b) in pod.items():                             # the cabin pod, lit from above
+        for dx in range(a, b + 1):
+            bk.px(x + dx, y + dy, lit if dy == -6 else shade if dy == -2 else c)
+    for dx, dy in ((3, -5), (4, -5), (4, -4), (5, -4), (5, -3), (3, -4)):   # glass nose
+        bk.px(x + dx, y + dy, (120, 176, 214))
+    bk.px(x + 4, y - 5, (214, 236, 250))                       # glint
+    bk.px(x + 1, y - 5, (120, 176, 214)); bk.px(x, y - 5, (120, 176, 214))  # side window
+    for dx in (-1, 0, 1):                                      # engine hump
+        bk.px(x + dx, y - 7, dark(c, 20))
+    for dx in range(-11, -4):                                  # tapering tail boom
+        bk.px(x + dx, y - 5, c)
+        if dx > -8:
+            bk.px(x + dx, y - 4, shade)
+    for dy in (-8, -7, -6):                                    # fin
+        bk.px(x - 11, y + dy, c)
+    bk.px(x - 12, y - 7, lit)
+    for dy in (-9, -8, -7):                                    # tail rotor, edge-on
+        bk.px(x - 13, y + dy, (150, 150, 156))
+    bk.px(x, y - 8, (60, 60, 66))                              # mast and main rotor
+    for dx in range(-9, 10):
+        bk.px(x + dx, y - 9, (70, 72, 78) if abs(dx) < 7 else (110, 112, 120))
+    for dx in range(-4, 6):                                    # skids on two struts
+        bk.px(x + dx, y, (52, 52, 58))
+    bk.px(x + 6, y - 1, (52, 52, 58))
+    bk.px(x - 2, y - 1, (90, 90, 96)); bk.px(x + 3, y - 1, (90, 90, 96))
 
 
 def _bus(bk, x, y):
