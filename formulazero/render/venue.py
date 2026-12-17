@@ -184,9 +184,9 @@ def _label_spots(track: Track, avoid, font) -> list[tuple[str, float, float]]:
             landmarks.append((st[0] - 1, st[1] - 1, st[0] + 10, st[2] + 1))
         else:                                               # [x0, x1, base y], 10 px deep
             landmarks.append((st[0] - 1, st[2] - 11, st[1] + 1, st[2] + 1))
-    if scn.get("pad_px"):
-        px_, py_, pr_ = scn["pad_px"]
-        landmarks.append((px_ - pr_, py_ - pr_, px_ + pr_, py_ + pr_))
+    if scn.get("dish_px"):
+        dx_, dy_ = scn["dish_px"]
+        landmarks.append((dx_ - 12, dy_ - 28, dx_ + 18, dy_ + 4))
     if scn.get("monolith_px"):
         mx_, my_ = scn["monolith_px"]
         landmarks.append((mx_ - 12, my_ - 15, mx_ + 20, my_ + 8))

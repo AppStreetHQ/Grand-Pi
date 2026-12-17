@@ -160,6 +160,9 @@ class Hud:
         if scn.get("rocket_px"):
             rx_, ry_ = scn["rocket_px"]
             marks.append((rx_ - 12, ry_ - 34, rx_ + 12, ry_ + 6))
+        if scn.get("dish_px"):
+            dx_, dy_ = scn["dish_px"]
+            marks.append((dx_ - 12, dy_ - 28, dx_ + 18, dy_ + 4))
         best = None
         for y in range(24, 248 - h, 4):
             for x in range(4, TRACK_W - w - 4, 8):

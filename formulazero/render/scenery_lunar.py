@@ -1,7 +1,7 @@
 """Scenery for a circuit on the Moon (style "lunar"), seen from straight above in low sunlight
 from the west: grey regolith with darker mare patches, craters of every size (lit on their
 eastern inner wall, shadowed on the western), a moon base of white domes, habitat modules and
-solar arrays joined by tunnels, a landing pad with a lander, six-wheeled rovers leaving tracks,
+solar arrays joined by tunnels, a transmission dish on a lattice mast, six-wheeled rovers leaving tracks,
 and a black monolith visited by astronauts. Original art, inspired by feel only.
 
 Hints in track.json render.scenery (all in 480x270 map px):
@@ -10,7 +10,7 @@ Hints in track.json render.scenery (all in 480x270 map px):
 ``craters``      how many small craters to scatter (default 140)
 ``maria_px``     [[x, y, rx, ry], ...] darker, smoother mare plains
 ``base_px``      [x0, y0, x1, y1] the moon base: domes, modules, solar arrays, a dish
-``pad_px``       [x, y, r] a landing pad with a lander parked on it
+``dish_px``      [x, y] a big transmission dish on a lattice mast, side-on (base centre)
 ``quarry_px``    [x0, y0, x1, y1] a cheese quarry: terraced pit cut into a seam of cheese, a digger
                  cutting wedges, stacks of wedges and a loaded cart
 ``rocket_px``    [x, y] a retro rocket standing on its fins, side-on (base centre), on a launch pad
@@ -68,9 +68,9 @@ def draw(bk) -> None:
     base = scn.get("base_px")
     if base:
         keep.append((base[0] - 3, base[1] - 3, base[2] + 3, base[3] + 3))
-    pad = scn.get("pad_px")
-    if pad:
-        keep.append((pad[0] - pad[2] - 3, pad[1] - pad[2] - 3, pad[0] + pad[2] + 3, pad[1] + pad[2] + 3))
+    dish = scn.get("dish_px")
+    if dish:
+        keep.append((dish[0] - 12, dish[1] - 22, dish[0] + 18, dish[1] + 6))
     quarry = scn.get("quarry_px")
     if quarry:
         keep.append((quarry[0] - 3, quarry[1] - 3, quarry[2] + 3, quarry[3] + 3))
@@ -123,8 +123,8 @@ def draw(bk) -> None:
         _base(bk, *base)
     if quarry:
         _quarry(bk, *quarry)
-    if pad:
-        _pad(bk, *pad)
+    if dish:
+        _dish(bk, *dish)
     for x, y, hd in scn.get("rovers_px", []):
         _rover(bk, x, y, math.radians(hd))
     for k, (x, y, hd) in enumerate(scn.get("buggies_px", [])):
@@ -237,26 +237,30 @@ def _base(bk, x0, y0, x1, y1):
         bk.px(ax + 1, ay, (220, 170, 40))
 
 
-def _pad(bk, x, y, r):
-    """A landing pad: a scorched disc with a pale ring and four lights, a lander on it."""
+def _dish(bk, x, y):
+    """A big transmission dish seen side-on: a lattice mast on a concrete plinth carrying a white
+    parabolic dish tipped up at the sky, with its feed horn on three struts, shadow thrown east."""
     s = bk.surf
-    pygame.draw.circle(s, (96, 96, 98), (x, y), r)
-    pygame.draw.circle(s, (180, 180, 176), (x, y), r, 1)
-    pygame.draw.circle(s, (120, 120, 120), (x, y), r - 3, 1)
-    for k in range(4):
-        a = k * math.pi / 2 + math.pi / 4
-        bk.px(x + math.cos(a) * (r - 1), y + math.sin(a) * (r - 1), (250, 210, 80))
-    # the lander, from above: gold-foil body, four splayed legs with pads, a grey ascent stage
-    for a in (0.8, 2.35, 3.95, 5.5):
-        ex, ey = x + math.cos(a) * 6, y + math.sin(a) * 6
-        pygame.draw.line(s, (170, 170, 176), (x, y), (ex, ey))
-        bk.px(ex, ey, (210, 210, 214))
-    pygame.draw.rect(s, (200, 150, 40), (x - 3, y - 3, 7, 7))
-    pygame.draw.rect(s, (236, 190, 70), (x - 3, y - 3, 4, 4))
-    pygame.draw.rect(s, (176, 178, 186), (x - 1, y - 2, 3, 3))
-    bk.px(x - 1, y - 2, (220, 222, 228))
-    for k in range(5):                                        # its shadow to the east
-        bk.px(x + 4, y - 2 + k, SHADOW)
+    for k in range(14):                                       # long shadow east, low sun
+        for j in range(2):
+            bk.px(x + 4 + k, y - j, _mix(_shade(DUST, -40), DUST_D, k / 18))
+    pygame.draw.rect(s, (150, 150, 152), (x - 4, y - 1, 9, 2))            # plinth
+    pygame.draw.line(s, (196, 198, 204), (x - 3, y - 1), (x - 1, y - 9))  # lattice legs
+    pygame.draw.line(s, (196, 198, 204), (x + 3, y - 1), (x + 1, y - 9))
+    for k, (a, b) in enumerate(((-2, -3), (2, -3), (-1, -6), (1, -6))):  # cross bracing
+        bk.px(x + a, y + b, (120, 122, 130))
+    bk.px(x, y - 2, (120, 122, 130)); bk.px(x, y - 5, (120, 122, 130))
+    pygame.draw.rect(s, (90, 92, 100), (x - 1, y - 11, 3, 3))            # pivot head
+    d = pygame.Surface((22, 22), pygame.SRCALPHA)
+    pygame.draw.ellipse(d, (236, 238, 242), (1, 9, 20, 7))                # dish face
+    pygame.draw.ellipse(d, (196, 198, 206), (3, 12, 16, 4))               # its shaded bowl
+    pygame.draw.ellipse(d, (250, 250, 252), (1, 9, 20, 7), 1)             # bright rim
+    for ex in (3, 19):                                                    # feed struts
+        pygame.draw.line(d, (150, 152, 160), (ex, 12), (11, 3))
+    pygame.draw.line(d, (150, 152, 160), (11, 12), (11, 3))
+    pygame.draw.rect(d, (60, 62, 70), (10, 2, 3, 2))                      # feed horn
+    d = pygame.transform.rotate(d, 28)                                    # tipped up to the west
+    s.blit(d, d.get_rect(center=(x - 1, y - 17)))
 
 
 def _tracks(bk, x, y, cx, cy, nx, ny, gauge, length, wob_amp=2.0):
@@ -303,32 +307,32 @@ def _buggy(bk, x, y, hd, k):
 
 
 def _rover(bk, x, y, hd):
-    """A six-wheeled science rover from above, drawn as filled shapes so it reads at any angle:
-    a white body around a blue solar deck, six chunky dark wheels, a camera mast with a red
-    light at the front, a soft shadow to the east and tyre tracks trailing behind."""
+    """A six-wheeled rover from above, with two lines of tyre tracks trailing behind it."""
     s = bk.surf
-    hd = round(hd / (math.pi / 2)) * (math.pi / 2)    # square to the pixel grid: crisp wheels
-    cx, cy = round(math.cos(hd)), round(math.sin(hd))
+    cx, cy = math.cos(hd), math.sin(hd)
     nx, ny = -cy, cx
-    _tracks(bk, x, y, cx, cy, nx, ny, 4.2, 60, 4.0)
-    k = 1.35                                                               # a size up (Nige)
+    for k in range(6, 60):                                    # tracks, wobbling a little
+        wob = math.sin(k * 0.12) * 2.0
+        for side in (-2.2, 2.2):
+            tx = x - cx * k + nx * (side + wob)
+            ty = y - cy * k + ny * (side + wob)
+            if k % 2 == 0:
+                if not (0 <= int(tx) < s.get_width() and 0 <= int(ty) < s.get_height()):
+                    continue
+                if bk.near(tx, ty, bk.half + 3):
+                    continue
+                bk.px(tx, ty, _shade(tuple(s.get_at((int(tx), int(ty))))[:3], -16))
+    for a in (-3, 0, 3):                                      # wheels
+        for side in (-2.5, 2.5):
+            bk.px(x + cx * a + nx * side, y + cy * a + ny * side, (40, 40, 44))
+    for a in range(-3, 4):                                    # body
+        for side in (-1, 0, 1):
+            bk.px(x + cx * a + nx * side, y + cy * a + ny * side, (214, 216, 222) if a < 2 else (200, 150, 40))
+    bk.px(x + cx * 2, y + cy * 2, (90, 130, 180))             # cab glass
+    bk.px(x - cx * 2 + nx, y - cy * 2 + ny, (230, 60, 60))    # mast light
+    for k in range(1, 4):                                     # shadow east
+        bk.px(x + 4, y - 2 + k, SHADOW)
 
-    def P(a, b):
-        return (x + (cx * a + nx * b) * k, y + (cy * a + ny * b) * k)
-
-    def quad(a0, a1, b0, b1, col, dx=0.0, dy=0.0):
-        pts = [P(a0, b0), P(a1, b0), P(a1, b1), P(a0, b1)]
-        pygame.draw.polygon(s, col, [(px + dx, py + dy) for px, py in pts])
-    quad(-4.6, 4.6, -3.6, 3.6, _shade(DUST, -34), 2.0, 1.5)               # shadow
-    for a in (-3.4, 0, 3.4):                                               # wheels, with gaps
-        for b in (-3.9, 2.4):
-            quad(a - 0.9, a + 0.9, b, b + 1.5, (28, 28, 32))
-    quad(-4.0, 4.0, -2.5, 2.5, (236, 238, 244))                            # body
-    quad(-3.2, 1.4, -1.7, 1.7, (44, 70, 150))                              # solar deck
-    quad(2.2, 3.8, -1.0, 1.0, (180, 184, 194))                             # instrument box
-    mx, my = P(3.0, 1.8)                                                   # camera mast head
-    pygame.draw.circle(s, (250, 250, 252), (round(mx), round(my)), 1)
-    bk.px(mx, my, (230, 50, 50))
 
 def _monolith(bk, x, y):
     """A tall black slab standing on the regolith (side-on, like the venues' other tall things),
