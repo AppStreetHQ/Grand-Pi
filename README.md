@@ -59,7 +59,7 @@ pages with races run headless (no screen or pygame needed), handy for working on
 Standard library only (no web framework), to stay light on the Pi Zero 2 W.
 
 ### Championship
-`data/seasons/season-1.json` holds the line-up and calendar (all five venues, in order). Points are
+`data/seasons/season-1.json` holds the line-up and calendar (all six venues, in order). Points are
 25-18-15-12-10-8-6-4-2-1 plus 1 for the fastest lap if that driver finishes in the top ten; ties are
 split on countback (most wins, then most 2nds...). Progress is saved after every round to
 `~/.local/share/formulazero/seasons/<id>.json` (outside the repo, so updates never wipe it; `FZ_DATA`
