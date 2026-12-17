@@ -146,7 +146,6 @@ def draw(bk) -> None:
         {"blossom": _blossom, "pine": _pine, "ferris": _ferris, "funfair": _funfair}[kind](bk, *a)
 
     # ------------------------------------------------------------------ crowd and furniture
-    bk.posts(320, (255, 240, 200), (96, 98, 106))
     bk.fans(keep=keep)
     for st in stands:
         if len(st) == 4:
