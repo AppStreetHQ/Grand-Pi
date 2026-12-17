@@ -19,7 +19,7 @@ STYLES = {
     "small": ("Inter-SemiBold.ttf", 6.6, 0.0),
     "bold": ("Inter-ExtraBold.ttf", 6.9, 0.0),
     "code": ("Inter-ExtraBold.ttf", 7.0, 0.35),
-    "big": ("Inter-ExtraBold.ttf", 15.0, 0.0),
+    "big": ("Inter-ExtraBold.ttf", 12.0, 0.0),
     "mono": ("JetBrainsMono-Medium.ttf", 6.4, 0.0),
     "monob": ("JetBrainsMono-Bold.ttf", 6.4, 0.0),
 }

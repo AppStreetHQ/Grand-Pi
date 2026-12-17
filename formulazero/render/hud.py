@@ -224,9 +224,9 @@ class Hud:
         self._track_moves(rows)
         interval = int(race.t // TOGGLE_S) % 2 == 1 and not race.finished
         mode = "INT" if interval else "GAP"
-        c.text("small", f"RND {self.round_no} / {self.rounds}", (150, 150, 190), (X + 6, 0), mid=5)
-        c.text("bold", "LAP", WHITE, (X + 6, 0), mid=15.5)
-        c.text("big", f"{race.leader_lap()}/{race.laps}", YELLOW, (X + 26, 0), mid=14)
+        c.text("small", f"ROUND {self.round_no}/{self.rounds}", (150, 150, 190), (X + 6, 0), mid=5.5)
+        c.text("bold", "LAP", WHITE, (X + 6, 0), mid=17)
+        c.text("big", f"{race.leader_lap()}/{race.laps}", YELLOW, (X + 24, 0), mid=17)
         ctl = race.control
         yellow = ctl.neutralised or "Y" in ctl.flags()
         flag = (250, 250, 250) if race.chequered else ((255, 220, 0) if yellow else (40, 220, 90))
