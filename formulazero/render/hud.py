@@ -176,6 +176,9 @@ class Hud:
         if scn.get("tower_px"):
             tx_, ty_ = scn["tower_px"]
             marks.append((tx_ - 10, ty_ - 68, tx_ + 26, ty_ + 2))
+        if scn.get("oval_px"):
+            ox0_, oy0_, ox1_, oy1_ = scn["oval_px"]
+            marks.append((ox0_ - 2, oy0_ - 2, ox1_ + 2, oy1_ + 2))
         if scn.get("banking_px"):
             from .scenery_park import banking_box
             marks.append(banking_box(scn["banking_px"]))

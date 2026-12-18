@@ -1,5 +1,5 @@
-"""Scenery for a fast circuit in an old royal park in Italy (style "royal-park"): late-summer
-lawns, groves of broad park trees, rows of dark cypresses, an ochre villa with a red-tiled roof
+"""Scenery for a fast circuit in an old royal park in Italy (style "royal-park"): dense autumn
+woods with the old banked oval looping through them, or late-summer lawns, groves of broad park trees, rows of dark cypresses, an ochre villa with a red-tiled roof
 and a formal garden with a fountain, a ruined amphitheatre, a leaning marble tower, and grandstands awash with red.
 Original art, inspired by feel only.
 
@@ -24,6 +24,12 @@ Hints in track.json render.scenery (all in 480x270 map px):
 ``piazza_px``    [x0, y0, x1, y1] a paved piazza (put the lake and the food stalls in it)
 ``trees``        how many park trees to scatter elsewhere (default 120)
 ``flags_px``     [[x, y], ...] big tricolore flags on poles (base point)
+``oval_px``      [x0, y0, x1, y1] the old high-speed oval, out of use: a concrete loop through the
+                 woods, banked at its two ends with tifosi on the lip
+``lush``         true for watered green verges instead of sun-baked grass
+``forest``       {"verge": px, "spacing": px, "clearings": [[x0, y0, x1, y1], ...]}: dense woods of
+                 broadleaf trees in autumn colours fill every free spot, leaving a grass verge of
+                 ``verge`` px along the track and open grass in each clearing
 ``stands_px``    extra grandstands as in the airfield style: [x0, x1, y] or [x, y0, y1, "v"]
 """
 from __future__ import annotations
@@ -32,6 +38,8 @@ import math
 
 import pygame
 
+SUNBAKED = ((140, 156, 80), (126, 142, 70), (158, 168, 92), (186, 172, 104))   # late-summer grass
+LUSH = ((104, 158, 62), (94, 146, 56), (118, 170, 70), (130, 172, 76))         # watered, mown verges
 GRASS = (140, 156, 80)          # sun-baked late-summer grass
 GRASS_D = (126, 142, 70)
 GRASS_L = (158, 168, 92)
@@ -68,6 +76,8 @@ def draw(bk) -> None:
     from .venue import TRACK_W, H, circuit_colours, moved_flag_posts
     rnd, s, scn = bk.rnd, bk.surf, bk.scn
     hw = bk.half
+    global GRASS, GRASS_D, GRASS_L, GRASS_DRY
+    GRASS, GRASS_D, GRASS_L, GRASS_DRY = LUSH if scn.get("lush") else SUNBAKED
 
     # ------------------------------------------------------------------ lawns
     for y in range(H):
@@ -77,13 +87,16 @@ def draw(bk) -> None:
     for _ in range(5000):
         x, y = rnd.randrange(TRACK_W), rnd.randrange(H)
         s.set_at((x, y), _shade(tuple(s.get_at((x, y)))[:3], rnd.choice([-8, 8])))
-    for _ in range(26):                                     # dry golden patches
+    for _ in range(0 if scn.get("lush") else 26):           # dry golden patches
         cx, cy, r = rnd.uniform(0, TRACK_W), rnd.uniform(0, H), rnd.uniform(4, 12)
         for _ in range(int(r * r * 1.5)):
             a, d = rnd.uniform(0, math.tau), r * math.sqrt(rnd.random())
             bk.px(cx + math.cos(a) * d, cy + math.sin(a) * d * 0.6, GRASS_DRY if rnd.random() < 0.6 else GRASS_L)
 
     keep = []
+    oval = scn.get("oval_px")
+    if oval:
+        _oval(bk, *oval)
     paths = [[tuple(p) for p in pl] for pl in scn.get("paths_px", [])]
     for pl in paths:
         _path(bk, pl)
@@ -168,6 +181,11 @@ def draw(bk) -> None:
         prx, pry = (piazza[2] - piazza[0]) / 2, (piazza[3] - piazza[1]) / 2
         return ((x - pcx) / prx) ** 2 + ((y - pcy) / pry) ** 2 < k
 
+    def on_oval(x, y, pad=0.0):
+        if not oval:
+            return False
+        return abs(_oval_d(oval, x, y)) < 5 + pad
+
     def free(x, y, pad=0.0):
         if bk.near(x, y, hw + 5.5 + pad) or not (2 <= x < TRACK_W - 2 and 10 <= y < H):
             return False
@@ -175,7 +193,7 @@ def draw(bk) -> None:
             return False
         if any(a <= x <= c and b <= y <= d for a, b, c, d in keep):
             return False
-        return not on_bank(x, y, pad + 4)
+        return not on_bank(x, y, pad + 4) and not on_oval(x, y, pad + 1) and not on_oval(x, y - 4, pad)
 
     # ------------------------------------------------------------------ trees
     sprites = []
@@ -218,6 +236,23 @@ def draw(bk) -> None:
             r_ = rnd.random()
             kind = "pine" if r_ < 0.55 else "olive" if r_ < 0.8 else "cypress"
             placed += plant(hx + rnd.uniform(-8, 8), hy + rnd.uniform(-4, 4), kind, gap=7 if kind == "pine" else 4)
+    forest = scn.get("forest")
+    if forest:                                              # the old royal park's woods, in autumn
+        sp, verge = forest.get("spacing", 6), forest.get("verge", 8)
+        clear = [tuple(c) for c in forest.get("clearings", [])]
+        y = 12.0
+        row = 0
+        while y < H + 4:
+            x = 2.0 + (sp / 2 if row % 2 else 0)
+            while x < TRACK_W:
+                tx, ty = x + rnd.uniform(-2, 2), y + rnd.uniform(-1.5, 1.5)
+                if not bk.near(tx, ty, hw + verge + rnd.uniform(0, 3)) and not any(
+                        a - rnd.uniform(0, 4) <= tx <= c + rnd.uniform(0, 4) and b - rnd.uniform(0, 3) <= ty <= d
+                        for a, b, c, d in clear):
+                    plant(tx, ty, "autumn", gap=0)
+                x += sp
+            y += sp * 0.62
+            row += 1
     if villa:
         sprites.append((villa[2], "villa", tuple(villa)))
     if tower:
@@ -230,7 +265,7 @@ def draw(bk) -> None:
         _carpark(bk, *cpk)
     sprites.sort(key=lambda t: t[0])
     for _, kind, a in sprites:
-        {"tree": _tree, "pine": _pine, "olive": _olive, "cypress": _cypress, "villa": _villa, "flag": _flag, "tower": _tower, "gelato": _gelato, "pizza": _pizza}[kind](bk, *a)
+        {"tree": _tree, "autumn": _autumn, "pine": _pine, "olive": _olive, "cypress": _cypress, "villa": _villa, "flag": _flag, "tower": _tower, "gelato": _gelato, "pizza": _pizza}[kind](bk, *a)
 
     # ------------------------------------------------------------------ the tifosi
     if bank:
@@ -253,6 +288,16 @@ def draw(bk) -> None:
             if lake and ((px_ - lake[0]) / (lake[2] + 3)) ** 2 + ((py_ - lake[1]) / (lake[3] + 3)) ** 2 < 1:
                 continue
             bk.px(px_, py_, rnd.choice(TIFOSI))
+    if oval:                                                 # tifosi up on the old banking's lip
+        x0, y0, x1, y1 = oval
+        r = (y1 - y0) / 2
+        for _ in range(int(r * 40)):
+            a = rnd.uniform(-math.pi / 2, math.pi / 2)
+            cx = x1 - r if rnd.random() < 0.5 else x0 + r
+            if cx == x0 + r:
+                a += math.pi
+            rr = r - 4 + rnd.uniform(1.5, 4.5)
+            bk.px(cx + math.cos(a) * rr, (y0 + y1) / 2 + math.sin(a) * rr, rnd.choice(TIFOSI))
     for _ in range(8):                                      # packed: the tifosi turn out in force
         bk.fans(colours=TIFOSI, keep=keep, infield_thin=0.3)
     for st in stands:
@@ -276,6 +321,56 @@ def _tree(bk, x, y):
     pygame.draw.circle(s, c, (x, y - 6), 4)
     pygame.draw.circle(s, _shade(c, 14), (x - 1, y - 7), 2)
     bk.px(x - 2, y - 8, _shade(c, 30))
+
+
+AUTUMN = [(70, 120, 50), (84, 134, 52), (60, 108, 46), (104, 146, 56), (138, 156, 56),
+          (176, 160, 60), (196, 140, 52), (204, 112, 44), (186, 80, 40), (96, 140, 60)]
+AUTUMN_W = [18, 18, 16, 12, 8, 5, 3, 2, 1, 12]
+
+
+def _autumn(bk, x, y):
+    """A broadleaf park tree in early autumn (oak, chestnut, plane), seen from above at an angle:
+    a big round crown, mostly green, some turning gold, orange or red, lit from the west."""
+    s = bk.surf
+    c = bk.rnd.choices(AUTUMN, AUTUMN_W)[0]
+    r = bk.rnd.choice((4, 4, 5))
+    pygame.draw.circle(s, _shade(c, -30), (x + 1, y - r + 1), r)
+    pygame.draw.circle(s, c, (x, y - r), r)
+    pygame.draw.circle(s, _shade(c, 16), (x - 1, y - r - 1), max(1, r - 2))
+    bk.px(x - 2, y - r - 2, _shade(c, 34))
+
+
+def _oval_d(o, x, y):
+    """Signed distance (px) from (x, y) to the centre line of the old oval [x0, y0, x1, y1]: a
+    stadium, two straights joined by half-circles; negative inside."""
+    x0, y0, x1, y1 = o
+    r = (y1 - y0) / 2
+    cy = (y0 + y1) / 2
+    cx = min(max(x, x0 + r), x1 - r)
+    return math.hypot(x - cx, y - cy) - (r - 4)
+
+
+def _oval(bk, x0, y0, x1, y1):
+    """The old high-speed oval, long out of use: a band of weathered concrete looping through
+    the woods, steeply banked round the two ends (pale outer wall, dark foot), flat on the
+    straights, with cracks and weeds."""
+    rnd = bk.rnd
+    r = (y1 - y0) / 2
+    for y in range(int(y0) - 2, int(y1) + 3):
+        for x in range(int(x0) - 2, int(x1) + 3):
+            d = _oval_d((x0, y0, x1, y1), x + 0.5, y + 0.5)
+            if abs(d) > 4.5:
+                continue
+            end = x < x0 + r or x > x1 - r                       # banked at the ends
+            t = (d + 4.5) / 9
+            c = _mix(CONCRETE_D, CONCRETE_L, t) if end else _mix(CONCRETE_D, CONCRETE_L, 0.45 + 0.15 * t)
+            if rnd.random() < 0.05:
+                c = _shade(c, rnd.choice([-14, 10]))
+            elif rnd.random() < 0.03:
+                c = GRASS_D                                       # weeds in the cracks
+            if d > 3.6 and end:
+                c = (236, 236, 232)                               # the wall on the lip
+            bk.px(x, y, c)
 
 
 def _cypress(bk, x, y):
