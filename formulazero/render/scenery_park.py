@@ -9,7 +9,8 @@ Hints in track.json render.scenery (all in 480x270 map px):
 ``villa_px``     [x0, x1, y] the villa, side-on: façade from x0 to x1 standing on y
 ``garden_px``    [x0, y0, x1, y1] a formal garden: clipped hedges, gravel paths, a fountain
 ``banking_px``   [x, y, r, a0, a1] the old banking: an arc of concrete about centre (x, y), radius
-                 r, from angle a0 to a1 (degrees, 0 = east, clockwise on screen)
+                 r, from angle a0 to a1 (degrees, 0 = east, clockwise on screen, 0..360); the crowd stands
+                 on the outer lip, so put the centre on the far side from the track it watches
 ``cypresses_px`` [[x0, y0, x1, y1], ...] avenues of cypresses, planted along each line
 ``woods_px``     [[x0, y0, x1, y1], ...] soft-edged groves of park trees
 ``trees``        how many park trees to scatter elsewhere (default 120)
@@ -34,6 +35,14 @@ HEDGE, HEDGE_D = (58, 108, 52), (44, 88, 42)
 CONCRETE, CONCRETE_D, CONCRETE_L = (176, 172, 162), (140, 136, 128), (206, 202, 192)
 VERDE, BIANCO, ROSSO = (0, 146, 70), (244, 244, 240), (206, 43, 55)
 TIFOSI = [ROSSO, ROSSO, ROSSO, (240, 200, 60), BIANCO, VERDE, (230, 60, 60), (40, 40, 50)]
+
+
+def banking_box(b):
+    """Bounding box (x0, y0, x1, y1) of the banking and its crowd, for labels and the radio box."""
+    x, y, r, a0, a1 = b
+    pts = [(x + math.cos(math.radians(a)) * rr, y + math.sin(math.radians(a)) * rr)
+           for a in range(int(a0), int(a1) + 1, 5) for rr in (r - 6, r + 10)]
+    return (min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts))
 
 
 def _shade(c, d):
@@ -88,12 +97,16 @@ def draw(bk) -> None:
     for fx, fy in flags:
         keep.append((fx - 2, fy - 14, fx + 12, fy + 2))
 
+    if bank:                                   # no trees between the banking crowd and the track
+        bx0, by0, bx1, by1 = banking_box(bank)
+        keep.append((min(bx0, bank[0]), by0, max(bx1, bank[0]), by1))
+
     def on_bank(x, y, pad):
         if not bank:
             return False
         bx, by, r, a0, a1 = bank
         d = math.hypot(x - bx, y - by)
-        a = math.degrees(math.atan2(y - by, x - bx))
+        a = math.degrees(math.atan2(y - by, x - bx)) % 360
         return abs(d - r) < 7 + pad and a0 - 8 <= a <= a1 + 8
 
     def free(x, y, pad=0.0):

@@ -160,8 +160,8 @@ class Hud:
         if scn.get("garden_px"):
             marks.append(tuple(scn["garden_px"]))
         if scn.get("banking_px"):
-            bx_, by_, br_ = scn["banking_px"][:3]
-            marks.append((bx_ - 8, by_ - br_ - 10, bx_ + br_ + 10, by_ + br_ + 10))
+            from .scenery_park import banking_box
+            marks.append(banking_box(scn["banking_px"]))
         if scn.get("monolith_px"):
             mx_, my_ = scn["monolith_px"]
             marks.append((mx_ - 12, my_ - 15, mx_ + 20, my_ + 8))
