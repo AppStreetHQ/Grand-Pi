@@ -472,21 +472,21 @@ def _quarry(bk, x0, y0, x1, y1):
 def _classic_wedge(bk, x, y, flip=False):
     """A classic wedge of cheese in three-quarter view, base front corner at (x, y): a pale
     triangular cut face full of holes, the sloping top cut face going back in warmer yellow, and
-    the thick end wrapped in orange rind in shade, outlined so it reads as a solid block."""
+    the thick end in shade (no brown rind, Nige), outlined so it reads as a solid block."""
     w, h, dx, dy = 11, 8, 4, -3                       # front triangle, then depth back and up
     d = pygame.Surface((w + dx + 2, h - dy + 2), pygame.SRCALPHA)
     ox, oy = 0, h - dy                                 # front-left bottom corner in d
     A, B, C = (ox, oy), (ox + w, oy), (ox + w, oy - h)                 # front face corners
     A2, B2, C2 = ((px + dx, py + dy) for px, py in (A, B, C))
-    top, rind, face = _shade(CHEESE, -6), _shade(CHEESE_RIND, -30), _shade(CHEESE_L, 12)
+    top, rind, face = _shade(CHEESE, -6), _shade(CHEESE, -26), _shade(CHEESE_L, 12)
     pygame.draw.polygon(d, top, [A, C, C2, A2])                        # sloping top cut face
     pygame.draw.polygon(d, rind, [B, C, C2, B2])                       # rind on the thick end
     pygame.draw.polygon(d, face, [A, B, C])                            # front cut face
-    edge = _shade(CHEESE_RIND, -70)
+    edge = _shade(CHEESE, -80)
     pygame.draw.lines(d, edge, False, [A, A2, C2, B2, B])              # silhouette
     pygame.draw.line(d, _shade(CHEESE_D, -20), A, B)
     pygame.draw.line(d, (255, 240, 170), (A[0] + 1, A[1] - 1), (C[0] - 1, C[1] + 1))  # lit ridge
-    pygame.draw.line(d, _shade(CHEESE_RIND, 15), C, C2)                # rind lip catching light
+    pygame.draw.line(d, _shade(CHEESE, 8), C, C2)                      # back edge catching light
     for hx, hy in ((5, 2), (8, 2), (8, 5), (6, 3)):                    # holes in the front face
         d.set_at((ox + hx, oy - hy), CHEESE_D)
         d.set_at((ox + hx, oy - hy + 1), _shade(CHEESE_D, -25))
