@@ -509,23 +509,32 @@ def _lake(bk, x, y, rx, ry):
     for lx, ly in ((-0.7, 0.3), (-0.6, 0.45), (0.65, -0.35)):              # lily pads
         cx, cy = x + lx * rx, y + ly * ry
         bk.px(cx, cy, (70, 140, 70)); bk.px(cx + 1, cy, (70, 140, 70)); bk.px(cx, cy + 1, (60, 124, 62))
-    # the gondola: long, black, curling up at both ends, gliding west to east
-    gx, gy = x - 4, y + 2
+    for gx, gy, flip in ((x - rx * 0.25, y + ry * 0.15, False), (x + rx * 0.45, y - ry * 0.4, True),
+                         (x - rx * 0.55, y - ry * 0.45, True))[: 1 + int(rx > 24) * 2]:
+        _gondola(bk, int(gx), int(gy), flip, WATER_L)
+
+
+def _gondola(bk, gx, gy, flip, wake):
+    """A gondola: long, black, curling up at both ends, a red cushion, a gondolier in a striped
+    shirt and straw boater at the stern with his oar, a little wake behind. flip = heading west."""
+    s = bk.surf
+    f = -1 if flip else 1
     for i in range(-8, 9):
         lift = 1 if abs(i) > 6 else 0
         bk.px(gx + i, gy - lift, (24, 24, 28))
         if abs(i) < 7:
             bk.px(gx + i, gy + 1, (40, 40, 46))
-    bk.px(gx + 9, gy - 2, (24, 24, 28)); bk.px(gx + 9, gy - 3, (220, 200, 120))  # ferro at the prow
-    bk.px(gx - 9, gy - 2, (24, 24, 28))
-    pygame.draw.rect(s, (150, 40, 50), (gx - 1, gy - 1, 3, 1))                # a red cushioned seat
-    for j, c in enumerate(((20, 20, 24), BIANCO, (30, 40, 90), BIANCO, (30, 40, 90))):  # gondolier, stern
-        bk.px(gx - 6, gy - 5 + j, c)
-    bk.px(gx - 6, gy - 6, (230, 200, 90))                                    # straw boater
-    bk.px(gx - 7, gy - 6, (230, 200, 90)); bk.px(gx - 5, gy - 6, (230, 200, 90))
-    pygame.draw.line(s, (130, 96, 60), (gx - 5, gy - 3), (gx - 2, gy + 3))   # the oar
-    for k in range(10, 18, 2):                                               # wake behind
-        bk.px(gx - k, gy + 1 + (k % 4 == 0), WATER_L)
+    bk.px(gx + 9 * f, gy - 2, (24, 24, 28)); bk.px(gx + 9 * f, gy - 3, (220, 200, 120))  # ferro
+    bk.px(gx - 9 * f, gy - 2, (24, 24, 28))
+    pygame.draw.rect(s, (150, 40, 50), (gx - 1, gy - 1, 3, 1))                # red cushion
+    sx = gx - 6 * f
+    for j, c in enumerate(((20, 20, 24), BIANCO, (30, 40, 90), BIANCO, (30, 40, 90))):
+        bk.px(sx, gy - 5 + j, c)
+    for dx in (-1, 0, 1):
+        bk.px(sx + dx, gy - 6, (230, 200, 90))                                # straw boater
+    pygame.draw.line(s, (130, 96, 60), (sx + f, gy - 3), (sx + 4 * f, gy + 3))   # oar
+    for k in range(10, 18, 2):                                                # wake
+        bk.px(gx - k * f, gy + 1 + (k % 4 == 0), wake)
 
 
 def _gelato(bk, x, y):
