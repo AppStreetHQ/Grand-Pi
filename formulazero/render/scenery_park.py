@@ -106,7 +106,7 @@ def draw(bk) -> None:
         keep.append((colo[0] - colo[2] - 3, colo[1] - colo[3] - 10, colo[0] + colo[2] + 6, colo[1] + colo[3] + 4))
     tower = scn.get("tower_px")
     if tower:
-        keep.append((tower[0] - 9, tower[1] - 50, tower[0] + 22, tower[1] + 5))
+        keep.append((tower[0] - 11, tower[1] - 68, tower[0] + 30, tower[1] + 6))
     villa = scn.get("villa_px")
     if villa:
         keep.append((villa[0] - 4, villa[2] - 30, villa[1] + 6, villa[2] + 3))
@@ -413,9 +413,9 @@ def _tower(bk, x, y):
     smaller belfry on top, leaning well over to the east, its shadow on the lawn."""
     s = bk.surf
     MARBLE, MARBLE_D, MARBLE_L = (236, 232, 220), (196, 190, 176), (252, 250, 244)
-    pygame.draw.ellipse(s, _shade(GRASS, -26), (x - 5, y - 2, 32, 7))       # shadow
+    pygame.draw.ellipse(s, _shade(GRASS, -26), (x - 7, y - 3, 46, 9))       # shadow
     lean = 0.16                                                               # px east per px up
-    levels, lh, w = 8, 5, 12
+    levels, lh, w = 8, 7, 16
     for lv in range(levels):
         for j in range(lh):
             h = lv * lh + j
@@ -423,14 +423,14 @@ def _tower(bk, x, y):
             ww = w if lv < levels - 1 else w - 2
             for i in range(ww):
                 xx = cx - ww / 2 + i
-                c = MARBLE_D if i >= ww - 2 else MARBLE_L if i == 0 else MARBLE
+                c = MARBLE_D if i >= ww - 3 else MARBLE_L if i <= 1 else MARBLE
                 if j == lh - 1:
                     c = _shade(c, -22)                                        # gallery cornice
-                elif j in (1, 2) and i % 2 == 1 and 0 < lv < levels - 1:
+                elif 1 <= j <= lh - 3 and i % 3 != 0 and 0 < lv < levels - 1:
                     c = (150, 144, 136)                                       # arcade shadow
                 bk.px(xx, y - h, c)
     tx = x + levels * lh * lean
-    pygame.draw.rect(s, MARBLE_D, (int(tx - 3), y - levels * lh - 2, 6, 2))   # belfry roof
+    pygame.draw.rect(s, MARBLE_D, (int(tx - 5), y - levels * lh - 3, 10, 3))   # belfry roof
     bk.px(tx, y - levels * lh - 3, (90, 90, 96))
     for k, c in enumerate((VERDE, BIANCO, ROSSO)):                            # a flag on top
         bk.px(tx + 1 + k, y - levels * lh - 5, c)
