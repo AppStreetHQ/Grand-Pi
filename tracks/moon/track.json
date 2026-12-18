@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "moon",
-  "name": "Selene Base GP",
+  "name": "Moonaco GP",
   "version": "0.1.0",
   "notes": "Original, fictional circuit on the Moon. Low gravity (geometry.gravity, a multiple of Earth's) cuts grip and braking, and thin air (geometry.air) cuts drag, downforce, the tow and dirty air: long braking zones, slow corners, fast straights. Both are softened from the real Moon's so races keep a sensible pace. Centreline authored as closed Catmull-Rom control points in metres (corner vertices with fillet radii, resampled); S/F line is the first point.",
   "vibe": {
