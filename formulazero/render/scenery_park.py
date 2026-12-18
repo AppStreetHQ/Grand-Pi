@@ -103,10 +103,10 @@ def draw(bk) -> None:
     colo = scn.get("colosseum_px")
     if colo:
         _colosseum(bk, *colo)
-        keep.append((colo[0] - colo[2] - 3, colo[1] - colo[3] - 12, colo[0] + colo[2] + 5, colo[1] + colo[3] + 4))
+        keep.append((colo[0] - colo[2] - 3, colo[1] - colo[3] - 10, colo[0] + colo[2] + 6, colo[1] + colo[3] + 4))
     tower = scn.get("tower_px")
     if tower:
-        keep.append((tower[0] - 8, tower[1] - 40, tower[0] + 16, tower[1] + 4))
+        keep.append((tower[0] - 9, tower[1] - 50, tower[0] + 22, tower[1] + 5))
     villa = scn.get("villa_px")
     if villa:
         keep.append((villa[0] - 4, villa[2] - 30, villa[1] + 6, villa[2] + 3))
@@ -354,47 +354,58 @@ def _redden_stands(bk, stands):
 
 
 def _colosseum(bk, x, y, rx, ry):
-    """A ruined Roman amphitheatre seen from above and a little to the south: an oval of
-    travertine tiers stepping down to a sandy arena with the maze of its underground rooms showing,
-    the tall outer wall with three storeys of arches still standing along the north side and
-    broken away to a low stump along the south, and a long shadow thrown east."""
+    """The great ruined amphitheatre seen from the south and a little above: the bowl of
+    travertine tiers round a sandy arena, and in front its famous outer wall of stacked arcades,
+    three storeys of arches and an attic, standing full height on the west and broken away in
+    jagged steps on the east. Lit from the west, shadow thrown east."""
     s = bk.surf
-    TRAV, TRAV_D, TRAV_L = (214, 196, 160), (176, 156, 120), (234, 220, 190)
-    pygame.draw.ellipse(s, _shade(GRASS, -30), (x - rx + 4, y - ry + 3, 2 * rx, 2 * ry))     # shadow
-    pygame.draw.ellipse(s, TRAV_D, (x - rx, y - ry, 2 * rx, 2 * ry))                          # outer ring
-    for k in range(1, 6):                                                                     # seating tiers
+    TRAV, TRAV_D, TRAV_L = (218, 200, 162), (172, 152, 116), (238, 226, 196)
+    ARCH = (112, 88, 60)
+    by = y - 5                                                     # the bowl sits behind the wall
+    pygame.draw.ellipse(s, _shade(GRASS, -30), (x - rx + 5, by - ry + 4, 2 * rx, 2 * ry + 4))   # shadow
+    pygame.draw.ellipse(s, TRAV_D, (x - rx, by - ry, 2 * rx, 2 * ry))
+    for k in range(1, 6):                                          # seating tiers
         t = k / 6
         c = _mix(TRAV_L, TRAV_D, t * 0.7) if k % 2 else _mix(TRAV, TRAV_D, t * 0.5)
-        pygame.draw.ellipse(s, c, (x - rx + k * 2, y - ry + k * 1.6, 2 * (rx - k * 2), 2 * (ry - k * 1.6)))
-    arx, ary = rx * 0.5, ry * 0.45                                                           # arena
-    pygame.draw.ellipse(s, (206, 176, 120), (x - arx, y - ary, 2 * arx, 2 * ary))
-    for k in range(-2, 3):                                                                    # hypogeum walls
-        pygame.draw.line(s, (150, 122, 84), (x - arx + 3, y + k * 2), (x + arx - 3, y + k * 2))
-    pygame.draw.line(s, (150, 122, 84), (x, y - ary + 2), (x, y + ary - 2))
-    # the tall north wall: three storeys of arches on the far rim, seen over the bowl
-    for i in range(int(-rx) + 2, int(rx) - 1):
-        u = i / rx
-        top = y - ry * math.sqrt(max(0.0, 1 - u * u))
-        if u > 0.55:                                                      # broken away at the east end
-            hgt = max(0, int(10 * (1 - (u - 0.55) / 0.45)))
-        else:
-            hgt = 10
-        for j in range(hgt):
-            yy = top - j
-            arch = (i % 3 == 0) and j % 4 != 3
-            bk.px(x + i, yy, (120, 96, 66) if arch else (TRAV_L if j % 4 == 3 else TRAV))
-    # the front (south) side: just the low inner ring left, a stump of arches
-    for i in range(int(-rx) + 2, int(rx) - 1):
-        u = i / rx
-        bot = y + ry * math.sqrt(max(0.0, 1 - u * u))
-        for j in range(3):
-            arch = (i % 3 == 0) and j < 2
-            bk.px(x + i, bot - j, (120, 96, 66) if arch else TRAV)
+        pygame.draw.ellipse(s, c, (x - rx + k * 2, by - ry + k * 1.6, 2 * (rx - k * 2), 2 * (ry - k * 1.6)))
+    arx, ary = rx * 0.5, ry * 0.42                                 # arena with its underground rooms
+    pygame.draw.ellipse(s, (206, 176, 120), (x - arx, by - ary, 2 * arx, 2 * ary))
+    for k in range(-2, 3):
+        pygame.draw.line(s, (150, 122, 84), (x - arx + 3, by + k * 2), (x + arx - 3, by + k * 2))
+    pygame.draw.line(s, (150, 122, 84), (x, by - ary + 2), (x, by + ary - 2))
     rnd = bk.rnd
-    for _ in range(int(rx * ry / 18)):                                    # tourists in the arena
+    for _ in range(int(rx * ry / 20)):                             # tourists in the arena
         a, d = rnd.uniform(0, math.tau), math.sqrt(rnd.random())
-        bk.px(x + math.cos(a) * arx * 0.8 * d, y + math.sin(a) * ary * 0.8 * d,
+        bk.px(x + math.cos(a) * arx * 0.8 * d, by + math.sin(a) * ary * 0.8 * d,
               rnd.choice([ROSSO, BIANCO, (90, 160, 255), (240, 200, 60)]))
+    for i in range(-rx + 1, rx):                                   # the far rim: a low parapet
+        u = i / rx
+        top = by - ry * math.sqrt(max(0.0, 1 - u * u))
+        for j in range(3):
+            bk.px(x + i, top - j, TRAV_L if j == 2 else (ARCH if i % 3 == 0 and j == 1 else TRAV))
+    # the outer wall along the front: 3 arcaded storeys and an attic, 4 px each
+    full = 16
+    for i in range(-rx, rx + 1):
+        u = i / rx
+        base = by + ry * math.sqrt(max(0.0, 1 - u * u)) + 6
+        if u < 0.15:
+            hgt = full
+        else:                                                      # ruined east side, stepped
+            hgt = max(6, full - 4 * (1 + int((u - 0.15) * 7) % 3) - int((u - 0.15) * 6))
+        lit = _mix(TRAV_L, TRAV_D, (u + 1) / 2)                    # round wall, lit from the west
+        for j in range(hgt):
+            yy = base - j
+            storey, row = divmod(j, 4)
+            if row == 3:
+                c = _shade(lit, 14)                                 # cornice between storeys
+            elif storey < 3 and i % 3 != 0 and row in (0, 1, 2) and not (row == 2 and i % 3 == 2):
+                c = _mix(ARCH, lit, 0.15) if row < 2 else _mix(ARCH, lit, 0.35)   # arch openings
+            elif storey == 3 and i % 4 == 1 and row == 1:
+                c = ARCH                                            # attic windows
+            else:
+                c = lit
+            bk.px(x + i, yy, c)
+        bk.px(x + i, base + 1, _shade(GRASS, -34))                  # its foot in shadow
 
 
 def _tower(bk, x, y):
@@ -402,9 +413,9 @@ def _tower(bk, x, y):
     smaller belfry on top, leaning well over to the east, its shadow on the lawn."""
     s = bk.surf
     MARBLE, MARBLE_D, MARBLE_L = (236, 232, 220), (196, 190, 176), (252, 250, 244)
-    pygame.draw.ellipse(s, _shade(GRASS, -26), (x - 4, y - 2, 24, 6))       # shadow
+    pygame.draw.ellipse(s, _shade(GRASS, -26), (x - 5, y - 2, 32, 7))       # shadow
     lean = 0.16                                                               # px east per px up
-    levels, lh, w = 8, 4, 9
+    levels, lh, w = 8, 5, 12
     for lv in range(levels):
         for j in range(lh):
             h = lv * lh + j
@@ -419,7 +430,7 @@ def _tower(bk, x, y):
                     c = (150, 144, 136)                                       # arcade shadow
                 bk.px(xx, y - h, c)
     tx = x + levels * lh * lean
-    pygame.draw.rect(s, MARBLE_D, (int(tx - 2), y - levels * lh - 2, 4, 2))   # belfry roof
+    pygame.draw.rect(s, MARBLE_D, (int(tx - 3), y - levels * lh - 2, 6, 2))   # belfry roof
     bk.px(tx, y - levels * lh - 3, (90, 90, 96))
     for k, c in enumerate((VERDE, BIANCO, ROSSO)):                            # a flag on top
         bk.px(tx + 1 + k, y - levels * lh - 5, c)

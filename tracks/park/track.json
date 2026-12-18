@@ -6,7 +6,7 @@
   "notes": "Original, fictional circuit in an old royal park in Italy: long flat-out straights broken by three slow chicanes, two quick corners at the top of the park and a long fast right-hander onto the main straight; the old concrete banking from the circuit's early days still stands in the infield. Centreline authored as closed Catmull-Rom control points in metres (corner vertices with fillet radii, resampled); S/F line is the first point.",
   "vibe": {
     "time_of_day": "late-summer afternoon",
-    "theme": "royal park, villa, leaning tower, Colosseum, lake with a gondola, pizza and gelato, tifosi"
+    "theme": "royal park, leaning tower, Colosseum, lake with a gondola, pizza and gelato, tifosi"
   },
   "geometry": {
     "direction": "cw",
@@ -675,11 +675,6 @@
         "#009246",
         "#f4f4f0",
         "#ce2b37"
-      ],
-      "villa_px": [
-        72,
-        152,
-        132
       ],
       "grandstand_px": [
         100,
