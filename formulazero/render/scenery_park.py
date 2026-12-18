@@ -24,8 +24,8 @@ Hints in track.json render.scenery (all in 480x270 map px):
 ``piazza_px``    [x0, y0, x1, y1] a paved piazza (put the lake and the food stalls in it)
 ``trees``        how many park trees to scatter elsewhere (default 120)
 ``flags_px``     [[x, y], ...] big tricolore flags on poles (base point)
-``oval_px``      [x0, y0, x1, y1] the old high-speed oval, out of use: a concrete loop through the
-                 woods, banked at its two ends with tifosi on the lip
+``oval_px``      [x0, y0, x1, y1] the old high-speed oval, long out of use: only its west banked
+                 curve survives, overgrown, its straights fading into the woods; nobody on it
 ``lush``         true for watered green verges instead of sun-baked grass
 ``forest``       {"verge": px, "spacing": px, "clearings": [[x0, y0, x1, y1], ...]}: dense woods of
                  broadleaf trees in autumn colours fill every free spot, leaving a grass verge of
@@ -184,7 +184,7 @@ def draw(bk) -> None:
     def on_oval(x, y, pad=0.0):
         if not oval:
             return False
-        return abs(_oval_d(oval, x, y)) < 5 + pad
+        return abs(_oval_d(oval, x, y)) < 5 + pad and _oval_left(oval, x) > 0.7
 
     def free(x, y, pad=0.0):
         if bk.near(x, y, hw + 5.5 + pad) or not (2 <= x < TRACK_W - 2 and 10 <= y < H):
@@ -288,16 +288,6 @@ def draw(bk) -> None:
             if lake and ((px_ - lake[0]) / (lake[2] + 3)) ** 2 + ((py_ - lake[1]) / (lake[3] + 3)) ** 2 < 1:
                 continue
             bk.px(px_, py_, rnd.choice(TIFOSI))
-    if oval:                                                 # tifosi up on the old banking's lip
-        x0, y0, x1, y1 = oval
-        r = (y1 - y0) / 2
-        for _ in range(int(r * 40)):
-            a = rnd.uniform(-math.pi / 2, math.pi / 2)
-            cx = x1 - r if rnd.random() < 0.5 else x0 + r
-            if cx == x0 + r:
-                a += math.pi
-            rr = r - 4 + rnd.uniform(1.5, 4.5)
-            bk.px(cx + math.cos(a) * rr, (y0 + y1) / 2 + math.sin(a) * rr, rnd.choice(TIFOSI))
     for _ in range(8):                                      # packed: the tifosi turn out in force
         bk.fans(colours=TIFOSI, keep=keep, infield_thin=0.3)
     for st in stands:
@@ -350,6 +340,15 @@ def _oval_d(o, x, y):
     return math.hypot(x - cx, y - cy) - (r - 4)
 
 
+def _oval_left(o, x):
+    """How much of the old oval survives at x: 1 round the west banking, fading to 0 a little way
+    along its straights, where the woods have taken the rest back."""
+    x0, y0, x1, y1 = o
+    r = (y1 - y0) / 2
+    edge = x0 + r + 0.28 * (x1 - x0 - 2 * r)
+    return max(0.0, min(1.0, (edge - x) / 26 + 1))
+
+
 def _oval(bk, x0, y0, x1, y1):
     """The old high-speed oval, long out of use: a band of weathered concrete looping through
     the woods, steeply banked round the two ends (pale outer wall, dark foot), flat on the
@@ -359,14 +358,15 @@ def _oval(bk, x0, y0, x1, y1):
     for y in range(int(y0) - 2, int(y1) + 3):
         for x in range(int(x0) - 2, int(x1) + 3):
             d = _oval_d((x0, y0, x1, y1), x + 0.5, y + 0.5)
-            if abs(d) > 4.5:
+            left = _oval_left((x0, y0, x1, y1), x)
+            if abs(d) > 4.5 or rnd.random() > left:
                 continue
-            end = x < x0 + r or x > x1 - r                       # banked at the ends
+            end = x < x0 + r or x > x1 - r                       # banked round the curve
             t = (d + 4.5) / 9
             c = _mix(CONCRETE_D, CONCRETE_L, t) if end else _mix(CONCRETE_D, CONCRETE_L, 0.45 + 0.15 * t)
             if rnd.random() < 0.05:
                 c = _shade(c, rnd.choice([-14, 10]))
-            elif rnd.random() < 0.03:
+            elif rnd.random() < 0.03 + 0.25 * (1 - left):
                 c = GRASS_D                                       # weeds in the cracks
             if d > 3.6 and end:
                 c = (236, 236, 232)                               # the wall on the lip

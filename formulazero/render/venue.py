@@ -204,7 +204,7 @@ def _label_spots(track: Track, avoid, font) -> list[tuple[str, float, float]]:
         landmarks.append((tx_ - 10, ty_ - 68, tx_ + 26, ty_ + 2))
     if scn.get("oval_px"):
         ox0_, oy0_, ox1_, oy1_ = scn["oval_px"]
-        landmarks.append((ox0_ - 2, oy0_ - 2, ox1_ + 2, oy1_ + 2))
+        landmarks.append((ox0_ - 2, oy0_ - 2, ox0_ + (oy1_ - oy0_) / 2 + 0.28 * (ox1_ - ox0_ - (oy1_ - oy0_)) + 4, oy1_ + 2))
     if scn.get("banking_px"):
         from .scenery_park import banking_box
         landmarks.append(banking_box(scn["banking_px"]))
