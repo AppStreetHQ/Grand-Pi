@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from .entities import Entry
 from ..cache import cached
 from .physics import speed_profile
-from .track import Track
+from .track import DS, Track
 from .control import SC, SC_IN, VSC, RaceControl
 from .zones import find_zones, reference_profile
 from .line import half_width_m, racing_line
@@ -65,6 +65,17 @@ TEAM_LET_BY = 0.30            # chance the request is granted...
 TEAM_LET_BY_PODIUM = 0.05     # ...when the car ahead is P2/P3 (nobody gives up a podium lightly)
 # and never from the lead
 TEAM_LET_FOR_S = 45.0         # a granted swap lapses if it hasn't happened by then
+# the switchback: a driver stuck right behind, with a straight coming after the next corner,
+# stops diving at it: drops back a little, turns in later and gets on the power earlier, and
+# carries that better exit down the straight (where the tow adds to it) into the next stop
+HANG_AFTER_S = 12.0           # stuck right behind this long before trying it
+HANG_RUN_M = 150.0            # only worth it onto a straight at least this long
+HANG_GAP_S = 0.55             # drops back a touch (out of the worst of the dirty air) into it
+HANG_EPS = 0.008              # turns in this much slower (entry speed)...
+EXIT_GAIN = 0.035             # ...for this much more speed off the corner, fading down the straight
+DRAG_PAST_V = 2.5             # a run this much quicker (m/s) on the straight pulls out and goes by
+DRAG_COVER = 0.95             # x defending: chance the car ahead moves across in time to stop it
+HANG_EVERY_S = 60.0           # a driver sets one up at most this often
 INSIDE_YIELD = 0.20           # an uncovered attacker this close to winning the duel gets through
 LAT_MAX = 0.9                  # furthest across a car drives on purpose (half-widths)
 AVOID_DEV = 0.7                # swerve round a car spinning in front
@@ -170,6 +181,9 @@ class CarState:
     held: tuple | None = None      # (number of the car right ahead, race t since) for team orders
     asked_at: float = -math.inf    # last time this driver asked to be let past a team-mate
     let_by: tuple | None = None    # (team-mate number, until): told to let them through
+    hang_at: float = -math.inf     # when it last set up a switchback
+    hang_to: float = -math.inf     # dropping back until this distance (the apex) for a switchback
+    exit_run: tuple | None = None  # (apex s, end s, gain): better exit carried down the straight
     pit_until: float | None = None  # in the pits until this time
     pits: int = 0
 
@@ -304,6 +318,12 @@ class Race:
             v *= 1.0 - BODY_SPEED[1] * c.body
         if c.zone_boost and self._zmap[i] == c.exec_zone:
             v *= 1.0 + c.zone_boost
+        er = c.exit_run
+        if er:
+            if c.s >= er[1]:
+                c.exit_run = None
+            elif c.s >= er[0]:
+                v *= 1.0 + er[2] * (1.0 - (c.s - er[0]) / (er[1] - er[0]))
         if self.t < c.error_until:
             v *= c.error_factor
         return v * self.control.speed_factor(c, i)
@@ -352,12 +372,12 @@ class Race:
         sig_mid = (EXEC_SIGMA[0] + EXEC_SIGMA[1]) / 2
         return -margin * sig_mid, sig * k
 
-    def _execute(self, c: CarState, zi: int, mode: str = "normal") -> float:
+    def _execute(self, c: CarState, zi: int, mode: str = "normal", slower: float = 0.0) -> float:
         """Commit to an entry speed for braking zone zi and live with the result.
         Returns the overshoot beyond what the car can make (0 = made the corner)."""
         z, d = self.zones[zi], c.entry.driver
         mu, sig = self._sigma(c, mode)
-        eps = c.rng.gauss(mu, sig)
+        eps = c.rng.gauss(mu, sig) - slower
         lapse = LAPSE[0] + (LAPSE[1] - LAPSE[0]) * d.composure / 100.0
         if c.laps > 0 and self._under_pressure(c):
             lapse *= d.choke
@@ -412,7 +432,30 @@ class Race:
                 adv = self._target(c, lap_s) * (1 + SLIP_GAIN * self.track.air * max(0.0, 1 - gap_t / SLIP_S)) - va
                 self._duel(c, a, zi, gap_t, adv)
                 return
+            if self._switchback(c, a, zi, lap_s):
+                return
         self._execute(c, zi, "defend" if c.behind_t < ATTACK_S else "normal")
+
+    def _switchback(self, c: CarState, a: CarState, zi: int, lap_s: float) -> bool:
+        """Stuck behind a and not having a go here: if a decent straight follows this corner,
+        drop back, turn in a touch slower and get the better exit instead."""
+        if not (c.held and c.held[0] == a.number and self.t - c.held[1] >= HANG_AFTER_S):
+            return False
+        if not self.control.can_overtake(c, a):
+            return False
+        z, nz = self.zones[zi], self.zones[(zi + 1) % len(self.zones)]
+        if nz.run_m < HANG_RUN_M or self.t - c.hang_at < HANG_EVERY_S:
+            return False
+        c.hang_at = self.t
+        L = self.track.length
+        apex = c.s + ((z.apex_i * DS - lap_s) % L)
+        end = apex + ((nz.brake_i - z.apex_i) % self.track.n) * DS
+        self._execute(c, zi, "hang", slower=HANG_EPS)
+        if c.status != RUNNING:
+            return True
+        c.hang_to = apex
+        c.exit_run = (apex, end, EXIT_GAIN)
+        return True
 
     def _duel(self, c: CarState, a: CarState, zi: int, gap_t: float, adv: float) -> None:
         """c attacks a into braking zone zi."""
@@ -724,6 +767,8 @@ class Race:
                 if c.number in self.control.unlapping and a.number not in self.control.unlapping:
                     continue  # waved past the Safety Car queue to unlap itself
                 min_gap = max(MIN_GAP_M, MIN_GAP_S * vc)
+                if c.s < c.hang_to:
+                    min_gap = max(min_gap, HANG_GAP_S * vc)       # switchback: dropping back
                 if self.control.mode == SC and dist < L / 2 and c.number not in self.control.unlapping:
                     # Safety Car queue: keep a few car lengths back (so they don't overlap on screen);
                     # on the "in this lap" lap they close up again, ready for the restart
@@ -747,6 +792,17 @@ class Race:
                         continue
                 else:
                     c.ahead = (a, gap_t, new_v[a.number])
+                    if (c.exit_run and c.s >= c.exit_run[0] and not cornering and dist < min_gap * 1.5
+                            and free_v[c.number] - new_v[a.number] > DRAG_PAST_V
+                            and self.control.can_overtake(c, a)):
+                        c.exit_run = None                          # the better exit: pull out...
+                        da = a.entry.driver
+                        hurt = max(0.0, 1.0 - DAMAGE_DEFEND * min(1.0, a.wing + a.body))
+                        if a.rng.random() >= da.defence * hurt * DRAG_COVER:
+                            self.exec_stats["drag"] = self.exec_stats.get("drag", 0) + 1
+                            self._begin_pass(c, a, dist)           # ...and go by
+                            continue
+                        # ...but the defender moves across in time: back into the tow
                 if dist >= min_gap:
                     continue
                 # blocked: hold station behind
