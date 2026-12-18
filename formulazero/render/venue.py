@@ -47,8 +47,12 @@ def circuit_colours(track: Track) -> dict:
     return out
 
 
-def flag_post_xy(proj: "Projection", s: int) -> tuple[int, int]:
-    """Screen spot of a flag post at lap sample s: beside the track, on the outside of the bend."""
+def flag_post_xy(proj: "Projection", s: int, side: int = 0) -> tuple[int, int]:
+    """Screen spot of a flag post at lap sample s: beside the track, on the outside of the bend,
+    or on the given side (+1 right, -1 left of the direction of travel)."""
+    if side:
+        x, y, _ = proj.at(s, side * 2.3)
+        return round(x), round(y)
     n = proj.track.n
     ax, ay, _ = proj.at((s - 40) % n)
     bx, by, _ = proj.at((s + 40) % n)
@@ -59,11 +63,15 @@ def flag_post_xy(proj: "Projection", s: int) -> tuple[int, int]:
 
 
 # render.scenery.flag_posts_at = {"T1": lap metres, ...} moves a sector's post (picture only:
-# the marshal sector itself, and so the race, is unchanged). Scenery keeps clear of moved posts.
+# the marshal sector itself, and so the race, is unchanged); [lap metres, side] also picks the
+# side of the track (+1 right, -1 left of the direction of travel). Scenery keeps clear of moved posts.
 def moved_flag_posts(proj: "Projection") -> dict[str, tuple[int, int]]:
     scn = (proj.track.render or {}).get("scenery", {})
-    return {name: flag_post_xy(proj, int(s) % proj.track.n)
-            for name, s in scn.get("flag_posts_at", {}).items()}
+    out = {}
+    for name, s in scn.get("flag_posts_at", {}).items():
+        s, side = (s if isinstance(s, list) else (s, 0))
+        out[name] = flag_post_xy(proj, int(s) % proj.track.n, int(side))
+    return out
 
 
 class Projection:
