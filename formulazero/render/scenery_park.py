@@ -1,13 +1,20 @@
 """Scenery for a fast circuit in an old royal park in Italy (style "royal-park"): late-summer
 lawns, groves of broad park trees, rows of dark cypresses, an ochre villa with a red-tiled roof
-and a formal garden with a fountain, a disused concrete banking from the circuit's early days with
-the tifosi packed along its lip waving the tricolore, and grandstands awash with red.
+and a formal garden with a fountain, a ruined amphitheatre, a leaning marble tower, and grandstands awash with red.
 Original art, inspired by feel only.
 
 Hints in track.json render.scenery (all in 480x270 map px):
 
 ``villa_px``     [x0, x1, y] the villa, side-on: façade from x0 to x1 standing on y
 ``garden_px``    [x0, y0, x1, y1] a formal garden: clipped hedges, gravel paths, a fountain
+``colosseum_px`` [x, y, rx, ry] a ruined Roman amphitheatre: oval of arched tiers round a sandy
+                 arena, its outer wall broken away on one side
+``tower_px``     [x, y] a leaning bell tower in white marble (base centre)
+``lake_px``      [x, y, rx, ry] an ornamental lake with a gondola and its gondolier
+``pizza_px``     [x, y] a pizza stand with a wood-fired oven glowing, a queue of fans (base centre)
+``carpark_px``   [x0, y0, x1, y1] a gravel car park of little Italian city cars, red supercars
+                 and angular wedge supercars in lime and orange (all generic, no badges)
+``gelato_px``    [x, y] a gelato stand under a striped awning, a queue of fans (base centre)
 ``banking_px``   [x, y, r, a0, a1] the old banking: an arc of concrete about centre (x, y), radius
                  r, from angle a0 to a1 (degrees, 0 = east, clockwise on screen, 0..360); the crowd stands
                  on the outer lip, so put the centre on the far side from the track it watches
@@ -34,7 +41,8 @@ GRAVEL = (214, 202, 176)
 HEDGE, HEDGE_D = (58, 108, 52), (44, 88, 42)
 CONCRETE, CONCRETE_D, CONCRETE_L = (176, 172, 162), (140, 136, 128), (206, 202, 192)
 VERDE, BIANCO, ROSSO = (0, 146, 70), (244, 244, 240), (206, 43, 55)
-TIFOSI = [ROSSO, ROSSO, ROSSO, (240, 200, 60), BIANCO, VERDE, (230, 60, 60), (40, 40, 50)]
+TIFOSI = [ROSSO, ROSSO, ROSSO, (240, 200, 60), BIANCO, VERDE, (230, 60, 60), (40, 40, 50),
+          (90, 160, 255), (250, 140, 40)]
 
 
 def banking_box(b):
@@ -79,6 +87,26 @@ def draw(bk) -> None:
     # ------------------------------------------------------------------ the circuit
     bk.circuit(**circuit_colours(bk.track))
 
+    lake = scn.get("lake_px")
+    if lake:
+        _lake(bk, *lake)
+        keep.append((lake[0] - lake[2] - 3, lake[1] - lake[3] - 3, lake[0] + lake[2] + 3, lake[1] + lake[3] + 3))
+    cpk = scn.get("carpark_px")
+    if cpk:
+        keep.append((cpk[0] - 2, cpk[1] - 6, cpk[2] + 2, cpk[3] + 2))
+    pizza = scn.get("pizza_px")
+    if pizza:
+        keep.append((pizza[0] - 12, pizza[1] - 14, pizza[0] + 14, pizza[1] + 4))
+    gelato = scn.get("gelato_px")
+    if gelato:
+        keep.append((gelato[0] - 12, gelato[1] - 12, gelato[0] + 12, gelato[1] + 4))
+    colo = scn.get("colosseum_px")
+    if colo:
+        _colosseum(bk, *colo)
+        keep.append((colo[0] - colo[2] - 3, colo[1] - colo[3] - 12, colo[0] + colo[2] + 5, colo[1] + colo[3] + 4))
+    tower = scn.get("tower_px")
+    if tower:
+        keep.append((tower[0] - 8, tower[1] - 40, tower[0] + 16, tower[1] + 4))
     villa = scn.get("villa_px")
     if villa:
         keep.append((villa[0] - 4, villa[2] - 30, villa[1] + 6, villa[2] + 3))
@@ -146,16 +174,25 @@ def draw(bk) -> None:
             placed += plant(hx + rnd.uniform(-7, 7), hy + rnd.uniform(-4, 4), "tree")
     if villa:
         sprites.append((villa[2], "villa", tuple(villa)))
+    if tower:
+        sprites.append((tower[1], "tower", tuple(tower)))
+    if gelato:
+        sprites.append((gelato[1], "gelato", tuple(gelato)))
+    if pizza:
+        sprites.append((pizza[1], "pizza", tuple(pizza)))
+    if cpk:
+        _carpark(bk, *cpk)
     sprites.sort(key=lambda t: t[0])
     for _, kind, a in sprites:
-        {"tree": _tree, "cypress": _cypress, "villa": _villa, "flag": _flag}[kind](bk, *a)
+        {"tree": _tree, "cypress": _cypress, "villa": _villa, "flag": _flag, "tower": _tower, "gelato": _gelato, "pizza": _pizza}[kind](bk, *a)
 
     # ------------------------------------------------------------------ the tifosi
     if bank:
         _bank_crowd(bk, *bank)
     for fx, fy in flags:                                    # big flags wave above the crowd
         _flag(bk, fx, fy)
-    bk.fans(colours=TIFOSI, keep=keep)
+    for _ in range(8):                                      # packed: the tifosi turn out in force
+        bk.fans(colours=TIFOSI, keep=keep, infield_thin=0.3)
     for st in stands:
         if len(st) == 4:
             bk.stand(st[0], st[1], st[2], ROSSO, vertical=True)
@@ -314,3 +351,237 @@ def _redden_stands(bk, stands):
                 c = tuple(s.get_at((xx, yy)))[:3]
                 if c in seat_cols and rnd.random() < 0.85:
                     s.set_at((xx, yy), rnd.choice([ROSSO, ROSSO, (230, 60, 60), VERDE, BIANCO]))
+
+
+def _colosseum(bk, x, y, rx, ry):
+    """A ruined Roman amphitheatre seen from above and a little to the south: an oval of
+    travertine tiers stepping down to a sandy arena with the maze of its underground rooms showing,
+    the tall outer wall with three storeys of arches still standing along the north side and
+    broken away to a low stump along the south, and a long shadow thrown east."""
+    s = bk.surf
+    TRAV, TRAV_D, TRAV_L = (214, 196, 160), (176, 156, 120), (234, 220, 190)
+    pygame.draw.ellipse(s, _shade(GRASS, -30), (x - rx + 4, y - ry + 3, 2 * rx, 2 * ry))     # shadow
+    pygame.draw.ellipse(s, TRAV_D, (x - rx, y - ry, 2 * rx, 2 * ry))                          # outer ring
+    for k in range(1, 6):                                                                     # seating tiers
+        t = k / 6
+        c = _mix(TRAV_L, TRAV_D, t * 0.7) if k % 2 else _mix(TRAV, TRAV_D, t * 0.5)
+        pygame.draw.ellipse(s, c, (x - rx + k * 2, y - ry + k * 1.6, 2 * (rx - k * 2), 2 * (ry - k * 1.6)))
+    arx, ary = rx * 0.5, ry * 0.45                                                           # arena
+    pygame.draw.ellipse(s, (206, 176, 120), (x - arx, y - ary, 2 * arx, 2 * ary))
+    for k in range(-2, 3):                                                                    # hypogeum walls
+        pygame.draw.line(s, (150, 122, 84), (x - arx + 3, y + k * 2), (x + arx - 3, y + k * 2))
+    pygame.draw.line(s, (150, 122, 84), (x, y - ary + 2), (x, y + ary - 2))
+    # the tall north wall: three storeys of arches on the far rim, seen over the bowl
+    for i in range(int(-rx) + 2, int(rx) - 1):
+        u = i / rx
+        top = y - ry * math.sqrt(max(0.0, 1 - u * u))
+        if u > 0.55:                                                      # broken away at the east end
+            hgt = max(0, int(10 * (1 - (u - 0.55) / 0.45)))
+        else:
+            hgt = 10
+        for j in range(hgt):
+            yy = top - j
+            arch = (i % 3 == 0) and j % 4 != 3
+            bk.px(x + i, yy, (120, 96, 66) if arch else (TRAV_L if j % 4 == 3 else TRAV))
+    # the front (south) side: just the low inner ring left, a stump of arches
+    for i in range(int(-rx) + 2, int(rx) - 1):
+        u = i / rx
+        bot = y + ry * math.sqrt(max(0.0, 1 - u * u))
+        for j in range(3):
+            arch = (i % 3 == 0) and j < 2
+            bk.px(x + i, bot - j, (120, 96, 66) if arch else TRAV)
+    rnd = bk.rnd
+    for _ in range(int(rx * ry / 18)):                                    # tourists in the arena
+        a, d = rnd.uniform(0, math.tau), math.sqrt(rnd.random())
+        bk.px(x + math.cos(a) * arx * 0.8 * d, y + math.sin(a) * ary * 0.8 * d,
+              rnd.choice([ROSSO, BIANCO, (90, 160, 255), (240, 200, 60)]))
+
+
+def _tower(bk, x, y):
+    """A leaning bell tower, side-on: a white marble cylinder of stacked arcaded galleries, a
+    smaller belfry on top, leaning well over to the east, its shadow on the lawn."""
+    s = bk.surf
+    MARBLE, MARBLE_D, MARBLE_L = (236, 232, 220), (196, 190, 176), (252, 250, 244)
+    pygame.draw.ellipse(s, _shade(GRASS, -26), (x - 4, y - 2, 24, 6))       # shadow
+    lean = 0.16                                                               # px east per px up
+    levels, lh, w = 8, 4, 9
+    for lv in range(levels):
+        for j in range(lh):
+            h = lv * lh + j
+            cx = x + h * lean
+            ww = w if lv < levels - 1 else w - 2
+            for i in range(ww):
+                xx = cx - ww / 2 + i
+                c = MARBLE_D if i >= ww - 2 else MARBLE_L if i == 0 else MARBLE
+                if j == lh - 1:
+                    c = _shade(c, -22)                                        # gallery cornice
+                elif j in (1, 2) and i % 2 == 1 and 0 < lv < levels - 1:
+                    c = (150, 144, 136)                                       # arcade shadow
+                bk.px(xx, y - h, c)
+    tx = x + levels * lh * lean
+    pygame.draw.rect(s, MARBLE_D, (int(tx - 2), y - levels * lh - 2, 4, 2))   # belfry roof
+    bk.px(tx, y - levels * lh - 3, (90, 90, 96))
+    for k, c in enumerate((VERDE, BIANCO, ROSSO)):                            # a flag on top
+        bk.px(tx + 1 + k, y - levels * lh - 5, c)
+        bk.px(tx + 1 + k, y - levels * lh - 4, c)
+    pygame.draw.line(s, (90, 90, 96), (int(tx), y - levels * lh - 6), (int(tx), y - levels * lh - 3))
+
+
+def _lake(bk, x, y, rx, ry):
+    """An ornamental lake: still blue water with a pale stone edge, ripples, a few lily pads,
+    and a black gondola gliding across with a gondolier in a striped shirt at the stern."""
+    s = bk.surf
+    WATER, WATER_D, WATER_L = (64, 138, 176), (52, 118, 158), (150, 204, 226)
+    pygame.draw.ellipse(s, (206, 200, 184), (x - rx - 1, y - ry - 1, 2 * rx + 2, 2 * ry + 2))   # stone rim
+    pygame.draw.ellipse(s, WATER_D, (x - rx, y - ry, 2 * rx, 2 * ry))
+    pygame.draw.ellipse(s, WATER, (x - rx + 2, y - ry + 2, 2 * rx - 3, 2 * ry - 3))
+    rnd = bk.rnd
+    for _ in range(int(rx * ry / 10)):                                     # ripples
+        a, d = rnd.uniform(0, math.tau), math.sqrt(rnd.random()) * 0.8
+        px_, py_ = x + math.cos(a) * rx * d, y + math.sin(a) * ry * d
+        bk.px(px_, py_, WATER_L); bk.px(px_ + 1, py_, WATER_L)
+    for lx, ly in ((-0.7, 0.3), (-0.6, 0.45), (0.65, -0.35)):              # lily pads
+        cx, cy = x + lx * rx, y + ly * ry
+        bk.px(cx, cy, (70, 140, 70)); bk.px(cx + 1, cy, (70, 140, 70)); bk.px(cx, cy + 1, (60, 124, 62))
+    # the gondola: long, black, curling up at both ends, gliding west to east
+    gx, gy = x - 4, y + 2
+    for i in range(-8, 9):
+        lift = 1 if abs(i) > 6 else 0
+        bk.px(gx + i, gy - lift, (24, 24, 28))
+        if abs(i) < 7:
+            bk.px(gx + i, gy + 1, (40, 40, 46))
+    bk.px(gx + 9, gy - 2, (24, 24, 28)); bk.px(gx + 9, gy - 3, (220, 200, 120))  # ferro at the prow
+    bk.px(gx - 9, gy - 2, (24, 24, 28))
+    pygame.draw.rect(s, (150, 40, 50), (gx - 1, gy - 1, 3, 1))                # a red cushioned seat
+    for j, c in enumerate(((20, 20, 24), BIANCO, (30, 40, 90), BIANCO, (30, 40, 90))):  # gondolier, stern
+        bk.px(gx - 6, gy - 5 + j, c)
+    bk.px(gx - 6, gy - 6, (230, 200, 90))                                    # straw boater
+    bk.px(gx - 7, gy - 6, (230, 200, 90)); bk.px(gx - 5, gy - 6, (230, 200, 90))
+    pygame.draw.line(s, (130, 96, 60), (gx - 5, gy - 3), (gx - 2, gy + 3))   # the oar
+    for k in range(10, 18, 2):                                               # wake behind
+        bk.px(gx - k, gy + 1 + (k % 4 == 0), WATER_L)
+
+
+def _gelato(bk, x, y):
+    """A gelato stand, side-on: a little cart under a striped awning, tubs of pastel ice cream on
+    the counter, a big cone sign on top, and tifosi queuing beside it."""
+    s = bk.surf
+    pygame.draw.rect(s, _shade(GRASS, -26), (x - 6, y, 15, 2))               # shadow
+    pygame.draw.rect(s, BIANCO, (x - 6, y - 6, 12, 6))                       # cart
+    pygame.draw.rect(s, (200, 200, 196), (x - 6, y - 2, 12, 2))
+    for i, c in enumerate(((246, 190, 200), (250, 240, 200), (170, 220, 160), (140, 90, 60), (250, 160, 90))):
+        pygame.draw.rect(s, c, (x - 5 + i * 2, y - 7, 2, 2))                # tubs of gelato
+    for i in range(14):                                                      # striped awning
+        for j in range(2):
+            bk.px(x - 7 + i, y - 11 + j, ROSSO if (i // 2) % 2 else BIANCO)
+    pygame.draw.line(s, (120, 120, 120), (x - 6, y - 9), (x - 6, y - 7))
+    pygame.draw.line(s, (120, 120, 120), (x + 5, y - 9), (x + 5, y - 7))
+    bk.px(x, y - 14, (246, 190, 200)); bk.px(x - 1, y - 13, (246, 190, 200)); bk.px(x + 1, y - 13, (250, 240, 200))
+    bk.px(x, y - 12, (220, 170, 100)); bk.px(x, y - 13, (220, 170, 100))   # cone sign
+    for k in range(5):                                                       # the queue
+        qx = x + 8 + k * 2
+        bk.px(qx, y - 1, TIFOSI[k * 3 % len(TIFOSI)]); bk.px(qx, y, (60, 60, 70))
+
+
+def _pizza(bk, x, y):
+    """A pizza stand, side-on: a brick wood-fired oven with a glowing mouth and a chimney
+    smoking, a counter under a green awning with a pizza on a board, and a queue of tifosi."""
+    s = bk.surf
+    BRICK, BRICK_D = (176, 92, 64), (140, 70, 50)
+    pygame.draw.rect(s, _shade(GRASS, -26), (x - 7, y, 17, 2))               # shadow
+    pygame.draw.ellipse(s, BRICK_D, (x - 8, y - 9, 10, 10))                  # the oven dome
+    pygame.draw.ellipse(s, BRICK, (x - 8, y - 10, 9, 9))
+    for bx, by in ((-6, -8), (-3, -9), (-5, -5), (-2, -6)):
+        bk.px(x + bx, y + by, BRICK_D)                                       # brickwork
+    pygame.draw.rect(s, (30, 20, 18), (x - 5, y - 4, 4, 3))                  # mouth
+    bk.px(x - 4, y - 3, (255, 170, 40)); bk.px(x - 3, y - 2, (255, 110, 30)); bk.px(x - 4, y - 2, (255, 210, 80))
+    pygame.draw.rect(s, (120, 70, 50), (x - 9, y - 1, 11, 2))                # oven base
+    pygame.draw.line(s, (90, 90, 96), (x - 1, y - 10), (x - 1, y - 14))      # chimney
+    for k, (dx, dy) in enumerate(((0, -16), (1, -17), (0, -18), (2, -19))):  # smoke
+        bk.px(x - 1 + dx, y + dy, (200, 200, 204) if k % 2 else (226, 226, 230))
+    pygame.draw.rect(s, BIANCO, (x + 2, y - 5, 8, 5))                        # counter
+    pygame.draw.rect(s, (196, 160, 110), (x + 3, y - 6, 6, 1))               # board
+    for i in range(4):                                                       # the pizza
+        bk.px(x + 4 + i, y - 7, (230, 170, 90) if i in (0, 3) else (210, 60, 40))
+    bk.px(x + 5, y - 7, (250, 240, 220)); bk.px(x + 6, y - 7, (60, 140, 60))
+    for i in range(10):                                                      # green awning
+        bk.px(x + 1 + i, y - 11, VERDE if (i // 2) % 2 else BIANCO)
+        bk.px(x + 1 + i, y - 10, VERDE if (i // 2) % 2 else BIANCO)
+    pygame.draw.line(s, (120, 120, 120), (x + 2, y - 9), (x + 2, y - 7))
+    pygame.draw.line(s, (120, 120, 120), (x + 9, y - 9), (x + 9, y - 7))
+    for k in range(4):                                                       # the queue
+        qx = x + 12 + k * 2
+        bk.px(qx, y - 1, TIFOSI[(k * 5 + 1) % len(TIFOSI)]); bk.px(qx, y, (60, 60, 70))
+
+
+CITY = [(244, 226, 190), (170, 214, 220), (250, 200, 80), (236, 120, 110), (190, 220, 160), (244, 244, 240)]
+
+
+def _carpark(bk, x0, y0, x1, y1):
+    """A gravel car park with rows of cars nose to tail: mostly cute round city cars in pastel
+    and cream, with red supercars and wedge-shaped supercars in lime and orange among them."""
+    s = bk.surf
+    pygame.draw.rect(s, (200, 190, 166), (x0, y0, x1 - x0, y1 - y0))
+    rnd = bk.rnd
+    for _ in range((x1 - x0) * (y1 - y0) // 6):
+        bk.px(rnd.uniform(x0, x1 - 1), rnd.uniform(y0, y1 - 1), rnd.choice([(186, 176, 152), (214, 206, 184)]))
+    for ry in range(y0 + 7, y1 + 1, 8):
+        x = x0 + 2
+        while x + 11 < x1:
+            r = rnd.random()
+            if r < 0.12:
+                x += 6                                              # an empty space
+                continue
+            if r < 0.55:
+                _city_car(bk, x, ry, rnd.choice(CITY)); x += 9
+            elif r < 0.8:
+                _red_supercar(bk, x, ry); x += 12
+            else:
+                _wedge_supercar(bk, x, ry, rnd.choice([(170, 220, 40), (250, 150, 20), (250, 210, 30)])); x += 12
+
+
+def _city_car(bk, x, y, body):
+    """A tiny round city car, side-on, nose to the right: bubbly roof, cream roof panel,
+    round lamps and little wheels. 7 px long."""
+    dark = _shade(body, -60)
+    for dx in range(7):
+        bk.px(x + dx, y - 1, body)
+        bk.px(x + dx, y - 2, body if 0 < dx < 6 else dark)
+    for dx in range(1, 6):
+        bk.px(x + dx, y - 3, (60, 80, 100) if dx in (2, 4) else body)
+    for dx in range(2, 5):
+        bk.px(x + dx, y - 4, (246, 240, 226))                   # cream canvas roof
+    bk.px(x + 6, y - 2, (255, 250, 220)); bk.px(x, y - 2, (220, 50, 40))
+    for wx in (x + 1, x + 5):
+        bk.px(wx, y, (20, 20, 24))
+    bk.px(x + 3, y, _shade(GRASS, -40))
+
+
+def _red_supercar(bk, x, y):
+    """A long, low red mid-engined supercar, side-on: swooping roof set back, big wheels,
+    a yellow badge-shaped stripe-free nose (no real badges), 10 px long."""
+    body, dark = ROSSO, (150, 24, 34)
+    for dx in range(10):
+        bk.px(x + dx, y - 1, body)
+    for dx in range(1, 10):
+        bk.px(x + dx, y - 2, body if dx != 9 else dark)
+    for dx in range(3, 7):
+        bk.px(x + dx, y - 3, (40, 50, 60) if dx in (4, 5) else body)
+    bk.px(x + 9, y - 1, (255, 250, 220)); bk.px(x, y - 2, dark)
+    for wx in (x + 1, x + 7):
+        bk.px(wx, y, (20, 20, 24)); bk.px(wx + 1, y, (60, 60, 66))
+
+
+def _wedge_supercar(bk, x, y, body):
+    """An angular wedge supercar, side-on: a sharp nose rising in one straight line to a low
+    cabin and a chopped tail, 10 px long."""
+    dark = _shade(body, -70)
+    for dx in range(10):
+        bk.px(x + dx, y - 1, body)
+    for dx in range(0, 8):
+        bk.px(x + dx, y - 2, body)
+    for dx in range(2, 6):
+        bk.px(x + dx, y - 3, (36, 40, 46) if dx in (3, 4) else body)
+    bk.px(x + 9, y - 1, (255, 250, 220)); bk.px(x, y - 2, dark); bk.px(x + 1, y - 3, dark)
+    for wx in (x + 1, x + 7):
+        bk.px(wx, y, (20, 20, 24)); bk.px(wx + 1, y, (60, 60, 66))

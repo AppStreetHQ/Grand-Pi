@@ -6,7 +6,7 @@
   "notes": "Original, fictional circuit in an old royal park in Italy: long flat-out straights broken by three slow chicanes, two quick corners at the top of the park and a long fast right-hander onto the main straight; the old concrete banking from the circuit's early days still stands in the infield. Centreline authored as closed Catmull-Rom control points in metres (corner vertices with fillet radii, resampled); S/F line is the first point.",
   "vibe": {
     "time_of_day": "late-summer afternoon",
-    "theme": "royal park, villa and formal garden, cypresses, old banking, tifosi"
+    "theme": "royal park, villa, leaning tower, Colosseum, lake with a gondola, pizza and gelato, tifosi"
   },
   "geometry": {
     "direction": "cw",
@@ -681,19 +681,6 @@
         152,
         132
       ],
-      "garden_px": [
-        80,
-        140,
-        146,
-        188
-      ],
-      "banking_px": [
-        304,
-        152,
-        48,
-        122,
-        238
-      ],
       "grandstand_px": [
         100,
         236,
@@ -709,14 +696,8 @@
       "cypresses_px": [
         [
           86,
-          192,
+          176,
           86,
-          214
-        ],
-        [
-          134,
-          192,
-          134,
           214
         ],
         [
@@ -760,23 +741,41 @@
       ],
       "flags_px": [
         [
-          255,
-          182
-        ],
-        [
-          248,
-          152
-        ],
-        [
-          255,
-          122
-        ],
-        [
           160,
           264
         ]
       ],
-      "trees": 110
+      "trees": 110,
+      "colosseum_px": [
+        252,
+        152,
+        34,
+        26
+      ],
+      "tower_px": [
+        112,
+        184
+      ],
+      "lake_px": [
+        180,
+        170,
+        24,
+        15
+      ],
+      "gelato_px": [
+        204,
+        208
+      ],
+      "pizza_px": [
+        154,
+        210
+      ],
+      "carpark_px": [
+        160,
+        98,
+        214,
+        124
+      ]
     }
   },
   "words": {

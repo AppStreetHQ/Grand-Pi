@@ -159,6 +159,23 @@ class Hud:
             marks.append((vx0 - 2, vy - 36, vx1 + 4, vy + 2))
         if scn.get("garden_px"):
             marks.append(tuple(scn["garden_px"]))
+        if scn.get("colosseum_px"):
+            cx_, cy_, crx_, cry_ = scn["colosseum_px"]
+            marks.append((cx_ - crx_ - 2, cy_ - cry_ - 12, cx_ + crx_ + 4, cy_ + cry_ + 3))
+        if scn.get("lake_px"):
+            lx_, ly_, lrx_, lry_ = scn["lake_px"]
+            marks.append((lx_ - lrx_ - 2, ly_ - lry_ - 2, lx_ + lrx_ + 2, ly_ + lry_ + 2))
+        if scn.get("carpark_px"):
+            marks.append(tuple(scn["carpark_px"]))
+        if scn.get("pizza_px"):
+            zx_, zy_ = scn["pizza_px"]
+            marks.append((zx_ - 10, zy_ - 20, zx_ + 20, zy_ + 2))
+        if scn.get("gelato_px"):
+            gx_, gy_ = scn["gelato_px"]
+            marks.append((gx_ - 8, gy_ - 15, gx_ + 18, gy_ + 2))
+        if scn.get("tower_px"):
+            tx_, ty_ = scn["tower_px"]
+            marks.append((tx_ - 6, ty_ - 42, tx_ + 14, ty_ + 2))
         if scn.get("banking_px"):
             from .scenery_park import banking_box
             marks.append(banking_box(scn["banking_px"]))
