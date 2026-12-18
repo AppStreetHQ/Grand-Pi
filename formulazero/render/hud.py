@@ -154,6 +154,14 @@ class Hud:
             marks.append(tuple(scn["base_px"]))
         if scn.get("quarry_px"):
             marks.append(tuple(scn["quarry_px"]))
+        if scn.get("villa_px"):
+            vx0, vx1, vy = scn["villa_px"]
+            marks.append((vx0 - 2, vy - 36, vx1 + 4, vy + 2))
+        if scn.get("garden_px"):
+            marks.append(tuple(scn["garden_px"]))
+        if scn.get("banking_px"):
+            bx_, by_, br_ = scn["banking_px"][:3]
+            marks.append((bx_ - 8, by_ - br_ - 10, bx_ + br_ + 10, by_ + br_ + 10))
         if scn.get("monolith_px"):
             mx_, my_ = scn["monolith_px"]
             marks.append((mx_ - 12, my_ - 15, mx_ + 20, my_ + 8))

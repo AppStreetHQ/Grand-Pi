@@ -3,7 +3,7 @@
 The result is cached as ``tracks/<id>/background.png`` so the Pi only pays for it once. Hand-drawn
 art can replace that file later; the renderer just loads whatever is there.
 Scenery styles are procedural for now: ``neon-city`` (night street circuit), ``forest`` and
-``airfield`` (scenery_airfield.py), ``harbour-town`` / ``riviera`` / ``caspian`` (waterfront street circuits, in scenery_harbour.py).
+``airfield`` (scenery_airfield.py), ``royal-park`` (scenery_park.py), ``harbour-town`` / ``riviera`` / ``caspian`` (waterfront street circuits, in scenery_harbour.py).
 """
 from __future__ import annotations
 
@@ -33,6 +33,7 @@ CIRCUIT = {
     "airfield": dict(runoff=(150, 150, 146), barrier=(220, 222, 228), asphalt=(58, 60, 66), sheen=(66, 68, 74)),
     "hills": dict(runoff=(150, 152, 146), barrier=(220, 222, 228), asphalt=(58, 60, 68), sheen=(66, 68, 76)),
     "lunar": dict(runoff=(110, 108, 106), barrier=(214, 216, 222), asphalt=(50, 52, 60), sheen=(60, 62, 72)),
+    "royal-park": dict(runoff=(150, 152, 140), barrier=(220, 222, 228), asphalt=(56, 58, 64), sheen=(64, 66, 72)),
 }
 DEFAULT_CIRCUIT = CIRCUIT["neon-city"]
 
@@ -179,6 +180,14 @@ def _label_spots(track: Track, avoid, font) -> list[tuple[str, float, float]]:
         landmarks.append(tuple(scn["base_px"]))
     if scn.get("quarry_px"):
         landmarks.append(tuple(scn["quarry_px"]))
+    if scn.get("villa_px"):
+        vx0, vx1, vy = scn["villa_px"]
+        landmarks.append((vx0 - 2, vy - 36, vx1 + 4, vy + 2))
+    if scn.get("garden_px"):
+        landmarks.append(tuple(scn["garden_px"]))
+    if scn.get("banking_px"):
+        bx_, by_, br_ = scn["banking_px"][:3]
+        landmarks.append((bx_ - 8, by_ - br_ - 10, bx_ + br_ + 10, by_ + br_ + 10))
     for st in scn.get("stands_px", []) + ([scn["grandstand_px"]] if scn.get("grandstand_px") else []):
         if len(st) == 4:                                    # vertical stand: [x, y0, y1, "v"]
             landmarks.append((st[0] - 1, st[1] - 1, st[0] + 10, st[2] + 1))
@@ -639,14 +648,15 @@ class _Baker:
 
     def bake(self) -> pygame.Surface:
         style = self.scn.get("style", "neon-city")
-        from . import scenery_airfield, scenery_harbour, scenery_hills, scenery_lunar
+        from . import scenery_airfield, scenery_harbour, scenery_hills, scenery_lunar, scenery_park
         styles = {"neon-city": self.neon_city, "forest": self.forest,
                   "harbour-town": lambda: scenery_harbour.draw(self, "harbour-town"),
                   "riviera": lambda: scenery_harbour.draw(self, "riviera"),
                   "caspian": lambda: scenery_harbour.draw(self, "caspian"),
                   "airfield": lambda: scenery_airfield.draw(self),
                   "hills": lambda: scenery_hills.draw(self),
-                  "lunar": lambda: scenery_lunar.draw(self)}
+                  "lunar": lambda: scenery_lunar.draw(self),
+                  "royal-park": lambda: scenery_park.draw(self)}
         styles.get(style, self.neon_city)()
         return self.surf
 

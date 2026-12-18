@@ -13,6 +13,7 @@ class TrackTests(unittest.TestCase):
         self.assertIn("boulevard", ids)
         self.assertIn("airfield", ids)
         self.assertIn("hills", ids)
+        self.assertIn("park", ids)
         self.assertIn("moon", ids)
         for tid in ids:
             t = load_track(tid)
@@ -78,6 +79,7 @@ class VenueWordsTests(unittest.TestCase):
         self.assertEqual(t.venue_text("WHAT A CAR!"), "WHAT A BUGGY!")
         self.assertEqual(t.venue_text("I CAN'T GET CLOSE IN THE DIRTY AIR"), "I CAN'T GET CLOSE IN ALL HIS MOON DUST")
         self.assertEqual(load_track("hills").venue_text("SAFETY CAR"), "SAFETY CAR")
+        self.assertEqual(load_track("park").venue_text("OVERTAKE! A PASSES B"), "SORPASSO! A PASSES B")
 
 
 if __name__ == "__main__":

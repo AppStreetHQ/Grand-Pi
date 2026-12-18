@@ -18,6 +18,7 @@ from pathlib import Path
 import pygame
 
 from ..sim.track import Track, tracks_dir
+from .sprites import hex_rgb
 from .venue import TRACK_W, H, Projection, circuit_colours
 
 SS = 2                       # supersampling factor
@@ -161,8 +162,11 @@ def _draw(track: Track, scale: float, deck_only: bool = False) -> pygame.Surface
     ring(hw * 0.22, _mix(style["asphalt_hi"], style["asphalt"], 0.5))
     side_quads(edge - LIMIT_LINE, edge, lambda i: None if kerbed[i] else style["limit"])
     kerb_m = 5.0                                     # kerb blocks, in metres along the track
+    # a venue can paint its kerbs: render.scenery.kerbs = ["#rrggbb", ...] cycled block by block
+    kerb_cols = [hex_rgb(c) if isinstance(c, str) else tuple(c)
+                 for c in (track.render or {}).get("scenery", {}).get("kerbs", [])] or [(250, 250, 252), (228, 30, 40)]
     side_quads(hw + KERB_IN, hw + KERB_OUT,
-               lambda i: ((228, 30, 40) if int(i / kerb_m) % 2 else (250, 250, 252)) if kerbed[i] else None)
+               lambda i: kerb_cols[int(i / kerb_m) % len(kerb_cols)] if kerbed[i] else None)
 
     _start_finish(s, track, proj, k, hw)
     _grid(s, track, proj, k)

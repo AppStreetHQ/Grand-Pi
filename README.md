@@ -24,6 +24,7 @@ python3 -m formulazero sim --track boulevard     # Blaze Bay GP: long seafront s
 python3 -m formulazero sim --track airfield      # Drizzleton GP: fast old-airfield circuit
 python3 -m formulazero sim --track hills         # Hanami Hills GP: figure-eight with a crossover bridge
 python3 -m formulazero sim --track moon          # Moonaco GP: on the Moon, low gravity and thin air
+python3 -m formulazero sim --track park          # Gran Premio Fulmine: royal park temple of speed, chicanes, old banking
 python3 -m formulazero sim --fast --quiet       # just the results
 python3 -m formulazero batch --races 20 --laps 15   # balancing: points/wins/podiums over many seeds
 python3 -m formulazero season                   # championship standings so far
