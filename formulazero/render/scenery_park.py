@@ -146,8 +146,6 @@ def draw(bk) -> None:
             placed += plant(hx + rnd.uniform(-7, 7), hy + rnd.uniform(-4, 4), "tree")
     if villa:
         sprites.append((villa[2], "villa", tuple(villa)))
-    for fx, fy in flags:
-        sprites.append((fy, "flag", (fx, fy)))
     sprites.sort(key=lambda t: t[0])
     for _, kind, a in sprites:
         {"tree": _tree, "cypress": _cypress, "villa": _villa, "flag": _flag}[kind](bk, *a)
@@ -155,6 +153,8 @@ def draw(bk) -> None:
     # ------------------------------------------------------------------ the tifosi
     if bank:
         _bank_crowd(bk, *bank)
+    for fx, fy in flags:                                    # big flags wave above the crowd
+        _flag(bk, fx, fy)
     bk.fans(colours=TIFOSI, keep=keep)
     for st in stands:
         if len(st) == 4:
@@ -269,14 +269,25 @@ def _banking(bk, x, y, r, a0, a1):
 
 
 def _bank_crowd(bk, x, y, r, a0, a1):
-    """Tifosi packed along the top of the old banking and spilling down its face."""
+    """The tifosi pack the old banking: a solid sea of red from the lip down most of its face,
+    standing room only on the top, small tricolores waving everywhere among them."""
     rnd = bk.rnd
-    for ai in range(int(a0 * 3), int(a1 * 3) + 1):
-        a = math.radians(ai / 3)
-        for _ in range(2):
-            rr = r + 6.5 + rnd.uniform(0, 2.5) if rnd.random() < 0.7 else r + rnd.uniform(1, 4.5)
-            if rnd.random() < 0.75:
-                bk.px(x + math.cos(a) * rr, y + math.sin(a) * rr, rnd.choice(TIFOSI))
+    for ai in range(int(a0 * 5), int(a1 * 5) + 1):            # every pixel along the arc
+        a = math.radians(ai / 5)
+        ca, sa = math.cos(a), math.sin(a)
+        for k in range(14):                                    # from low on the face up past the lip
+            rr = r - 2.5 + k
+            dens = 0.6 if k < 3 else 0.97 if k < 11 else 0.55
+            if rnd.random() < dens:
+                bk.px(x + ca * rr, y + sa * rr, rnd.choice(TIFOSI))
+    step = 7                                                   # waving flags among them
+    for ad in range(int(a0) + 3, int(a1) - 2, step):
+        a = math.radians(ad + rnd.uniform(-2, 2))
+        rr = r + rnd.uniform(1, 9)
+        fx, fy = int(x + math.cos(a) * rr), int(y + math.sin(a) * rr)
+        for j, c in enumerate((VERDE, BIANCO, ROSSO)):
+            bk.px(fx + j, fy, c); bk.px(fx + j, fy - 1, c)
+        bk.px(fx - 1, fy + 1, (90, 90, 96))
 
 
 def _flag(bk, x, y):
