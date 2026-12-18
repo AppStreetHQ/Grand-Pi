@@ -216,10 +216,12 @@ def _base(bk, x0, y0, x1, y1):
     for dx, dy, r in domes:
         _dome(bk, dx, dy, r)
     # solar arrays: dark blue panels in a row along the bottom-right
+    panels = []
     for k in range(4):
         px_, py_ = int(x0 + w * 0.62) + k * 7, int(y1 - 6)
         if px_ + 5 > x1:
             break
+        panels.append(pygame.Rect(px_ - 2, py_ - 1, 9, 9))
         pygame.draw.rect(s, SHADOW, (px_ + 1, py_ + 1, 5, 6))
         pygame.draw.rect(s, (36, 52, 110), (px_, py_, 5, 6))
         for yy in range(py_, py_ + 6, 2):
@@ -233,6 +235,8 @@ def _base(bk, x0, y0, x1, y1):
     # a few astronauts out and about
     for k in range(5):
         ax, ay = x0 + 4 + (k * 37) % max(1, w - 8), y0 + h * 0.98 - (k % 2) * 3
+        if any(r.collidepoint(ax, ay) or r.collidepoint(ax + 1, ay) for r in panels):
+            continue                                          # never standing on a solar panel
         bk.px(ax, ay, SUIT[0])
         bk.px(ax + 1, ay, (220, 170, 40))
 
