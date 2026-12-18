@@ -90,7 +90,7 @@ def draw(bk) -> None:
     piazza = scn.get("piazza_px")
     if piazza:
         _piazza(bk, *piazza)
-        keep.append((piazza[0] - 2, piazza[1] - 2, piazza[2] + 2, piazza[3] + 2))
+        keep.append((piazza[0] + 4, piazza[1] + 2, piazza[2] - 4, piazza[3] - 2))
     garden = scn.get("garden_px")
     if garden:
         _garden(bk, *garden)
@@ -240,6 +240,9 @@ def draw(bk) -> None:
     if piazza:
         for _ in range((piazza[2] - piazza[0]) * (piazza[3] - piazza[1]) // 70):
             px_, py_ = rnd.uniform(piazza[0] + 1, piazza[2] - 1), rnd.uniform(piazza[1] + 1, piazza[3] - 1)
+            pcx, pcy = (piazza[0] + piazza[2]) / 2, (piazza[1] + piazza[3]) / 2
+            if ((px_ - pcx) / ((piazza[2] - piazza[0]) / 2)) ** 2 + ((py_ - pcy) / ((piazza[3] - piazza[1]) / 2)) ** 2 > 0.85:
+                continue
             if lake and ((px_ - lake[0]) / (lake[2] + 3)) ** 2 + ((py_ - lake[1]) / (lake[3] + 3)) ** 2 < 1:
                 continue
             bk.px(px_, py_, rnd.choice(TIFOSI))
@@ -581,26 +584,28 @@ CITY = [(244, 226, 190), (170, 214, 220), (250, 200, 80), (236, 120, 110), (190,
 
 
 def _carpark(bk, x0, y0, x1, y1):
-    """A gravel car park with rows of cars nose to tail: mostly cute round city cars in pastel
-    and cream, with red supercars and wedge-shaped supercars in lime and orange among them."""
-    s = bk.surf
-    pygame.draw.rect(s, (200, 190, 166), (x0, y0, x1 - x0, y1 - y0))
+    """Cars parked on the grass under the pines the way they are at a park race: loose, slightly
+    wonky rows with gaps, mostly cute round city cars with red and wedge supercars among them,
+    tracks worn in the grass between the rows."""
     rnd = bk.rnd
-    for _ in range((x1 - x0) * (y1 - y0) // 6):
-        bk.px(rnd.uniform(x0, x1 - 1), rnd.uniform(y0, y1 - 1), rnd.choice([(186, 176, 152), (214, 206, 184)]))
-    for ry in range(y0 + 7, y1 + 1, 8):
-        x = x0 + 2
+    for ry in range(y0 + 7, y1 + 1, 9):
+        for xx in range(x0, x1):                                 # worn tracks in the grass
+            if rnd.random() < 0.5:
+                bk.px(xx, ry + 3, _shade(GRASS_DRY, -8))
+        x = x0 + rnd.randint(0, 4)
         while x + 15 < x1:
+            yy = ry + rnd.choice([-1, 0, 0, 1])
             r = rnd.random()
-            if r < 0.12:
-                x += 6                                              # an empty space
+            if r < 0.15:
+                x += rnd.randint(5, 9)                           # a gap
                 continue
             if r < 0.55:
-                _city_car(bk, x, ry, rnd.choice(CITY)); x += 9
+                _city_car(bk, x, yy, rnd.choice(CITY)); x += 9 + rnd.randint(0, 2)
             elif r < 0.8:
-                _red_supercar(bk, x, ry); x += 16
+                _red_supercar(bk, x, yy); x += 16 + rnd.randint(0, 2)
             else:
-                _wedge_supercar(bk, x, ry, rnd.choice([(170, 220, 40), (250, 150, 20), (250, 210, 30)])); x += 16
+                _wedge_supercar(bk, x, yy, rnd.choice([(170, 220, 40), (250, 150, 20), (250, 210, 30)]))
+                x += 16 + rnd.randint(0, 2)
 
 
 def _city_car(bk, x, y, body):
@@ -700,13 +705,18 @@ def _path(bk, pts):
 
 
 def _piazza(bk, x0, y0, x1, y1):
-    """A paved piazza in warm travertine with a terracotta border and a radiating pattern."""
-    s = bk.surf
-    pygame.draw.rect(s, TILE_D, (x0, y0, x1 - x0, y1 - y0))
-    pygame.draw.rect(s, (222, 206, 172), (x0 + 1, y0 + 1, x1 - x0 - 2, y1 - y0 - 2))
-    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-    for yy in range(y0 + 1, y1 - 1):
-        for xx in range(x0 + 1, x1 - 1):
-            a = math.atan2(yy - cy, (xx - cx) * 0.7)
-            if int(a / (math.pi / 8)) % 2 == 0 and (xx + yy) % 4 == 0:
-                bk.px(xx, yy, (214, 198, 164))
+    """An oval piazza in warm travertine, its edge softened into the grass, with a faint ring of
+    darker paving round the middle."""
+    cx, cy, rx, ry = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2
+    rnd = bk.rnd
+    for yy in range(int(y0) - 1, int(y1) + 2):
+        for xx in range(int(x0) - 1, int(x1) + 2):
+            d = ((xx + 0.5 - cx) / rx) ** 2 + ((yy + 0.5 - cy) / ry) ** 2
+            if d > 1.08 or (d > 0.94 and rnd.random() < (d - 0.94) * 7):
+                continue                                         # a ragged, grassy edge
+            c = (224, 210, 176)
+            if 0.55 < d < 0.62:
+                c = (206, 186, 150)                              # a ring of darker setts
+            elif rnd.random() < 0.06:
+                c = _shade(c, rnd.choice([-10, 8]))
+            bk.px(xx, yy, c)
