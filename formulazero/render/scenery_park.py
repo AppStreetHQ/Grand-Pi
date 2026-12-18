@@ -161,10 +161,17 @@ def draw(bk) -> None:
                     return True
         return False
 
+    def in_piazza(x, y, k=1.0):
+        if not piazza:
+            return False
+        pcx, pcy = (piazza[0] + piazza[2]) / 2, (piazza[1] + piazza[3]) / 2
+        prx, pry = (piazza[2] - piazza[0]) / 2, (piazza[3] - piazza[1]) / 2
+        return ((x - pcx) / prx) ** 2 + ((y - pcy) / pry) ** 2 < k
+
     def free(x, y, pad=0.0):
         if bk.near(x, y, hw + 5.5 + pad) or not (2 <= x < TRACK_W - 2 and 10 <= y < H):
             return False
-        if on_path(x, y) or on_path(x, y - 6):
+        if on_path(x, y, 12) or on_path(x, y - 6, 12):      # tree crowns stay off the avenues
             return False
         if any(a <= x <= c and b <= y <= d for a, b, c, d in keep):
             return False
@@ -193,7 +200,7 @@ def draw(bk) -> None:
                 t = k * 7 / L
                 for side in (-5.5, 5.5):
                     cx_, cy_ = ax + (bx - ax) * t + nx * side, ay + (by - ay) * t + ny * side
-                    if not bk.near(cx_, cy_, hw + 6) and not any(
+                    if not bk.near(cx_, cy_, hw + 6) and not in_piazza(cx_, cy_ - 11, 1.15) and not any(
                             a <= cx_ <= c and b <= cy_ <= d for a, b, c, d in keep):
                         sprites.append((cy_, "cypress", (int(cx_), int(cy_))))
     for x0, y0, x1, y1 in scn.get("woods_px", []):
@@ -537,11 +544,14 @@ def _gondola(bk, gx, gy, flip, wake):
         bk.px(gx - k * f, gy + 1 + (k % 4 == 0), wake)
 
 
+PAVE_D = (196, 178, 142)                                     # shadow on the piazza's travertine
+
+
 def _gelato(bk, x, y):
     """A gelato stand, side-on: a little cart under a striped awning, tubs of pastel ice cream on
     the counter, a big cone sign on top, and tifosi queuing beside it."""
     s = bk.surf
-    pygame.draw.rect(s, _shade(GRASS, -26), (x - 6, y, 15, 2))               # shadow
+    pygame.draw.rect(s, PAVE_D, (x - 6, y, 15, 1))                           # shadow
     pygame.draw.rect(s, BIANCO, (x - 6, y - 6, 12, 6))                       # cart
     pygame.draw.rect(s, (200, 200, 196), (x - 6, y - 2, 12, 2))
     for i, c in enumerate(((246, 190, 200), (250, 240, 200), (170, 220, 160), (140, 90, 60), (250, 160, 90))):
@@ -563,7 +573,7 @@ def _pizza(bk, x, y):
     smoking, a counter under a green awning with a pizza on a board, and a queue of tifosi."""
     s = bk.surf
     BRICK, BRICK_D = (176, 92, 64), (140, 70, 50)
-    pygame.draw.rect(s, _shade(GRASS, -26), (x - 7, y, 17, 2))               # shadow
+    pygame.draw.rect(s, PAVE_D, (x - 9, y + 1, 19, 1))                       # shadow
     pygame.draw.ellipse(s, BRICK_D, (x - 8, y - 9, 10, 10))                  # the oven dome
     pygame.draw.ellipse(s, BRICK, (x - 8, y - 10, 9, 9))
     for bx, by in ((-6, -8), (-3, -9), (-5, -5), (-2, -6)):
