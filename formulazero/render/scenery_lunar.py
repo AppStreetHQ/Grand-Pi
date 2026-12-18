@@ -422,8 +422,7 @@ def _wedge(bk, x, y, w=6, h=4, flip=False):
 
 def _quarry(bk, x0, y0, x1, y1):
     """A cheese quarry: an open pit stepping down in oval terraces, each bench's cut face a band
-    of cheese pocked with holes, a yellow digger biting wedges out of the face, a haul ramp up to
-    the rim, a cart of wedges and neat stacks of wedges waiting by the pit. Lit from the west."""
+    of cheese pocked with holes, a yellow digger biting wedges out of the face,  a cart of wedges and neat stacks of wedges waiting by the pit. Lit from the west."""
     s = bk.surf
     rnd = random.Random(1969)
     cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
@@ -452,11 +451,6 @@ def _quarry(bk, x0, y0, x1, y1):
         a, d = rnd.uniform(0, math.tau), math.sqrt(rnd.random()) * 0.3
         bk.px(cx + math.cos(a) * rx * d, cy + ry * 0.15 + math.sin(a) * ry * d,
               rnd.choice([CHEESE, CHEESE_D, CHEESE_L]))
-    # haul ramp from the floor up the east side to the rim
-    for k in range(int(rx * 0.9)):
-        xx = cx + 2 + k
-        yy = cy + ry * 0.35 - k * (ry * 0.6) / (rx * 0.9)
-        bk.px(xx, yy, _shade(DUST, 16)); bk.px(xx, yy + 1, _shade(DUST, 6))
     # a scoop buggy parked at the pit's south rim, a wedge in its raised scoop
     _scoop_buggy(bk, int(x0 + 12), int(y1 + 8))   # clear of the track (Nige)
     # classic wedges lined up on a pallet by the east rim, ready for collection
