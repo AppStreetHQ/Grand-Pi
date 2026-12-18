@@ -234,6 +234,11 @@ def _label_spots(track: Track, avoid, font) -> list[tuple[str, float, float]]:
     spots = []
     for name, _, _, apex in track.corners():
         inside = 1.0 if track.curvature[apex] > 0 else -1.0
+        if name in scn.get("labels_at", {}):            # a venue can pin a label: {"T9": [x, y]}
+            cx, cy = scn["labels_at"][name]
+            spots.append((name, cx, cy))
+            placed.append((cx, cy))
+            continue
         spaced = scn.get("labels_spaced", False)     # a venue can keep labels from sitting side by side
         if name in scn.get("labels_outside", ()):      # a venue can put a label outside the bend
             inside = -inside
