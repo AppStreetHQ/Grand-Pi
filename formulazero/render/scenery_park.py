@@ -538,7 +538,7 @@ def _carpark(bk, x0, y0, x1, y1):
         bk.px(rnd.uniform(x0, x1 - 1), rnd.uniform(y0, y1 - 1), rnd.choice([(186, 176, 152), (214, 206, 184)]))
     for ry in range(y0 + 7, y1 + 1, 8):
         x = x0 + 2
-        while x + 11 < x1:
+        while x + 15 < x1:
             r = rnd.random()
             if r < 0.12:
                 x += 6                                              # an empty space
@@ -546,9 +546,9 @@ def _carpark(bk, x0, y0, x1, y1):
             if r < 0.55:
                 _city_car(bk, x, ry, rnd.choice(CITY)); x += 9
             elif r < 0.8:
-                _red_supercar(bk, x, ry); x += 12
+                _red_supercar(bk, x, ry); x += 16
             else:
-                _wedge_supercar(bk, x, ry, rnd.choice([(170, 220, 40), (250, 150, 20), (250, 210, 30)])); x += 12
+                _wedge_supercar(bk, x, ry, rnd.choice([(170, 220, 40), (250, 150, 20), (250, 210, 30)])); x += 16
 
 
 def _city_car(bk, x, y, body):
@@ -568,31 +568,46 @@ def _city_car(bk, x, y, body):
     bk.px(x + 3, y, _shade(GRASS, -40))
 
 
+def _wheels(bk, x, y, xs):
+    for wx in xs:                                                         # 2x2 tyres, a silver hub
+        for dx in (0, 1):
+            bk.px(wx + dx, y, (16, 16, 20)); bk.px(wx + dx, y - 1, (16, 16, 20))
+        bk.px(wx, y - 1, (150, 150, 156))
+
+
 def _red_supercar(bk, x, y):
-    """A long, low red mid-engined supercar, side-on: swooping roof set back, big wheels,
-    a yellow badge-shaped stripe-free nose (no real badges), 10 px long."""
-    body, dark = ROSSO, (150, 24, 34)
-    for dx in range(10):
-        bk.px(x + dx, y - 1, body)
-    for dx in range(1, 10):
-        bk.px(x + dx, y - 2, body if dx != 9 else dark)
-    for dx in range(3, 7):
-        bk.px(x + dx, y - 3, (40, 50, 60) if dx in (4, 5) else body)
-    bk.px(x + 9, y - 1, (255, 250, 220)); bk.px(x, y - 2, dark)
-    for wx in (x + 1, x + 7):
-        bk.px(wx, y, (20, 20, 24)); bk.px(wx + 1, y, (60, 60, 66))
+    """A long, low red mid-engined supercar, side-on, nose to the right, 14 px: a sleek body
+    two pixels deep, a small glass cabin set well back, a black side intake, a ducktail and
+    big wheels."""
+    body, dark, hi = ROSSO, (140, 20, 30), (240, 100, 104)
+    for dx in range(14):
+        bk.px(x + dx, y - 1, dark)                                        # sill
+        bk.px(x + dx, y - 2, body)
+    for dx in range(1, 13):
+        bk.px(x + dx, y - 3, hi if dx in (1, 2, 10, 11, 12) else body)    # shoulders catch the sun
+    for dx in range(5, 9):
+        bk.px(x + dx, y - 4, (30, 36, 46) if dx in (6, 7) else body)      # cabin
+    bk.px(x + 4, y - 2, (20, 20, 24))                                     # side intake
+    bk.px(x, y - 3, body)                                                 # ducktail
+    bk.px(x + 13, y - 2, (255, 250, 220)); bk.px(x, y - 2, (255, 60, 40))
+    _wheels(bk, x, y, (x + 2, x + 10))
 
 
 def _wedge_supercar(bk, x, y, body):
-    """An angular wedge supercar, side-on: a sharp nose rising in one straight line to a low
-    cabin and a chopped tail, 10 px long."""
-    dark = _shade(body, -70)
-    for dx in range(10):
-        bk.px(x + dx, y - 1, body)
-    for dx in range(0, 8):
+    """An angular wedge supercar, side-on, nose to the right, 14 px: one straight line from a
+    blade-sharp nose up to a low cabin and a hard-chopped tail, a rear wing on posts, big wheels.
+    Lime, orange or yellow."""
+    dark, hi = _shade(body, -80), _shade(body, 40)
+    for dx in range(14):
+        bk.px(x + dx, y - 1, dark)
         bk.px(x + dx, y - 2, body)
-    for dx in range(2, 6):
-        bk.px(x + dx, y - 3, (36, 40, 46) if dx in (3, 4) else body)
-    bk.px(x + 9, y - 1, (255, 250, 220)); bk.px(x, y - 2, dark); bk.px(x + 1, y - 3, dark)
-    for wx in (x + 1, x + 7):
-        bk.px(wx, y, (20, 20, 24)); bk.px(wx + 1, y, (60, 60, 66))
+    for dx in range(0, 11):
+        bk.px(x + dx, y - 3, hi if dx >= 8 else body)                     # the wedge line
+    for dx in range(0, 8):
+        bk.px(x + dx, y - 4, (26, 30, 36) if 3 <= dx <= 6 else body)      # low cabin
+    for dx in range(0, 3):
+        bk.px(x + dx, y - 6, dark)                                        # rear wing
+    bk.px(x + 1, y - 5, dark)
+    bk.px(x + 4, y - 2, dark)                                             # side scoop
+    bk.px(x + 13, y - 2, (255, 250, 220))
+    _wheels(bk, x, y, (x + 2, x + 10))
