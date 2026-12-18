@@ -234,6 +234,7 @@ def _label_spots(track: Track, avoid, font) -> list[tuple[str, float, float]]:
     spots = []
     for name, _, _, apex in track.corners():
         inside = 1.0 if track.curvature[apex] > 0 else -1.0
+        spaced = scn.get("labels_spaced", False)     # a venue can keep labels from sitting side by side
         if name in scn.get("labels_outside", ()):      # a venue can put a label outside the bend
             inside = -inside
         img_w, img_h = font.size(name)
@@ -261,7 +262,8 @@ def _label_spots(track: Track, avoid, font) -> list[tuple[str, float, float]]:
                 clash += 20 * sum(1 for ax_, ay_ in avoid if abs(ax_ - cx) < img_w / 2 + 5 and abs(ay_ - cy) < 7)
                 clash += 20 * sum(1 for a0, b0, a1, b1 in landmarks
                                   if cx + bx_ > a0 and cx - bx_ < a1 and cy + by_ > b0 and cy - by_ < b1)
-                clash += 20 * sum(1 for bx, by in placed if (bx - cx) ** 2 + (by - cy) ** 2 < (2 * r) ** 2)
+                clash += 20 * sum(1 for bx, by in placed if (bx - cx) ** 2 + (by - cy) ** 2 < (2 * r) ** 2
+                                  or (spaced and abs(bx - cx) < img_w + 4 and abs(by - cy) < 8))
                 key = (clash, dist + min(ang, 360 - ang) / 30)
                 if best is None or key < best[0]:
                     best = (key, cx, cy)

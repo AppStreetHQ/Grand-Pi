@@ -288,6 +288,11 @@ def draw(bk) -> None:
             if lake and ((px_ - lake[0]) / (lake[2] + 3)) ** 2 + ((py_ - lake[1]) / (lake[3] + 3)) ** 2 < 1:
                 continue
             bk.px(px_, py_, rnd.choice(TIFOSI))
+    for st in (pizza, gelato):                               # a crowd of customers round each stall
+        if st:
+            for _ in range(26):
+                cx_, cy_ = st[0] + rnd.uniform(-12, 14), st[1] + rnd.uniform(1, 5)
+                bk.px(cx_, cy_ - 1, rnd.choice(TIFOSI)); bk.px(cx_, cy_, (60, 60, 70))
     for _ in range(8):                                      # packed: the tifosi turn out in force
         bk.fans(colours=TIFOSI, keep=keep, infield_thin=0.3)
     for st in stands:
