@@ -25,7 +25,7 @@ Hints in track.json render.scenery (all in 480x270 map px):
 ``trees``        how many park trees to scatter elsewhere (default 120)
 ``flags_px``     [[x, y], ...] big tricolore flags on poles (base point)
 ``oval_px``      [x0, y0, x1, y1] the old high-speed oval, long out of use: only its west banked
-                 curve survives, overgrown, its straights fading into the woods; nobody on it
+                 curve survives, overgrown, fading into the woods at each end; nobody on it
 ``lush``         true for watered green verges instead of sun-baked grass
 ``forest``       {"verge": px, "spacing": px, "clearings": [[x0, y0, x1, y1], ...]}: dense woods of
                  broadleaf trees in autumn colours fill every free spot, leaving a grass verge of
@@ -341,12 +341,12 @@ def _oval_d(o, x, y):
 
 
 def _oval_left(o, x):
-    """How much of the old oval survives at x: 1 round the west banking, fading to 0 a little way
-    along its straights, where the woods have taken the rest back."""
+    """How much of the old oval survives at x: 1 round the middle of the west banking, fading to
+    0 as the curve straightens out, where the woods have taken the rest back."""
     x0, y0, x1, y1 = o
     r = (y1 - y0) / 2
-    edge = x0 + r + 0.28 * (x1 - x0 - 2 * r)
-    return max(0.0, min(1.0, (edge - x) / 26 + 1))
+    edge = x0 + r + 10                                    # no straights: it fades out of the curve
+    return max(0.0, min(1.0, (edge - x) / 26))
 
 
 def _oval(bk, x0, y0, x1, y1):
