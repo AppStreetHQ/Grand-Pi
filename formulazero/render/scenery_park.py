@@ -19,7 +19,9 @@ Hints in track.json render.scenery (all in 480x270 map px):
                  r, from angle a0 to a1 (degrees, 0 = east, clockwise on screen, 0..360); the crowd stands
                  on the outer lip, so put the centre on the far side from the track it watches
 ``cypresses_px`` [[x0, y0, x1, y1], ...] avenues of cypresses, planted along each line
-``woods_px``     [[x0, y0, x1, y1], ...] soft-edged groves of park trees
+``woods_px``     [[x0, y0, x1, y1], ...] soft-edged groves of umbrella pines (and a few cypresses)
+``paths_px``     [[[x, y], ...], ...] gravel avenues, lined with cypresses, tifosi strolling on them
+``piazza_px``    [x0, y0, x1, y1] a paved piazza (put the lake and the food stalls in it)
 ``trees``        how many park trees to scatter elsewhere (default 120)
 ``flags_px``     [[x, y], ...] big tricolore flags on poles (base point)
 ``stands_px``    extra grandstands as in the airfield style: [x0, x1, y] or [x, y0, y1, "v"]
@@ -30,9 +32,10 @@ import math
 
 import pygame
 
-GRASS = (118, 156, 72)
-GRASS_D = (104, 142, 64)
-GRASS_L = (134, 168, 82)
+GRASS = (140, 156, 80)          # sun-baked late-summer grass
+GRASS_D = (126, 142, 70)
+GRASS_L = (158, 168, 92)
+GRASS_DRY = (186, 172, 104)
 TREE = [(56, 104, 50), (66, 114, 54), (48, 94, 46), (74, 120, 56)]
 CYPRESS, CYPRESS_D = (40, 74, 44), (28, 56, 34)
 OCHRE, OCHRE_D, OCHRE_L = (226, 176, 98), (196, 146, 76), (240, 204, 140)
@@ -74,8 +77,20 @@ def draw(bk) -> None:
     for _ in range(5000):
         x, y = rnd.randrange(TRACK_W), rnd.randrange(H)
         s.set_at((x, y), _shade(tuple(s.get_at((x, y)))[:3], rnd.choice([-8, 8])))
+    for _ in range(26):                                     # dry golden patches
+        cx, cy, r = rnd.uniform(0, TRACK_W), rnd.uniform(0, H), rnd.uniform(4, 12)
+        for _ in range(int(r * r * 1.5)):
+            a, d = rnd.uniform(0, math.tau), r * math.sqrt(rnd.random())
+            bk.px(cx + math.cos(a) * d, cy + math.sin(a) * d * 0.6, GRASS_DRY if rnd.random() < 0.6 else GRASS_L)
 
     keep = []
+    paths = [[tuple(p) for p in pl] for pl in scn.get("paths_px", [])]
+    for pl in paths:
+        _path(bk, pl)
+    piazza = scn.get("piazza_px")
+    if piazza:
+        _piazza(bk, *piazza)
+        keep.append((piazza[0] - 2, piazza[1] - 2, piazza[2] + 2, piazza[3] + 2))
     garden = scn.get("garden_px")
     if garden:
         _garden(bk, *garden)
@@ -137,8 +152,19 @@ def draw(bk) -> None:
         a = math.degrees(math.atan2(y - by, x - bx)) % 360
         return abs(d - r) < 7 + pad and a0 - 8 <= a <= a1 + 8
 
+    def on_path(x, y, d=4.0):
+        for pl in paths:
+            for (ax, ay), (bx, by) in zip(pl, pl[1:]):
+                vx, vy = bx - ax, by - ay
+                t = max(0.0, min(1.0, ((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy or 1)))
+                if math.hypot(ax + vx * t - x, ay + vy * t - y) < d:
+                    return True
+        return False
+
     def free(x, y, pad=0.0):
         if bk.near(x, y, hw + 5.5 + pad) or not (2 <= x < TRACK_W - 2 and 10 <= y < H):
+            return False
+        if on_path(x, y) or on_path(x, y - 6):
             return False
         if any(a <= x <= c and b <= y <= d for a, b, c, d in keep):
             return False
@@ -159,19 +185,32 @@ def draw(bk) -> None:
         n = max(1, int(math.hypot(x1 - x0, y1 - y0) / 5))
         for k in range(n + 1):
             plant(x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n, "cypress", gap=3)
+    for pl in paths:                                         # cypress avenues both sides of each path
+        for (ax, ay), (bx, by) in zip(pl, pl[1:]):
+            L = math.hypot(bx - ax, by - ay)
+            nx, ny = -(by - ay) / L, (bx - ax) / L
+            for k in range(int(L / 7) + 1):
+                t = k * 7 / L
+                for side in (-5.5, 5.5):
+                    cx_, cy_ = ax + (bx - ax) * t + nx * side, ay + (by - ay) * t + ny * side
+                    if not bk.near(cx_, cy_, hw + 6) and not any(
+                            a <= cx_ <= c and b <= cy_ <= d for a, b, c, d in keep):
+                        sprites.append((cy_, "cypress", (int(cx_), int(cy_))))
     for x0, y0, x1, y1 in scn.get("woods_px", []):
         cx, cy, rx, ry = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2
         for _ in range((x1 - x0) * (y1 - y0) // 28):
             a, d = rnd.uniform(0, 2 * math.pi), math.sqrt(rnd.random()) * rnd.uniform(0.8, 1.05)
             plant(cx + math.cos(a) * rx * d, cy + math.sin(a) * ry * d,
-                  "cypress" if rnd.random() < 0.08 else "tree")
+                  "cypress" if rnd.random() < 0.12 else "pine", gap=7)
     placed = 0
     for _ in range(scn.get("trees", 120) * 5):              # park trees dotted in loose clumps
         if placed >= scn.get("trees", 120):
             break
         hx, hy = rnd.uniform(6, TRACK_W - 6), rnd.uniform(14, H - 4)
-        for _ in range(rnd.randint(1, 4)):
-            placed += plant(hx + rnd.uniform(-7, 7), hy + rnd.uniform(-4, 4), "tree")
+        for _ in range(rnd.randint(1, 3)):
+            r_ = rnd.random()
+            kind = "pine" if r_ < 0.55 else "olive" if r_ < 0.8 else "cypress"
+            placed += plant(hx + rnd.uniform(-8, 8), hy + rnd.uniform(-4, 4), kind, gap=7 if kind == "pine" else 4)
     if villa:
         sprites.append((villa[2], "villa", tuple(villa)))
     if tower:
@@ -184,13 +223,26 @@ def draw(bk) -> None:
         _carpark(bk, *cpk)
     sprites.sort(key=lambda t: t[0])
     for _, kind, a in sprites:
-        {"tree": _tree, "cypress": _cypress, "villa": _villa, "flag": _flag, "tower": _tower, "gelato": _gelato, "pizza": _pizza}[kind](bk, *a)
+        {"tree": _tree, "pine": _pine, "olive": _olive, "cypress": _cypress, "villa": _villa, "flag": _flag, "tower": _tower, "gelato": _gelato, "pizza": _pizza}[kind](bk, *a)
 
     # ------------------------------------------------------------------ the tifosi
     if bank:
         _bank_crowd(bk, *bank)
     for fx, fy in flags:                                    # big flags wave above the crowd
         _flag(bk, fx, fy)
+    for pl in paths:                                         # tifosi strolling along the avenues
+        for (ax, ay), (bx, by) in zip(pl, pl[1:]):
+            for _ in range(int(math.hypot(bx - ax, by - ay) / 3)):
+                t, o = rnd.random(), rnd.uniform(-1.2, 1.2)
+                L = math.hypot(bx - ax, by - ay)
+                bk.px(ax + (bx - ax) * t - (by - ay) / L * o, ay + (by - ay) * t + (bx - ax) / L * o,
+                      rnd.choice(TIFOSI))
+    if piazza:
+        for _ in range((piazza[2] - piazza[0]) * (piazza[3] - piazza[1]) // 70):
+            px_, py_ = rnd.uniform(piazza[0] + 1, piazza[2] - 1), rnd.uniform(piazza[1] + 1, piazza[3] - 1)
+            if lake and ((px_ - lake[0]) / (lake[2] + 3)) ** 2 + ((py_ - lake[1]) / (lake[3] + 3)) ** 2 < 1:
+                continue
+            bk.px(px_, py_, rnd.choice(TIFOSI))
     for _ in range(8):                                      # packed: the tifosi turn out in force
         bk.fans(colours=TIFOSI, keep=keep, infield_thin=0.3)
     for st in stands:
@@ -611,3 +663,50 @@ def _wedge_supercar(bk, x, y, body):
     bk.px(x + 4, y - 2, dark)                                             # side scoop
     bk.px(x + 13, y - 2, (255, 250, 220))
     _wheels(bk, x, y, (x + 2, x + 10))
+
+
+def _pine(bk, x, y):
+    """An Italian stone pine (umbrella pine), side-on: a tall bare trunk leaning a little and a
+    broad flat dark canopy like an open umbrella, lit on top from the west."""
+    s = bk.surf
+    lean = bk.rnd.choice([-1, 0, 0, 1])
+    pygame.draw.line(s, (110, 80, 60), (x, y), (x + lean, y - 7))
+    c = bk.rnd.choice([(52, 92, 50), (46, 84, 46), (58, 98, 54)])
+    pygame.draw.ellipse(s, _shade(c, -18), (x + lean - 6, y - 11, 14, 5))
+    pygame.draw.ellipse(s, c, (x + lean - 7, y - 12, 13, 4))
+    pygame.draw.line(s, _shade(c, 26), (x + lean - 5, y - 12), (x + lean + 2, y - 12))
+
+
+def _olive(bk, x, y):
+    """A small olive tree: gnarled trunk, a soft silvery grey-green crown."""
+    s = bk.surf
+    pygame.draw.line(s, (100, 86, 66), (x, y), (x, y - 2))
+    c = bk.rnd.choice([(128, 146, 104), (118, 138, 98), (140, 156, 116)])
+    pygame.draw.circle(s, _shade(c, -20), (x + 1, y - 4), 3)
+    pygame.draw.circle(s, c, (x, y - 4), 3)
+    bk.px(x - 1, y - 5, _shade(c, 26))
+
+
+def _path(bk, pts):
+    """A pale gravel avenue, 4 px wide, with darker edges."""
+    for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+        L = math.hypot(bx - ax, by - ay)
+        nx, ny = -(by - ay) / L, (bx - ax) / L
+        for k in range(int(L * 2) + 1):
+            t = k / (L * 2)
+            for o in (-2, -1, 0, 1, 2):
+                c = GRAVEL if abs(o) < 2 else _shade(GRAVEL, -26)
+                bk.px(ax + (bx - ax) * t + nx * o, ay + (by - ay) * t + ny * o, c)
+
+
+def _piazza(bk, x0, y0, x1, y1):
+    """A paved piazza in warm travertine with a terracotta border and a radiating pattern."""
+    s = bk.surf
+    pygame.draw.rect(s, TILE_D, (x0, y0, x1 - x0, y1 - y0))
+    pygame.draw.rect(s, (222, 206, 172), (x0 + 1, y0 + 1, x1 - x0 - 2, y1 - y0 - 2))
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    for yy in range(y0 + 1, y1 - 1):
+        for xx in range(x0 + 1, x1 - 1):
+            a = math.atan2(yy - cy, (xx - cx) * 0.7)
+            if int(a / (math.pi / 8)) % 2 == 0 and (xx + yy) % 4 == 0:
+                bk.px(xx, yy, (214, 198, 164))

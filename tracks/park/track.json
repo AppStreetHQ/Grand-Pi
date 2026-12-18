@@ -6,7 +6,7 @@
   "notes": "Original, fictional circuit in an old royal park in Italy: long flat-out straights broken by three slow chicanes, two quick corners at the top of the park and a long fast right-hander onto the main straight; the old concrete banking from the circuit's early days still stands in the infield. Centreline authored as closed Catmull-Rom control points in metres (corner vertices with fillet radii, resampled); S/F line is the first point.",
   "vibe": {
     "time_of_day": "late-summer afternoon",
-    "theme": "royal park, leaning tower, Colosseum, lake with a gondola, pizza and gelato, tifosi"
+    "theme": "Roman park on race day: umbrella pines and cypress avenues, a piazza with a lake and gondola, leaning tower, Colosseum, pizza and gelato, tifosi"
   },
   "geometry": {
     "direction": "cw",
@@ -694,12 +694,6 @@
           44,
           196,
           44
-        ],
-        [
-          60,
-          96,
-          150,
-          96
         ]
       ],
       "woods_px": [
@@ -734,7 +728,7 @@
           264
         ]
       ],
-      "trees": 110,
+      "trees": 90,
       "colosseum_px": [
         252,
         152,
@@ -748,22 +742,70 @@
       "lake_px": [
         180,
         170,
-        24,
-        15
+        22,
+        13
       ],
       "gelato_px": [
-        204,
-        208
+        202,
+        201
       ],
       "pizza_px": [
-        154,
-        210
+        156,
+        201
       ],
       "carpark_px": [
         156,
         96,
         216,
         126
+      ],
+      "piazza_px": [
+        146,
+        148,
+        214,
+        204
+      ],
+      "paths_px": [
+        [
+          [
+            146,
+            178
+          ],
+          [
+            116,
+            191
+          ]
+        ],
+        [
+          [
+            214,
+            170
+          ],
+          [
+            221,
+            166
+          ]
+        ],
+        [
+          [
+            180,
+            148
+          ],
+          [
+            184,
+            127
+          ]
+        ],
+        [
+          [
+            180,
+            204
+          ],
+          [
+            180,
+            215
+          ]
+        ]
       ]
     }
   },
