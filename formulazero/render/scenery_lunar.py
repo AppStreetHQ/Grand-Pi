@@ -460,43 +460,37 @@ def _quarry(bk, x0, y0, x1, y1):
     # a scoop buggy parked at the pit's south rim, a wedge in its raised scoop
     _scoop_buggy(bk, int(x0 + 12), int(y1 + 8))   # clear of the track (Nige)
     # classic wedges lined up on a pallet by the east rim, ready for collection
-    px_, py_ = int(x1 - 6), int(cy + ry * 0.75)
-    pygame.draw.rect(s, (150, 110, 60), (px_ - 1, py_ + 1, 50, 2))            # pallet
-    pygame.draw.line(s, (110, 80, 44), (px_ - 1, py_ + 2), (px_ + 48, py_ + 2))
+    px_, py_ = int(x1 - 16), int(cy + ry * 0.75)   # clear of the track (Nige)
+    pygame.draw.rect(s, (150, 110, 60), (px_ - 1, py_ + 1, 47, 2))            # pallet
+    pygame.draw.line(s, (110, 80, 44), (px_ - 1, py_ + 2), (px_ + 45, py_ + 2))
     for k in range(3):
-        _classic_wedge(bk, px_ + k * 16, py_)
+        _classic_wedge(bk, px_ + k * 15, py_)
     for mx, my, v in ((cx - 2, cy + ry * 0.2, 0), (x1 + 2, cy + ry * 0.55 - 9, 1)):   # two miners
         bk.px(mx, my, SUIT[0]); bk.px(mx + 1, my, VISOR[v]); bk.px(mx, my + 1, SHADOW)
 
 
 def _classic_wedge(bk, x, y, flip=False):
-    """A classic wedge of cheese in three-quarter view, base front corner at (x, y): a pale
-    triangular cut face full of holes, the sloping top cut face going back in warmer yellow, and
-    the thick end in shade (no brown rind, Nige), outlined so it reads as a solid block."""
-    w, h, dx, dy = 11, 8, 4, -3                       # front triangle, then depth back and up
-    d = pygame.Surface((w + dx + 2, h - dy + 2), pygame.SRCALPHA)
-    ox, oy = 0, h - dy                                 # front-left bottom corner in d
-    A, B, C = (ox, oy), (ox + w, oy), (ox + w, oy - h)                 # front face corners
-    A2, B2, C2 = ((px + dx, py + dy) for px, py in (A, B, C))
-    top, rind, face = _shade(CHEESE, -6), _shade(CHEESE, -26), _shade(CHEESE_L, 12)
-    pygame.draw.polygon(d, top, [A, C, C2, A2])                        # sloping top cut face
-    pygame.draw.polygon(d, rind, [B, C, C2, B2])                       # rind on the thick end
-    pygame.draw.polygon(d, face, [A, B, C])                            # front cut face
-    edge = _shade(CHEESE, -80)
-    pygame.draw.lines(d, edge, False, [A, A2, C2, B2, B])              # silhouette
-    pygame.draw.line(d, _shade(CHEESE_D, -20), A, B)
-    pygame.draw.line(d, (255, 240, 170), (A[0] + 1, A[1] - 1), (C[0] - 1, C[1] + 1))  # lit ridge
-    pygame.draw.line(d, _shade(CHEESE, 8), C, C2)                      # back edge catching light
-    for hx, hy in ((5, 2), (8, 2), (8, 5), (6, 3)):                    # holes in the front face
-        d.set_at((ox + hx, oy - hy), CHEESE_D)
-        d.set_at((ox + hx, oy - hy + 1), _shade(CHEESE_D, -25))
-    for hx, hy in ((5, 6), (9, 9)):                                    # and in the top face
-        d.set_at((ox + hx, oy - hy), _shade(CHEESE_D, -10))
+    """A classic wedge of cheese lying flat, seen from above and in front (like the cheese
+    emoji): a bright triangular top with its point to the west, a long front face full of holes
+    and the thick end in shade. (x, y) is the front-left of its base; about 15 x 14 px."""
+    t = 4                                                     # thickness
+    P, F, K = (0, 7), (11, 9), (14, 1)                        # point, front corner, back corner
+    d = pygame.Surface((16, 15), pygame.SRCALPHA)
+    dn = lambda q: (q[0], q[1] + t)
+    top, front, end = _shade(CHEESE_L, 14), CHEESE, _shade(CHEESE, -30)
+    pygame.draw.polygon(d, end, [F, K, dn(K), dn(F)])        # thick end, in shade
+    pygame.draw.polygon(d, front, [P, F, dn(F), dn(P)])      # front face
+    pygame.draw.polygon(d, top, [P, F, K])                   # top
+    edge = _shade(CHEESE, -85)
+    pygame.draw.lines(d, edge, True, [P, K, dn(K), dn(F), dn(P)])
+    pygame.draw.line(d, (255, 244, 190), P, F)               # lit front edge of the top
+    for hx, hy in ((3, 9), (6, 10), (9, 11), (8, 12), (4, 11)):  # holes in the front face
+        d.set_at((hx, hy), _shade(CHEESE_D, -10))
+    for hx, hy in ((9, 4), (7, 7), (11, 6)):                  # and on the top
+        d.set_at((hx, hy), CHEESE)
     if flip:
         d = pygame.transform.flip(d, True, False)
-    for i in range(w + dx + 2):                                        # shadow east
-        bk.px(x + 2 + i, y + 1, SHADOW)
-    bk.surf.blit(d, (x, y - oy))
+    bk.surf.blit(d, (x, y - 13))
 
 
 def _scoop_buggy(bk, x, y):
