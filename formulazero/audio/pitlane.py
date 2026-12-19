@@ -26,11 +26,10 @@ GUN_GAIN = 0.55                  # a gun at the seat's distance from a passing c
 GUN_HZ = (1050.0, 1350.0)        # the air motor's whine, lowest / highest gun
 HAMMER_HZ = (40.0, 52.0)         # hammer blows per second (was 26-34: Nige wants it frenetic)
 OFF_S, ON_S = 0.22, 0.24         # a gun's burst, nut off / on (was 0.30 / 0.32)
-TAP_S = 0.07                     # ...then a quick double-tap of the trigger to be sure the nut is home
 WHEEL_GAIN = 0.45                # wheels clattering off and on, between the guns
 RETRY_EVERY_S, RETRY_S = 0.55, 0.40   # a stuck nut: the gun goes at it again this often, this long
 JACK_GAIN = 0.8
-GUN_STAGGER_S = 0.12             # first gun to last, nut off and on again (0.42 was too slow: Nige)
+GUN_STAGGER_S = 0.06             # first gun to last, nut off and on again (0.42, then 0.12, too slow: Nige)
 
 
 def _u(key: str, i: int) -> float:
@@ -60,12 +59,9 @@ def plan(key: str, clean: float, total: float, nose: bool = False, wheels: int =
         d_off = OFF_S + 0.06 * _u(key, g + 8)
         on = max(on, off + d_off + 0.4)
         out.append((off, d_off, "off", g))
-        out.append((off + d_off + 0.08 + 0.06 * _u(key, g + 12), 0.08, "wheel", g))    # old wheel pulled off
-        out.append((on - 0.16 - 0.05 * _u(key, g + 16), 0.08, "wheel", g))            # new one slammed on
+        out.append((off + d_off - 0.05 + 0.04 * _u(key, g + 12), 0.08, "wheel", g))    # old wheel pulled off, as the gun lets go
+        out.append((on - 0.07 - 0.03 * _u(key, g + 16), 0.08, "wheel", g))            # new one slammed on, the gun already at it
         out.append((on, ON_S, "on", g))
-        out.append((on + ON_S + 0.04, TAP_S, "tap", g))
-        if _u(key, g + 24) < 0.5:
-            out.append((on + ON_S + 0.04 + TAP_S + 0.04, TAP_S, "tap", g))
     out.append((total - 0.12, 0.25, "jack", -1))
     return out
 
@@ -134,8 +130,6 @@ class PitLane:
             glide, blows = 0.35, np.clip(1.4 - 1.6 * x, 0.15, 1.0)
         elif what == "on":           # the motor spins the nut down, then the blows bite
             glide, blows = -0.18, np.clip(0.3 + 1.2 * x, 0.3, 1.0)
-        elif what == "tap":          # a quick re-tap: all blows, the nut already tight
-            glide, blows = 0.0, np.ones_like(x)
         else:                        # stuck: hammering, the motor labouring, nothing gives
             glide, blows = -0.08, np.ones_like(x)
         # the motor: pitch gliding linearly over the burst (phase in closed form, so no state)
