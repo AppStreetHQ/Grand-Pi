@@ -44,7 +44,9 @@ FUEL_PACE_PER_KG = 0.00030     # speed factor lost per kg of fuel
 # would gain more over the laps left than the stop costs.
 TYRE_LIFE_LAPS = 15.0          # laps an average driver gets out of a set before the cliff
 TYRE_DEG = 0.020               # speed factor lost per unit of wear
-TYRE_CLIFF = 0.20              # x (wear - 1)^2 on top, past the set's life
+TYRE_CLIFF = 0.12              # x (wear - 1)^2 on top, past the set's life (was 0.20: Nige, softer)
+TYRE_CLIFF_FEAR = 2.5          # the pit wall plans as if the cliff were this much steeper (nobody wants
+                               # to find out how hard it drops), so they stop ahead of it
 TYRE_STYLE = (0.88, 1.12)      # wear rate of the gentlest / most aggressive driver...
 TYRE_SMOOTH = (1.04, 0.96)     # ...x least / most consistent (smooth hands)
 TYRE_TEAM = (1.03, 0.97)       # ...x the car: least / most mechanical grip (less sliding)
@@ -162,6 +164,12 @@ def tyre_loss(wear: float) -> float:
     """Speed factor lost on a set this worn (1.0 = the end of its life, where the cliff starts)."""
     over = wear - 1.0
     return TYRE_DEG * wear + (TYRE_CLIFF * over * over if over > 0 else 0.0)
+
+
+def tyre_dread(wear: float) -> float:
+    """tyre_loss as the pit wall plans with it: the cliff feared more than it bites."""
+    over = wear - 1.0
+    return TYRE_DEG * wear + (TYRE_CLIFF * TYRE_CLIFF_FEAR * over * over if over > 0 else 0.0)
 
 
 def tyre_rate(e: Entry) -> float:
@@ -1021,7 +1029,7 @@ class Race:
         w = c.tyre
 
         def run(w0: float, rate: float, laps: int) -> float:
-            return sum(tyre_loss(w0 + (a + 0.5) * rate) for a in range(laps)) * lap_t
+            return sum(tyre_dread(w0 + (a + 0.5) * rate) for a in range(laps)) * lap_t
 
         stay = run(w, r, n)
         # j = laps before the stop: 0 = in now (only if the field is neutralised: the call comes as
