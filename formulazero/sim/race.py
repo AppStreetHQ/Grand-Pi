@@ -56,6 +56,8 @@ TYRE_FIGHT = 1.6               # x while attacking or defending (late braking, o
 TYRE_SLOW = 0.30               # x behind the Safety Car / under VSC
 TYRE_SC_FACTOR = 0.6           # (control.pit_factor under SC/VSC)
 TYRE_MARGIN_S = (0.5, 4.0)     # a team only stops if it gains at least this much (bold ... cautious)
+SC_WINDOW = 0.45               # under the SC, a car with at least this much wear...
+SC_EAGER_S = 6.0               # ...pits if the cheap stop is within this of its best plan
 TYRE_STOP_S = (2.0, 2.6)       # stationary time for a clean tyre stop
 STUCK_P = 0.15                 # chance a wheel nut sticks...
 STUCK_S = (2.5, 6.5)           # ...and the time it costs
@@ -1007,6 +1009,12 @@ class Race:
         stuck = c.rng.uniform(*STUCK_S) if c.rng.random() < STUCK_P else 0.0
         lane = pit.get("loss_s", PIT_LOSS_S) * self.control.pit_factor()
         t0 = tc + lane / 2
+        # double-stacked: a team-mate already in the box, so this car queues behind until it's away
+        mate = max((m.pit_stop[1] for m in self.cars if m is not c and m.in_pit and m.pit_stop
+                    and m.entry.team.id == c.entry.team.id and m.pit_stop[1] > t0), default=None)
+        if mate is not None:
+            t0 = mate + 0.6
+            self.emit("stack", f"DOUBLE STACK! {c.code} QUEUES BEHIND THEIR TEAM-MATE", (c.number,))
         c.pit_stop = (t0, t0 + clean + stuck, clean)
         c.pit_until = t0 + clean + stuck + lane / 2
         if nose:
@@ -1038,8 +1046,11 @@ class Race:
         # j = laps before the stop: 0 = in now (only if the field is neutralised: the call comes as
         # it nears the pit entry), 1 = box at the end of the next lap, ...
         plans = {j: run(w, r, j) + green + run(0.0, r_new, n - j) for j in range(1, n)}
-        if self.control.neutralised:
+        if self.control.neutralised and c.tyre >= SC_WINDOW:
             plans[0] = green - (1 - TYRE_SC_FACTOR) * (self.track.pit_lane or {}).get("loss_s", PIT_LOSS_S) + run(0.0, r_new, n)
+        if 0 in plans and plans[0] < stay \
+                and plans[0] <= min(plans[k] for k in plans if k) + SC_EAGER_S:
+            return True                               # a cheap stop under the Safety Car: take it
         j = min(plans, key=plans.get)
         if j > 1 or stay - plans[j] < pit_margin(c.entry.team.id):
             return False
