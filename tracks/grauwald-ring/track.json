@@ -160,7 +160,7 @@
     "px_per_m": 0.13333,
     "origin_px": [
       0,
-      0
+      6
     ],
     "track_width_px": 14,
     "scenery": {
@@ -168,13 +168,13 @@
       "grandstand_px": [
         110,
         250,
-        213
+        219
       ],
       "accent": "#78c86e",
       "accent2": "#78c86e",
       "chalet_px": [
         292,
-        86
+        92
       ]
     }
   }
