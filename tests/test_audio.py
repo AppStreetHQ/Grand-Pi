@@ -113,3 +113,18 @@ class EngineTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExitSeatTest(unittest.TestCase):
+    def test_exit_seat_after_a_slow_corner(self):
+        from formulazero.audio.scene import EXIT_AFTER_M, exit_seat
+        for tid in list_tracks():
+            tr = load_track(tid)
+            race = Race(tr, default_entries(), laps=1, seed=1, grid="pace")
+            prof = race.cars[0].profile
+            s, side = exit_seat(tr, prof)
+            apex = int((s - EXIT_AFTER_M) % tr.length)
+            self.assertLess(prof[apex], prof[int(s) % len(prof)], tid)     # accelerating past the seat
+            self.assertIn(side, (-1.0, 1.0))
+            self.assertAlmostEqual(Seat(tr, prof, at="exit").s, s)
+            self.assertEqual(Seat(tr, prof, at="start").s, 0.0)

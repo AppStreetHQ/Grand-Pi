@@ -56,7 +56,7 @@ class SoundLink:
             return
         self.sent_at = now
         if self.seat_for is not race.track:
-            self.seat, self.seat_for = Seat(race.track), race.track
+            self.seat, self.seat_for = Seat(race.track, race.cars[0].profile), race.track
         cars = cars_heard(race, self.seat) if phase != "q" else []
         try:
             self.proc.stdin.write(encode(phase, speed, cars))

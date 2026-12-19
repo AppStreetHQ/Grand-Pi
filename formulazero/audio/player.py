@@ -145,7 +145,7 @@ def render_race(path: str, track_id: str, seconds: float, seed: int, skip: float
     from .scene import Seat, cars_heard
     track = load_track(track_id)
     race = Race(track, default_entries(), laps=laps, seed=seed, grid="pace")
-    seat = Seat(track)
+    seat = Seat(track, race.cars[0].profile)
     stand = Grandstand(workers=workers)
     dt = CHUNK / RATE
     t = 0.0 if not skip else 7.6

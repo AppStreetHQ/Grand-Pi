@@ -48,7 +48,9 @@ python3 -m venv .venv && .venv/bin/pip install pygame-ce numpy
 Keys: SPACE pause, UP/DOWN double/halve the speed, M mute, R new race, N next screen (season), F fullscreen, Q quit.
 
 ### Sound
-The race as heard from a seat in the grandstand at the start/finish line (`formulazero/audio/`):
+The race as heard from a seat beside the exit of each venue's best slow corner, where the cars blat up
+through the gears (`FZ_SOUND_SEAT=start` for the start/finish grandstand, or a lap distance in metres)
+(`formulazero/audio/`):
 every car's engine is synthesised live (no samples), with its own 8-speed gearbox, Doppler shift
 from its speed towards or away from the seat, stereo position, distance loss (far cars are a duller
 hum) and a slap-back echo off the stand roof. Grid idle and throttle blips, revs held for the lights,
