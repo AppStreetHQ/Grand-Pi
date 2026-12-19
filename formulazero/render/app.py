@@ -214,9 +214,12 @@ class Display:
         return snapshot(self.race, phase, paused, self.speed, dict(mode=mode))
 
     def sound_phase(self) -> str:
-        """For the grandstand sound: g (on the grid), l (red lights: revs up), r (racing), q (quiet)."""
+        """For the grandstand sound: g (on the grid), l (red lights: revs up), r (racing), e (race over:
+        fade out), q (quiet)."""
         if self.standings_at is not None:
             return "q"
+        if self.race.finished:
+            return "e"                          # the cars stop moving: fade the sound away
         if self.phase_t < PRE_GRID_S:
             return "g"
         if self.phase_t < PRE_GRID_S + 5 * LIGHT_STEP_S + 0.6:

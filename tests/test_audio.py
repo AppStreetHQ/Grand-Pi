@@ -128,3 +128,25 @@ class ExitSeatTest(unittest.TestCase):
             self.assertIn(side, (-1.0, 1.0))
             self.assertAlmostEqual(Seat(tr, prof, at="exit").s, s)
             self.assertEqual(Seat(tr, prof, at="start").s, 0.0)
+
+
+class EndOfRaceTest(unittest.TestCase):
+    def test_finished_cars_roll_away_and_sound_fades(self):
+        import numpy as np
+        if engine is None:
+            self.skipTest("needs numpy")
+        tr = load_track("neon-strip")
+        race = Race(tr, default_entries(), laps=1, seed=1, grid="pace")
+        seat = Seat(tr)
+        while not race.finished:
+            race.step()
+        heard = cars_heard(race, seat)
+        self.assertTrue(heard)
+        # the last car over the line is still moving (rolling away), never parked at full speed
+        last = max(race.cars, key=lambda c: c.finish_time or 0)
+        x, y, hd = tr.position(last.s)
+        self.assertTrue(all(math.hypot(h[3], h[4]) > 0 for h in heard))
+        st = engine.Grandstand()
+        peaks = [float(np.abs(np.frombuffer(st.chunk(heard, "e"), np.int16)).max()) for _ in range(200)]
+        self.assertGreater(peaks[0], peaks[60])                 # fading...
+        self.assertEqual(peaks[-1], 0.0)                         # ...to silence within 10 s

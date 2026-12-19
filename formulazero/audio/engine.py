@@ -43,6 +43,7 @@ OFF_GAIN = 0.45                    # off the throttle (lifting, braking) the eng
 OFF_BRIGHT = 0.55                  # ...and duller
 RASP_NEAR_M = 120.0                # the exhaust's crackle is heard this close; further, only its rumble
 MASTER = 0.55
+END_FADE_S = 1.2                   # after the race: the sound dies away with this time constant (gone in ~7 s)
 SHIFT_CUT = 0.8                    # an upshift's ignition cut: the engine drops this much, for a moment (was 0.5)
 SHIFT_CRACKLE = 3.0                # ...and its exhaust crackles: rasp x (1 + this) as it cuts (was 0)
 
@@ -348,6 +349,7 @@ class Grandstand:
             self.pool = Pool(workers, seed)
         self.echo = np.zeros((2, int(0.045 * RATE)), dtype=np.float32)          # the stand roof's slap-back
         self.level = 0.0
+        self.end = 1.0                       # the end-of-race fade (1 = full)
         self.ramp = self.bank.ramp
 
     @property
@@ -358,8 +360,14 @@ class Grandstand:
     def chunk(self, cars, phase: str, dt: float = CHUNK / RATE, gain: float = 1.0) -> bytes:
         """cars: iterable of (key, kind, team, lx, ly, vx, vy): each car's place and velocity relative
         to the seat (x to the listener's right, y ahead, metres). phase: g (on the grid), l (red
-        lights: revs up), r (racing), q (quiet: paused, or between races)."""
+        lights: revs up), r (racing), e (the race is over: the cars are no longer moving, so the
+        sound fades away over END_FADE_S), q (quiet: paused, or between races)."""
         n = CHUNK
+        if phase == "e":
+            self.end *= math.exp(-dt / END_FADE_S)
+            phase = "r" if self.end > 0.003 else "q"
+        else:
+            self.end = 1.0
         if self.pool is not None and self.pool.alive():
             mine = self.pool.send(cars if phase != "q" else [], phase, dt)   # the workers start on theirs...
             parts = [self.bank.render(mine, phase, dt)]                       # ...while this one does its own
@@ -370,7 +378,7 @@ class Grandstand:
         both = np.zeros((2, n), dtype=np.float32) if not parts else parts[0]
         for p in parts[1:]:
             both = both + p
-        target = gain * MASTER
+        target = gain * MASTER * self.end
         # the stand roof's slap-back: a faint copy 45 ms later
         tail = np.concatenate([self.echo, both], axis=1)
         both = both + 0.18 * tail[:, :n]

@@ -163,7 +163,7 @@ def render_race(path: str, track_id: str, seconds: float, seed: int, skip: float
             elif t < 7.6:
                 phase = "l"
             else:
-                phase = "r"
+                phase = "e" if race.finished else "r"
                 target = race.t + dt
                 while race.t < target and not race.finished:
                     race.step()

@@ -87,8 +87,14 @@ class Seat:
                 vx * self.rx + vy * self.ry, vx * self.fx + vy * self.fy)
 
 
-def cars_heard(race, seat: Seat, show_finished_s: float = 4.0) -> list[tuple]:
-    """(key, kind, team, lx, ly, vx, vy) for every car on track (and the Safety Car)."""
+COOL_TAU_S = 5.0             # a car that has taken the flag eases off: speed decays with this time constant
+COOL_HEARD_S = 10.0          # ...and is heard for this long, rolling away from the line
+
+
+def cars_heard(race, seat: Seat, show_finished_s: float = COOL_HEARD_S) -> list[tuple]:
+    """(key, kind, team, lx, ly, vx, vy) for every car on track (and the Safety Car). The sim
+    stops a car dead on the line when it finishes; here it rolls on, lifting off, so the stand
+    hears it ease away instead of a stationary car at full revs (Nige)."""
     from ..sim.race import RUNNING
     try:
         from .engine import VARY
@@ -103,10 +109,15 @@ def cars_heard(race, seat: Seat, show_finished_s: float = 4.0) -> list[tuple]:
             continue
         if c.status != RUNNING and not (c.status == "FIN" and race.t - (c.finish_time or 0) < show_finished_s):
             continue
-        x, y, hd = tr.position(c.s)
+        s, v = c.s, c.v
+        if c.status == "FIN":
+            after = max(0.0, race.t - (c.finish_time or race.t))
+            ease = math.exp(-after / COOL_TAU_S)
+            s, v = s + v * COOL_TAU_S * (1.0 - ease), v * ease
+        x, y, hd = tr.position(s)
         off = c.lateral * tr.width_m / 2 * lateral                 # where across the track: near or far side of the stand
         x, y = x - math.sin(hd) * off, y + math.cos(hd) * off
-        out.append((str(c.number), kind, c.entry.team.id) + seat.to_seat(x, y, c.v * math.cos(hd), c.v * math.sin(hd)))
+        out.append((str(c.number), kind, c.entry.team.id) + seat.to_seat(x, y, v * math.cos(hd), v * math.sin(hd)))
     ctl = race.control
     if ctl.sc_leader is not None:
         s = race.car(ctl.sc_leader).s + max(45.0, ctl.queue_m)

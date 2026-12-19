@@ -48,7 +48,7 @@ class SoundLink:
             self.proc = None
 
     def update(self, race, phase: str, speed: float) -> None:
-        """phase: g (grid), l (red lights), r (racing), q (quiet)."""
+        """phase: g (grid), l (red lights), r (racing), e (race over: fade out), q (quiet)."""
         if self.proc is None:
             return
         now = time.monotonic()
