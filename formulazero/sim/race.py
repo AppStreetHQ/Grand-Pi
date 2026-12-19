@@ -115,7 +115,12 @@ CONTACT_S = 0.65               # an attacker who overcooks it closer than this m
 # damage and pile-ups
 DAMAGE_P = (0.55, 0.90)        # chance each car in a collision is damaged, gentle / hard impact
 WING_SPEED = 0.06              # corner speed lost with a front wing fully gone
-BODY_SPEED = (0.05, 0.02)      # corner / straight speed lost with floor+suspension damage at 1.0
+BODY_SPEED = (0.14, 0.015)     # corner / straight speed lost with floor+suspension damage at 1.0:
+                               # a broken floor loses downforce, so mostly corner speed...
+BODY_SLOW_CORNER = 0.55        # ...and in slow corners (mechanical grip) only this share of it
+BODY_FAST_V = 60.0             # corners taken at this speed (m/s) or more feel all of it
+ATTEMPT_SLOW = 40.0            # x the car ahead's corner-speed deficit: followers have a go more often
+DUEL_SLOW = 12.0               # x that deficit: and the move is easier to make stick
 DAMAGE_ENTRY = 0.03            # x damage (wing + body, up to 1): entry speed given up to understeer
 DAMAGE_DEFEND = 1.5            # x damage: a damaged car can't place itself to cover / defend as well
 WING_PIT = 0.25                # front wing damage at which the team calls the car in for a new nose
@@ -313,7 +318,10 @@ class Race:
         v *= 1.0 - FUEL_PACE_PER_KG * (fuel - FUEL_START_KG / 2)
         v *= 1.0 - TYRE_WEAR_PER_LAP * c.laps
         if abs(self.track.curvature[i]) > 0.004:
-            v *= 1.0 - c.dirty - WING_SPEED * c.wing - BODY_SPEED[0] * c.body
+            floor = BODY_SPEED[0] * c.body
+            if floor:
+                floor *= BODY_SLOW_CORNER + (1 - BODY_SLOW_CORNER) * min(1.0, c.profile[i] / BODY_FAST_V)
+            v *= 1.0 - c.dirty - WING_SPEED * c.wing - floor
         elif c.body:
             v *= 1.0 - BODY_SPEED[1] * c.body
         if c.zone_boost and self._zmap[i] == c.exec_zone:
@@ -340,7 +348,17 @@ class Race:
             if pos <= 10 and d.raciness < 0.6:
                 willing *= 0.7                   # points collectors bank the result
         zone = ATTEMPT_ZONE_MIN + (1 - ATTEMPT_ZONE_MIN) * rating   # nobody fancies a move into a kink
+        willing *= 1.0 + ATTEMPT_SLOW * self._slower(a, c)        # a wounded car ahead invites a move
         return c.rng.random() < ATTEMPT * closeness * willing * zone
+
+    @staticmethod
+    def _corner_factor(c: CarState) -> float:
+        # a typical corner: between the slow- and fast-corner effect of floor damage
+        return 1.0 - WING_SPEED * c.wing - BODY_SPEED[0] * c.body * (1 + BODY_SLOW_CORNER) / 2
+
+    def _slower(self, a: CarState, c: CarState) -> float:
+        """How much slower through the corners a is than c because of damage (0 = no worse)."""
+        return max(0.0, self._corner_factor(c) - self._corner_factor(a))
 
     def _under_pressure(self, c: CarState) -> bool:
         """Someone within a second behind, or fighting for the podium in the closing laps."""
@@ -483,7 +501,8 @@ class Race:
         tow = DUEL_TOW * max(0.0, adv) * min(1.0, 0.2 + z.run_m / 600.0)
         brake = DUEL_BRAKE * (c.eps - a.eps) * 100.0
         craft = DUEL_CRAFT * (dc.attack - da.defence * hurt)
-        score = DUEL_BIAS + tow + brake + craft + DUEL_ZONE * z.rating - DUEL_GAP * gap_t / ATTACK_S - cover
+        slow = DUEL_SLOW * self._slower(a, c)      # a damaged car can't hold its line through the turn
+        score = DUEL_BIAS + tow + brake + craft + slow + DUEL_ZONE * z.rating - DUEL_GAP * gap_t / ATTACK_S - cover
         # not covered: the attacker gets its nose down the inside, and if it's nearly there the
         # car on the outside has to leave room rather than turn in on it
         if score > 0.0 or (not cover and score > -INSIDE_YIELD):
