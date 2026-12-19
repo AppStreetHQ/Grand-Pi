@@ -56,6 +56,7 @@ TYRE_FIGHT = 1.6               # x while attacking or defending (late braking, o
 TYRE_SLOW = 0.30               # x behind the Safety Car / under VSC
 TYRE_SC_FACTOR = 0.6           # (control.pit_factor under SC/VSC)
 TYRE_MARGIN_S = (0.5, 4.0)     # a team only stops if it gains at least this much (bold ... cautious)
+UNDERCUT_GAP_S = 2.0           # within this of the car ahead (on old tyres too), try to jump it by stopping first...
 SC_WINDOW = 0.45               # under the SC, a car with at least this much wear...
 SC_EAGER_S = 6.0               # ...pits if the cheap stop is within this of its best plan
 TYRE_STOP_S = (2.0, 2.6)       # stationary time for a clean tyre stop
@@ -174,6 +175,11 @@ def tyre_dread(wear: float) -> float:
     """tyre_loss as the pit wall plans with it: the cliff feared more than it bites."""
     over = wear - 1.0
     return TYRE_DEG * wear + (TYRE_CLIFF * TYRE_CLIFF_FEAR * over * over if over > 0 else 0.0)
+
+
+def pit_style(team_id: str) -> float:
+    """A team's strategy habit, -1 (patient: runs long, overcut) .. +1 (stops early, undercuts)."""
+    return (zlib.crc32(("style:" + team_id).encode()) % 1001) / 500.0 - 1.0
 
 
 def tyre_rate(e: Entry) -> float:
@@ -325,6 +331,7 @@ class Race:
             c.tyre_rate = tyre_rate(e)
             self.cars.append(c)
         self._pos: dict[int, int] = {}
+        self._pit_log: dict[int, tuple] = {}     # number -> (race t, position) of its last stop
         self._samples: list[list[int]] = []
         self._next_sample = 1.0
         self._reported: set[tuple[int, int]] = set()
@@ -796,6 +803,14 @@ class Race:
             if not c.in_pit:
                 continue
             t0, t1, clean = c.pit_stop
+            if self.control.neutralised and not (t0 <= self.t < t1):
+                # driving the pit lane while the field crawls behind the Safety Car: the lane costs
+                # far less against the field, so the car gets through it sooner
+                gain = dt * (1.0 / TYRE_SC_FACTOR - 1.0)
+                c.pit_until -= gain
+                if self.t < t0:
+                    t0, t1 = max(self.t, t0 - gain), t1 - (t0 - max(self.t, t0 - gain))
+                    c.pit_stop = (t0, t1, clean)
             if not c.stuck_said and t1 - t0 > clean + 0.5 and self.t >= t0 + clean + 0.5:
                 c.stuck_said = True             # the stop has gone long: everyone can see why
                 self.emit("stuck", f"STUCK WHEEL! {c.code} IS STILL IN THE BOX", (c.number,))
@@ -1010,7 +1025,7 @@ class Race:
         nose = c.pit_for == "nose"
         clean = c.rng.uniform(*(NOSE_S if nose else TYRE_STOP_S))
         stuck = c.rng.uniform(*STUCK_S) if c.rng.random() < STUCK_P else 0.0
-        lane = pit.get("loss_s", PIT_LOSS_S) * self.control.pit_factor()
+        lane = pit.get("loss_s", PIT_LOSS_S)          # (cheaper while the field is neutralised: see step)
         t0 = tc + lane / 2
         # double-stacked: a team-mate already in the box, so this car queues behind until it's away
         mate = max((m.pit_stop[1] for m in self.cars if m is not c and m.in_pit and m.pit_stop
@@ -1019,6 +1034,7 @@ class Race:
             t0 = mate + 0.6
             self.emit("stack", f"DOUBLE STACK! {c.code} QUEUES BEHIND THEIR TEAM-MATE", (c.number,))
         c.pit_stop = (t0, t0 + clean + stuck, clean)
+        self._pit_log[c.number] = (tc, self._pos.get(c.number, 0))
         c.pit_until = t0 + clean + stuck + lane / 2
         if nose:
             c.wing = 0.0
@@ -1055,12 +1071,34 @@ class Race:
                 and plans[0] <= min(plans[k] for k in plans if k) + SC_EAGER_S:
             return True                               # a cheap stop under the Safety Car: take it
         j = min(plans, key=plans.get)
-        if j > 1 or stay - plans[j] < pit_margin(c.entry.team.id):
+        why, lead = "", 1                             # box now if the best stop is within `lead` laps
+        if j >= 1 and not self.control.neutralised:
+            # tactics: each team's habit, and the cars around this one
+            style = pit_style(c.entry.team.id)
+            if style > 0.4:
+                lead += 1                             # an early-stopping team
+            order = self.order()
+            i = order.index(c)
+            a = order[i - 1] if i > 0 else None
+            gap = None
+            if a is not None and a.status == RUNNING and not a.in_pit:
+                ga, gc = self.gap_to_leader(a)[0], self.gap_to_leader(c)[0]
+                gap = gc - ga if ga is not None and gc is not None else None
+            if gap is not None and gap < UNDERCUT_GAP_S and a.tyre >= 0.8 * c.tyre and style > -0.4:
+                lead += 1 + (style > 0.4)
+                why = f" TO UNDERCUT {a.code}"
+            for num, (t_in, pos) in self._pit_log.items():
+                if not why and pos == self._pos.get(c.number, 0) + 1 and self.t - t_in < lap_t:
+                    lead += 2
+                    why = f" TO COVER {self.car(num).code}"
+            if not why and style < -0.4 and (gap is None or gap > 3.0) and c.tyre < 1.0:
+                lead -= 1                             # a patient team in clean air runs long: the overcut
+        if j > lead or stay - plans[j] < pit_margin(c.entry.team.id):
             return False
         if j == 0:
             return True                               # straight in under the Safety Car
         c.pit_due, c.pit_for = True, "tyres"
-        self.emit("box", f"{c.entry.team.short.upper()} CALL {c.code} IN FOR TYRES", (c.number,))
+        self.emit("box", f"{c.entry.team.short.upper()} CALL {c.code} IN FOR TYRES{why}", (c.number,))
         return False
 
     def _lap_done(self, c: CarState, tc: float) -> None:
