@@ -2,7 +2,7 @@
 
 A stop is four pneumatic wheel guns: off (a rattle of hammer blows, then the motor spinning up as
 the nut comes free: "brrrZIP"), the wheels swapped, on again (the motor slowing as the nut bites,
-the blows hardening: "zzzRAT"), and the car dropping off its jacks. A stuck wheel nut is one gun
+the blows hardening: "zzzRAT"), all the guns layered on each other. A stuck wheel nut is one gun
 hammering away again and again before the nut finally gives, then that wheel's change late.
 
 Everything here is a pure function of the time since the car stopped, so it needs no state
@@ -25,11 +25,11 @@ from .engine import DIST_EXP, NEAR_M, RATE, SEAT_H
 GUN_GAIN = 0.55                  # a gun at the seat's distance from a passing car, against an engine's 1.0
 GUN_HZ = (1000.0, 1450.0)        # the air motor's whine, lowest / highest gun
 HAMMER_HZ = (26.0, 34.0)         # hammer blows per second
-OFF_S, ON_S = 0.30, 0.32         # a gun's burst, nut off / on
+OFF_S, ON_S = 0.30, 0.30         # a gun's burst, nut off / on (one straight after the other)
 RETRY_EVERY_S, RETRY_S = 0.55, 0.40   # a stuck nut: the gun goes at it again this often, this long
 JACK_GAIN = 0.8
-GUN_SPREAD_S = 0.05              # the guns start within this of each other (bursts ~0.3 s: ~80% overlap)
-WHEEL_PAN = 0.14                 # the guns spread this far either side of the car in the stereo picture
+GUN_STEP_S = 0.12                # each gun starts this long after the one before (its burst ~0.6 s: ~80% overlap)
+WHEEL_PAN = 0.28                 # the guns spread this far either side of the car in the stereo picture
 
 
 def _u(key: str, i: int) -> float:
@@ -37,18 +37,21 @@ def _u(key: str, i: int) -> float:
 
 
 def plan(key: str, clean: float, total: float, nose: bool = False, wheels: int = 4) -> list[tuple]:
-    """The stop's sounds: (start s, length s, kind, gun 0..wheels-1) with kind off / on / stuck / jack."""
+    """The stop's sounds: (start s, length s, kind, gun 0..wheels-1) with kind off / on / stuck."""
     out = []
     stuck = max(0.0, total - clean)
     bad = int(_u(key, 9) * wheels) % wheels if stuck > 0.3 else -1
-    # one frenetic change: every gun's nut off within GUN_SPREAD_S of the others, straight back on,
-    # the bursts overlapping (~80%), the whole flurry ending just before the car drops off the jacks
-    # (it was off ... a second's gap ... on: heard as serial, Nige)
-    base = max(0.05, clean - 1.05)
+    # one frenetic change, every gun layered on the others: each gun is one continuous burst (nut
+    # off, straight back on), starting GUN_STEP_S after the one before (random order), about a fifth
+    # of its length, so they overlap ~80% and each is heard: distinct pitch and stereo place too.
+    # No clunks or jack drop: only the guns (Nige)
+    order = sorted(range(wheels), key=lambda g: _u(key, 40 + g))
+    span = OFF_S + ON_S + GUN_STEP_S * (wheels - 1)
+    base = max(0.05, clean - span - 0.15)
     for g in range(wheels):
-        off = base + GUN_SPREAD_S * _u(key, g)
-        d_off = OFF_S + 0.04 * _u(key, g + 8)
-        on = off + d_off + 0.03 + GUN_SPREAD_S * _u(key, g + 4)
+        off = base + order.index(g) * GUN_STEP_S + 0.02 * _u(key, g)
+        d_off = OFF_S
+        on = off + d_off
         if g == bad:
             k = 0
             while off + k * RETRY_EVERY_S < off + stuck - 0.2:
@@ -58,7 +61,6 @@ def plan(key: str, clean: float, total: float, nose: bool = False, wheels: int =
             on += stuck
         out.append((off, d_off, "off", g))
         out.append((on, ON_S, "on", g))
-    out.append((total - 0.12, 0.25, "jack", -1))
     return out
 
 
@@ -116,7 +118,7 @@ class PitLane:
             thump = np.sin(2 * np.pi * 70.0 * tau) + 0.4 * np.sin(2 * np.pi * 140.0 * tau)
             idx = (tau * RATE).astype(np.int64) % self.noise.size
             return (JACK_GAIN * env * (thump + 0.35 * self.noise[idx])).astype(np.float32)
-        u = _u(key, 20 + g)
+        u = (g * 0.618034 + _u(key, 20)) % 1.0                 # the guns' pitches well apart, whatever their number
         f0 = GUN_HZ[0] + (GUN_HZ[1] - GUN_HZ[0]) * u
         h = HAMMER_HZ[0] + (HAMMER_HZ[1] - HAMMER_HZ[0]) * _u(key, 30 + g)
         if what == "off":            # blows, then the nut is free and the motor spins up

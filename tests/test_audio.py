@@ -162,13 +162,12 @@ class PitLaneTest(unittest.TestCase):
         self.assertGreater(np.abs(np.frombuffer(loud, np.int16)).max(), np.abs(np.frombuffer(quiet, np.int16)).max())
         stuck = plan("p3-1", 2.3, 6.0)
         self.assertGreater(sum(1 for p in stuck if p[2] == "stuck"), 2)
-        self.assertEqual(max(p[0] for p in stuck if p[2] == "jack"), 6.0 - 0.12)
-        # one simultaneous change: every gun starts within 0.05 s of the others, off and on
-        clean = [p for p in plan("p4-1", 2.3, 2.3, wheels=6) if p[2] in ("off", "on")]
-        for kind in ("off", "on"):
-            starts = [p[0] for p in clean if p[2] == kind]
-            self.assertEqual(len(starts), 6)
-            self.assertLess(max(starts) - min(starts), 0.1)
+        self.assertFalse([p for p in stuck if p[2] == "jack"])           # guns only (Nige)
+        # one layered change: six guns, each starting ~0.12 s after the last, each burst ~0.6 s long
+        offs = sorted(p[0] for p in plan("p4-1", 2.3, 2.3, wheels=6) if p[2] == "off")
+        self.assertEqual(len(offs), 6)
+        gaps = [b - a for a, b in zip(offs, offs[1:])]
+        self.assertTrue(all(0.08 < d < 0.16 for d in gaps), gaps)
 
     def test_encode_decode_stop(self):
         stop = ("p5-1", "guns", "t", 1.0, 40.0, 0.125, 2.25, 6.5)
