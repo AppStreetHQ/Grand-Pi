@@ -44,8 +44,8 @@ OFF_BRIGHT = 0.55                  # ...and duller
 RASP_NEAR_M = 120.0                # the exhaust's crackle is heard this close; further, only its rumble
 MASTER = 0.55
 END_FADE_S = 1.2                   # after the race: the sound dies away with this time constant (gone in ~7 s)
-SHIFT_CUT = 0.8                    # an upshift's ignition cut: the engine drops this much, for a moment (was 0.5)
-SHIFT_CRACKLE = 3.0                # ...and its exhaust crackles: rasp x (1 + this) as it cuts (was 0)
+SHIFT_CUT = 0.5                    # an upshift's ignition cut: the engine drops this much, for a moment (0.8 tried: spoilt the start crescendo)
+SHIFT_CRACKLE = 0.0                # ...and its exhaust crackle as it cuts: rasp x (1 + this) (3 tried, Nige preferred without)
 
 # Variation knobs, each 0..1 (or more): 0 = off (every car the same in that respect), 1 = as
 # shipped in 12982d3. All 0 by default: Nige compared them and prefers the sound without (Dec 19);
