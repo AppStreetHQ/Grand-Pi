@@ -89,7 +89,8 @@ class Live:
         if age > 2.0:                                   # the display has gone quiet (paused, or busy loading)
             return "q", []
         dt = (min(age, MAX_EXTRAPOLATE_S) + LATENCY_S) * speed
-        return phase, [(k, kd, tm, lx + vx * dt, ly + vy * dt, vx, vy) for k, kd, tm, lx, ly, vx, vy in cars]
+        return phase, [c[:5] + (c[5] + dt,) + c[6:] if len(c) == 8 else          # a pit stop: its clock moves on
+                       (c[0], c[1], c[2], c[3] + c[5] * dt, c[4] + c[6] * dt, c[5], c[6]) for c in cars]
 
 
 def play(device: str | None, follow_parent: int, workers: int = -1) -> None:

@@ -150,3 +150,21 @@ class EndOfRaceTest(unittest.TestCase):
         peaks = [float(np.abs(np.frombuffer(st.chunk(heard, "e"), np.int16)).max()) for _ in range(200)]
         self.assertGreater(peaks[0], peaks[60])                 # fading...
         self.assertEqual(peaks[-1], 0.0)                         # ...to silence within 10 s
+
+
+@unittest.skipIf(engine is None, "needs numpy")
+class PitLaneTest(unittest.TestCase):
+    def test_guns_heard_during_a_stop(self):
+        from formulazero.audio.pitlane import plan
+        st = engine.Grandstand()
+        quiet = st.chunk([("p1-1", "guns", "t", 0.0, 40.0, 1.0, 2.3, 2.3)], "r")        # between the guns
+        loud = st.chunk([("p2-1", "guns", "t", 0.0, 40.0, 0.2, 2.3, 2.3)], "r")         # wheels coming off
+        self.assertGreater(np.abs(np.frombuffer(loud, np.int16)).max(), np.abs(np.frombuffer(quiet, np.int16)).max())
+        stuck = plan("p3-1", 2.3, 6.0)
+        self.assertGreater(sum(1 for p in stuck if p[2] == "stuck"), 2)
+        self.assertEqual(max(p[0] for p in stuck if p[2] == "jack"), 6.0 - 0.12)
+
+    def test_encode_decode_stop(self):
+        stop = ("p5-1", "guns", "t", 1.0, 40.0, 0.125, 2.25, 6.5)
+        _, _, back = decode(encode("r", 1.0, [stop]).decode())
+        self.assertEqual(back[0], stop)

@@ -18,7 +18,7 @@ RADIO_MAX_S = 20.0        # ...and at most this long
 STALE_S = 8.0             # don't air things that happened more than this long ago (race seconds)
 HELD_UP_S = 25.0          # race seconds stuck right behind someone before complaining
 HELD_GAP_S = 0.9          # "right behind" = the very next car ahead, this close (seconds)
-TYRES_FROM = 0.65         # fraction of race distance after which tyres can be "gone"
+TYRES_WORN = 0.95         # tyre wear (1.0 = a set's life) from which a driver can say they're gone
 
 LINES = {
     "hit": ["{X} JUST TORPEDOED ME!", "WHAT WAS {X} DOING?!", "{X} HIT ME. THAT HAS TO BE A PENALTY",
@@ -29,6 +29,10 @@ LINES = {
     "wing": ["FRONT WING'S BROKEN, I'VE GOT UNDERSTEER", "I'VE LOST PART OF THE WING"],
     "floor": ["SOMETHING'S BROKEN, THE CAR FEELS STRANGE", "I THINK THE FLOOR'S DAMAGED"],
     "box": ["BOX! BOX! BOX!", "BOX THIS LAP. WE'LL CHANGE THE NOSE", "BOX, BOX. NEW NOSE READY"],
+    "boxtyres": ["BOX THIS LAP FOR TYRES", "BOX, BOX. FRESH TYRES READY", "BOX THIS LAP. TYRES ARE READY"],
+    "stuck": ["COME ON GUYS! WHAT HAPPENED?", "WHAT WAS THAT?! I SAT THERE FOREVER",
+              "THE WHEEL WOULDN'T COME OFF? UNBELIEVABLE"],
+    "stucksorry": ["SORRY, STUCK WHEEL. PUSH NOW", "WHEEL NUT STUCK, SORRY. KEEP PUSHING"],
     "teammate": ["I'M QUICKER THAN {X}. LET ME THROUGH", "TELL {X} TO MOVE OVER",
                  "WHY AM I STUCK BEHIND {X}?"],
     "teamorder": ["{X} IS QUICKER. LET THEM THROUGH", "TEAM ORDERS: LET {X} BY THIS LAP",
@@ -49,9 +53,9 @@ LINES = {
     "failure": ["I'VE LOST POWER! STOPPING THE CAR", "ENGINE'S GONE. I'M STOPPING"],
     "win": ["GET IN THERE! WHAT A RACE!", "YES! YES! WE DID IT!", "THANK YOU EVERYONE, WHAT A CAR!"],
 }
-URGENT = {"hit", "wing", "floor", "box", "crash", "failure", "win", "teammate", "teamorder", "lastlap",
+URGENT = {"hit", "wing", "floor", "box", "boxtyres", "stuck", "stucksorry", "crash", "failure", "win", "teammate", "teamorder", "lastlap",
           "sc", "manage"}
-TEAM = {"box", "teamorder", "push", "defend", "fastest", "lastlap", "sc", "manage"}   # pit wall speaking
+TEAM = {"box", "boxtyres", "stucksorry", "teamorder", "push", "defend", "fastest", "lastlap", "sc", "manage"}   # pit wall speaking
 PUSH_GAIN_S = 0.3         # catching: the gap to the car ahead shrank by this much...
 PUSH_OVER_S = 20.0        # ...over this many race seconds
 DEFEND_S = 15.0           # race seconds with a car under DEFEND_GAP_S behind before warning
@@ -112,6 +116,8 @@ class Radio:
             elif e.kind == "teamorder" and len(cars) == 2:
                 # the answer only goes out right after its request has been heard (below)
                 self.follow[cars[1].number] = cars[0]
+            elif e.kind == "stuck" and cars:
+                self._add("stuck" if self.rng.random() < 0.6 else "stucksorry", cars[0], every_s=0)
             elif e.kind == "chequered" and cars:
                 self._add("win", cars[0], every_s=0)
         self.seen = len(race.events)
@@ -122,12 +128,11 @@ class Radio:
         if race.control.neutralised:
             self.held_since.clear()
             return
-        late = race.leader_lap() >= TYRES_FROM * race.laps
         for c in race.cars:
             if c.status != RUNNING or c.in_pit:
                 continue
             if c.pit_due:
-                self._add("box", c, every_s=600)
+                self._add("boxtyres" if getattr(c, "pit_for", "nose") == "tyres" else "box", c, every_s=600)
             ah = c.ahead
             if ah and ah[1] < HELD_GAP_S and ah[0].status == RUNNING:
                 a = ah[0]
@@ -141,7 +146,8 @@ class Radio:
             else:
                 self.held_since.pop(c.number, None)
             self._pressed(c, t)
-            if late and c.behind_t < 0.8 and self.tyre_moans < 2 and self.rng.random() < 0.0015:
+            if getattr(c, "tyre", 0.0) >= TYRES_WORN and c.behind_t < 0.8 and self.tyre_moans < 3 \
+                    and self.rng.random() < 0.0015:
                 self.tyre_moans += 1
                 self._add("tyres", c, every_s=10_000)
 
@@ -189,7 +195,7 @@ class Radio:
     def _still_true(kind, car, other) -> bool:
         """Being-held-up moans only make sense while the car is still right behind `other`:
         a queued one that is no longer true is dropped, an aired one is taken down."""
-        if kind == "box":                   # the call stands until the car comes in
+        if kind in ("box", "boxtyres"):     # the call stands until the car comes in
             return car.status == RUNNING and car.pit_due and not car.in_pit
         if kind not in ("teammate", "held"):
             return True
@@ -203,7 +209,7 @@ class Radio:
         self._state()
         self._catching()
         race = self.race
-        keep = [q for q in self.queue if (race.t - q[0] <= STALE_S or q[1] in ("win", "box"))
+        keep = [q for q in self.queue if (race.t - q[0] <= STALE_S or q[1] in ("win", "box", "boxtyres"))
                 and self._still_true(*q[1:4])]
         for q in self.queue:
             if q not in keep and q[1] == "teammate":

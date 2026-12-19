@@ -16,6 +16,8 @@ from ..sim.track import Track
 SEAT_BACK_M = 18.0           # from the track's edge back to the seat
 SLOW_APEX = 40.0             # m/s: a corner slower than this counts as slow (about 145 km/h)
 EXIT_AFTER_M = 70.0          # the exit seat is this far past the apex
+PIT_BOX_M = 14.0             # the pit boxes: this far beyond the track's far edge from the stand...
+PIT_BOX_EVERY_M = 16.0       # ...one per team along the pit lane, centred on the S/F line
 
 
 def exit_seat(track: Track, profile: list[float]) -> tuple[float, float]:
@@ -81,6 +83,16 @@ class Seat:
         self.fx, self.fy = -nx * side, -ny * side
         self.rx, self.ry = -self.fy, self.fx
 
+    def pit_box(self, i: int, teams: int) -> tuple[float, float]:
+        """Team i's pit box (of teams), in the seat's frame: across the track from the stand."""
+        tr = self.track
+        s = ((i - (teams - 1) / 2) * PIT_BOX_EVERY_M) % tr.length
+        x, y, hd = tr.position(s)
+        nx, ny = -math.sin(hd), math.cos(hd)
+        side = 1.0 if nx * self.fx + ny * self.fy > 0 else -1.0     # the side of the track away from the seat
+        out = tr.width_m / 2 + PIT_BOX_M
+        return self.to_seat(x + nx * side * out, y + ny * side * out, 0.0, 0.0)[:2]
+
     def to_seat(self, x: float, y: float, vx: float, vy: float) -> tuple[float, float, float, float]:
         dx, dy = x - self.x, y - self.y
         return (dx * self.rx + dy * self.ry, dx * self.fx + dy * self.fy,
@@ -94,7 +106,8 @@ COOL_HEARD_S = 10.0          # ...and is heard for this long, rolling away from 
 def cars_heard(race, seat: Seat, show_finished_s: float = COOL_HEARD_S) -> list[tuple]:
     """(key, kind, team, lx, ly, vx, vy) for every car on track (and the Safety Car). The sim
     stops a car dead on the line when it finishes; here it rolls on, lifting off, so the stand
-    hears it ease away instead of a stationary car at full revs (Nige)."""
+    hears it ease away instead of a stationary car at full revs (Nige). Also
+    (key, "guns", team, lx, ly, elapsed, clean, total) for every car stopped in its pit box."""
     from ..sim.race import RUNNING
     try:
         from .engine import VARY
@@ -118,6 +131,17 @@ def cars_heard(race, seat: Seat, show_finished_s: float = COOL_HEARD_S) -> list[
         off = c.lateral * tr.width_m / 2 * lateral                 # where across the track: near or far side of the stand
         x, y = x - math.sin(hd) * off, y + math.cos(hd) * off
         out.append((str(c.number), kind, c.entry.team.id) + seat.to_seat(x, y, v * math.cos(hd), v * math.sin(hd)))
+    teams = list(dict.fromkeys(c.entry.team.id for c in race.cars))
+    for c in race.cars:                                            # pit stops: the wheel guns
+        st = getattr(c, "pit_stop", None)
+        if not st or not c.in_pit:
+            continue
+        t0, t1, clean = st
+        el = race.t - t0
+        if -0.3 < el < t1 - t0 + 0.4:
+            lx, ly = seat.pit_box(teams.index(c.entry.team.id), len(teams))
+            out.append((f"p{c.number}-{c.pits}", "gunsn" if c.pit_for == "nose" else "guns", c.entry.team.id,
+                        lx, ly, el, clean, t1 - t0))
     ctl = race.control
     if ctl.sc_leader is not None:
         s = race.car(ctl.sc_leader).s + max(45.0, ctl.queue_m)
@@ -129,8 +153,9 @@ def cars_heard(race, seat: Seat, show_finished_s: float = COOL_HEARD_S) -> list[
 
 
 def encode(phase: str, speed: float, cars: list[tuple]) -> bytes:
-    """One update for the sound process, as a line."""
-    parts = [f"{k},{kind},{team},{lx:.1f},{ly:.1f},{vx:.1f},{vy:.1f}" for k, kind, team, lx, ly, vx, vy in cars]
+    """One update for the sound process, as a line (cars, and pit stops: see pitlane.py)."""
+    parts = [f"{c[0]},{c[1]},{c[2]},{c[3]:.1f},{c[4]:.1f},{c[5]:.3f},{c[6]:.2f},{c[7]:.2f}" if len(c) == 8 else
+             f"{c[0]},{c[1]},{c[2]},{c[3]:.1f},{c[4]:.1f},{c[5]:.1f},{c[6]:.1f}" for c in cars]
     return f"U {phase} {speed:g} {' '.join(parts)}\n".encode()
 
 
@@ -141,6 +166,6 @@ def decode(line: str):
     cars = []
     for p in w[3:]:
         f = p.split(",")
-        if len(f) == 7:
+        if len(f) == 7 or (len(f) == 8 and f[1].startswith("guns")):
             cars.append((f[0], f[1], f[2]) + tuple(float(x) for x in f[3:]))
     return w[1], float(w[2]), cars

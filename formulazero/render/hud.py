@@ -72,7 +72,7 @@ class Ticker:
                 self.seen += 1
                 if ev.kind == "teamask":
                     continue           # heard on the team radio instead
-                if race.t - ev.t <= TICKER_STALE_S or ev.kind in ("chequered", "result", "dnf"):
+                if race.t - ev.t <= TICKER_STALE_S or ev.kind in ("chequered", "result", "dnf", "stuck"):
                     self.current, self.shown_at = ev.text, now_real
                     break
         if self.current and now_real - self.shown_at > TICKER_MAX_S and not race.finished:

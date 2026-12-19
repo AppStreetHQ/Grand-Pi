@@ -347,6 +347,9 @@ class Grandstand:
         if workers > 0:
             from .shards import Pool
             self.pool = Pool(workers, seed)
+        from .pitlane import PitLane
+        self.pit = PitLane()
+        self.pit_clock: dict[str, float] = {}                                    # each stop's smoothed clock
         self.echo = np.zeros((2, int(0.045 * RATE)), dtype=np.float32)          # the stand roof's slap-back
         self.level = 0.0
         self.end = 1.0                       # the end-of-race fade (1 = full)
@@ -361,19 +364,26 @@ class Grandstand:
         """cars: iterable of (key, kind, team, lx, ly, vx, vy): each car's place and velocity relative
         to the seat (x to the listener's right, y ahead, metres). phase: g (on the grid), l (red
         lights: revs up), r (racing), e (the race is over: the cars are no longer moving, so the
-        sound fades away over END_FADE_S), q (quiet: paused, or between races)."""
+        sound fades away over END_FADE_S), q (quiet: paused, or between races). Pit stops
+        (8-tuples, see pitlane.py) come in the same list and are mixed in here."""
         n = CHUNK
         if phase == "e":
             self.end *= math.exp(-dt / END_FADE_S)
             phase = "r" if self.end > 0.003 else "q"
         else:
             self.end = 1.0
+        cars = list(cars)
+        stops = [c for c in cars if len(c) == 8] if phase != "q" else []
+        if stops:
+            cars = [c for c in cars if len(c) != 8]
+        stops = self._smooth(stops, dt)
         if self.pool is not None and self.pool.alive():
             mine = self.pool.send(cars if phase != "q" else [], phase, dt)   # the workers start on theirs...
             parts = [self.bank.render(mine, phase, dt)]                       # ...while this one does its own
             parts += self.pool.collect()
         else:
             parts = [self.bank.render(cars, phase, dt)]
+        parts.append(self.pit.render(stops, n))
         parts = [p for p in parts if p is not None]
         both = np.zeros((2, n), dtype=np.float32) if not parts else parts[0]
         for p in parts[1:]:
@@ -390,6 +400,20 @@ class Grandstand:
         out[0::2] = both[0] * 32000
         out[1::2] = both[1] * 32000
         return out.tobytes()
+
+    def _smooth(self, stops, dt: float):
+        """Each stop's clock runs on by a chunk at a time; an update only moves it if it is
+        clearly out (the updates come with their own jitter, which would click)."""
+        clock, out = {}, []
+        for s in stops:
+            el = s[5]
+            prev = self.pit_clock.get(s[0])
+            if prev is not None and abs(prev + dt - el) < 0.15:
+                el = prev + dt
+            clock[s[0]] = el
+            out.append(s[:5] + (el,) + s[6:])
+        self.pit_clock = clock
+        return out
 
     def close(self) -> None:
         if self.pool is not None:

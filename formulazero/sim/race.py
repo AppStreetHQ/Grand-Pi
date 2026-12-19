@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import math
 import random
+import zlib
 from dataclasses import dataclass, field
 
 from .entities import Entry
@@ -37,7 +38,24 @@ FL_POINT = 1          # bonus for the fastest lap, if that driver finishes in th
 
 FUEL_START_KG = 105.0
 FUEL_PACE_PER_KG = 0.00030     # speed factor lost per kg of fuel
-TYRE_WEAR_PER_LAP = 0.00045    # speed factor lost per lap on the same tyres (no pits in v1)
+# tyres: wear builds up with the distance run on a set, faster for hard-charging drivers, in dirty
+# air and while fighting, much slower behind the Safety Car. Pace lost = DEG x wear, plus a cliff
+# once a set is past its life (wear 1.0). Teams watch it and call a driver in when fresh tyres
+# would gain more over the laps left than the stop costs.
+TYRE_LIFE_LAPS = 15.0          # laps an average driver gets out of a set before the cliff
+TYRE_DEG = 0.020               # speed factor lost per unit of wear
+TYRE_CLIFF = 0.20              # x (wear - 1)^2 on top, past the set's life
+TYRE_STYLE = (0.88, 1.12)      # wear rate of the gentlest / most aggressive driver...
+TYRE_SMOOTH = (1.04, 0.96)     # ...x least / most consistent (smooth hands)
+TYRE_TEAM = (1.03, 0.97)       # ...x the car: least / most mechanical grip (less sliding)
+TYRE_DIRTY = 1.15              # x in dirty air (sliding behind another car)
+TYRE_FIGHT = 1.6               # x while attacking or defending (late braking, off line)
+TYRE_SLOW = 0.30               # x behind the Safety Car / under VSC
+TYRE_SC_FACTOR = 0.6           # (control.pit_factor under SC/VSC)
+TYRE_MARGIN_S = (0.5, 4.0)     # a team only stops if it gains at least this much (bold ... cautious)
+TYRE_STOP_S = (2.0, 2.6)       # stationary time for a clean tyre stop
+STUCK_P = 0.15                 # chance a wheel nut sticks...
+STUCK_S = (2.5, 6.5)           # ...and the time it costs
 MIN_GAP_M = 12.0                # closest a car can follow without being alongside (m, at low speed)
 MIN_GAP_S = 0.45               # ...and in time at speed
 DIRTY_AIR_S = 1.0              # following closer than this costs corner speed
@@ -128,7 +146,7 @@ WING_PIT = 0.25                # front wing damage at which the team calls the c
 BODY_RETIRE = 0.80             # floor/suspension damage that ends the race on the spot
 BODY_FAIL = 0.20               # x body^2: chance per lap that damage finishes the car later
 PIT_LOSS_S = 20.0              # time lost driving through the pit lane (track.json pit_lane.loss_s)
-NOSE_S = (6.0, 10.0)           # stationary time for a nose change
+NOSE_S = (6.0, 10.0)           # stationary time for a nose change (fresh tyres fitted too)
 HAZARD_S = 1.25                 # cars closer than this behind a spin or crash must avoid it
 HAZARD_HIT = 0.45              # chance of hitting it from right behind (less with gap and composure)
 ATTACK_S = 0.9                 # within this many seconds a follower can attempt a move
@@ -138,6 +156,26 @@ GAP_BIN_M = 5.0
 QUALI_NOISE = 0.0025             # std-dev of the 'qualifying' pace grid
 
 RUNNING, FINISHED, DNF = "RUN", "FIN", "DNF"
+
+
+def tyre_loss(wear: float) -> float:
+    """Speed factor lost on a set this worn (1.0 = the end of its life, where the cliff starts)."""
+    over = wear - 1.0
+    return TYRE_DEG * wear + (TYRE_CLIFF * over * over if over > 0 else 0.0)
+
+
+def tyre_rate(e: Entry) -> float:
+    """How hard this driver in this car is on a set, x the average (style, smoothness, car)."""
+    d, t = e.driver, e.team
+    lerp = lambda ab, r: ab[0] + (ab[1] - ab[0]) * max(0.0, min(100.0, r)) / 100.0
+    return lerp(TYRE_STYLE, d.aggression) * lerp(TYRE_SMOOTH, d.consistency) * lerp(TYRE_TEAM, t.grip)
+
+
+def pit_margin(team_id: str) -> float:
+    """Seconds a team's strategists want to see gained before they give up track position for
+    tyres: each team its own (bold to cautious), the same every race."""
+    u = (zlib.crc32(team_id.encode()) % 1000) / 999.0
+    return TYRE_MARGIN_S[0] + (TYRE_MARGIN_S[1] - TYRE_MARGIN_S[0]) * u
 
 
 @dataclass
@@ -194,6 +232,12 @@ class CarState:
     exit_run: tuple | None = None  # (apex s, end s, gain): better exit carried down the straight
     pit_until: float | None = None  # in the pits until this time
     pits: int = 0
+    pit_for: str = ""              # why it is coming in / in: "nose" or "tyres"
+    pit_stop: tuple | None = None  # (stationary from, to, clean-stop length) during a stop
+    stuck_said: bool = False
+    tyre: float = 0.0              # wear on the current set (1.0 = its life)
+    tyre_laps: int = 0             # laps on the current set
+    tyre_rate: float = 1.0         # this driver's own wear rate (x the average)
 
     @property
     def in_pit(self) -> bool:
@@ -266,6 +310,7 @@ class Race:
             c = CarState(e, prof, pos + 1, s0)
             c.rng = random.Random(seed * 1_000_003 + e.number * 7919)
             c.lateral = c.lane = -0.5 if pos % 2 == 0 else 0.5
+            c.tyre_rate = tyre_rate(e)
             self.cars.append(c)
         self._pos: dict[int, int] = {}
         self._samples: list[list[int]] = []
@@ -324,7 +369,7 @@ class Race:
         v = c.profile[i] * c.pace * c.form
         fuel = max(0.0, FUEL_START_KG * (1 - c.laps / self.laps))
         v *= 1.0 - FUEL_PACE_PER_KG * (fuel - FUEL_START_KG / 2)
-        v *= 1.0 - TYRE_WEAR_PER_LAP * c.laps
+        v *= 1.0 - tyre_loss(c.tyre)
         if abs(self.track.curvature[i]) > 0.004:
             floor = BODY_SPEED[0] * c.body
             if floor:
@@ -385,7 +430,7 @@ class Race:
             k += PRESSURE_SIGMA * (d.choke - 1.0)
         if c.dirty > 0:
             k += DIRTY_SIGMA
-        k += TYRE_SIGMA * min(1.0, c.laps / self.laps)
+        k += TYRE_SIGMA * min(1.5, c.tyre)
         margin = EXEC_MARGIN * (1.2 - 0.4 * d.raciness) * (1.0 - self.push)
         if self.push:
             k += PRESSURE_SIGMA * (d.choke - 1.0)          # one lap, everything on it
@@ -587,8 +632,8 @@ class Race:
         sev = min(1.0, impact * rng.uniform(0.4, 1.4))
         if rng.random() < (0.7 if hitter else 0.35):
             c.wing = min(1.0, c.wing + sev)
-            if c.wing >= WING_PIT and not c.pit_due:
-                c.pit_due = True
+            if c.wing >= WING_PIT and (not c.pit_due or c.pit_for != "nose"):
+                c.pit_due, c.pit_for = True, "nose"
                 self.emit("damage", f"{c.code} HAS FRONT WING DAMAGE", (c.number,))
         else:
             c.body = min(1.0, c.body + sev * rng.uniform(0.5, 1.2))
@@ -732,11 +777,18 @@ class Race:
         t_prev = self.t
         self.t += dt
         for c in self.cars:
-            if c.in_pit and self.t >= c.pit_until:
-                c.pit_until = None
+            if not c.in_pit:
+                continue
+            t0, t1, clean = c.pit_stop
+            if not c.stuck_said and t1 - t0 > clean + 0.5 and self.t >= t0 + clean + 0.5:
+                c.stuck_said = True             # the stop has gone long: everyone can see why
+                self.emit("stuck", f"STUCK WHEEL! {c.code} IS STILL IN THE BOX", (c.number,))
+            if self.t >= c.pit_until:
+                c.pit_until = c.pit_stop = None
                 c.v = 25.0                      # out of the pit lane
                 c.lateral = self._line_at(c.s)
-                self.emit("pitout", f"{c.code} REJOINS IN P{self.order().index(c) + 1}", (c.number,))
+                self.emit("pitout", f"{c.code} REJOINS IN P{self.order().index(c) + 1} AFTER A {t1 - t0:.1f} S STOP",
+                          (c.number,))
         running = [c for c in self.cars if c.status == RUNNING and not c.in_pit]
 
         # 1. free motion
@@ -856,6 +908,16 @@ class Race:
             self._move_across(c, s0, s1)
             if s1 <= s0:
                 continue
+            if s1 > 0:
+                wear = c.tyre_rate / TYRE_LIFE_LAPS
+                if self.control.neutralised:
+                    wear *= TYRE_SLOW
+                else:
+                    if c.dirty > 0:
+                        wear *= TYRE_DIRTY
+                    if (c.manoeuvre and self.t < c.manoeuvre[1]) or c.number in defenders:
+                        wear *= TYRE_FIGHT
+                c.tyre += (s1 - max(s0, 0.0)) / L * wear
             self._cross_lines(c, s0, s1, t_prev)
             if c.status != RUNNING:
                 continue
@@ -926,12 +988,55 @@ class Race:
             self.best_sector_overall[si] = (sec_t, c.number)
 
     def _pit(self, c: CarState, tc: float) -> None:
+        """In for a new nose (and tyres with it) or just tyres: half the pit lane, the stop (now
+        and then a wheel nut sticks), the other half."""
         pit = self.track.pit_lane or {}
-        stop = c.rng.uniform(*NOSE_S)
-        c.pit_until = tc + pit.get("loss_s", PIT_LOSS_S) * self.control.pit_factor() + stop
-        c.pit_due, c.wing, c.pits = False, 0.0, c.pits + 1
+        nose = c.pit_for == "nose"
+        clean = c.rng.uniform(*(NOSE_S if nose else TYRE_STOP_S))
+        stuck = c.rng.uniform(*STUCK_S) if c.rng.random() < STUCK_P else 0.0
+        lane = pit.get("loss_s", PIT_LOSS_S) * self.control.pit_factor()
+        t0 = tc + lane / 2
+        c.pit_stop = (t0, t0 + clean + stuck, clean)
+        c.pit_until = t0 + clean + stuck + lane / 2
+        if nose:
+            c.wing = 0.0
+        c.tyre, c.tyre_laps, c.stuck_said = 0.0, 0, False
+        c.pit_due, c.pits = False, c.pits + 1
         c.v, c.manoeuvre, c.error_until, c.off = 0.0, None, 0.0, False
-        self.emit("pit", f"{c.code} PITS FOR A NEW NOSE ({stop:.1f} S)", (c.number,))
+        self.emit("pit", f"{c.code} PITS FOR A NEW NOSE AND TYRES" if nose else f"{c.code} PITS FOR FRESH TYRES",
+                  (c.number,))
+
+    def _wants_tyres(self, c: CarState) -> bool:
+        """The pit wall's call as the car comes past: is a stop for fresh tyres worth it, and is
+        now the time? Projected over the laps left: stay out to the end, against stopping now
+        (under a Safety Car, cheaply, straight away) or after one or more laps."""
+        n = self.laps - c.laps                       # laps still to run
+        if n < 2:
+            return False
+        lap_t = c.best_lap or c.last_lap or 90.0
+        green = (self.track.pit_lane or {}).get("loss_s", PIT_LOSS_S) + sum(TYRE_STOP_S) / 2 + STUCK_P * sum(STUCK_S) / 2
+        r_new = c.tyre_rate / TYRE_LIFE_LAPS * 1.05  # a fresh set, with a bit of racing in it
+        r = c.tyre / c.tyre_laps if c.tyre_laps >= 2 else r_new
+        r = max(r, r_new * 0.5)
+        w = c.tyre
+
+        def run(w0: float, rate: float, laps: int) -> float:
+            return sum(tyre_loss(w0 + (a + 0.5) * rate) for a in range(laps)) * lap_t
+
+        stay = run(w, r, n)
+        # j = laps before the stop: 0 = in now (only if the field is neutralised: the call comes as
+        # it nears the pit entry), 1 = box at the end of the next lap, ...
+        plans = {j: run(w, r, j) + green + run(0.0, r_new, n - j) for j in range(1, n)}
+        if self.control.neutralised:
+            plans[0] = green - (1 - TYRE_SC_FACTOR) * (self.track.pit_lane or {}).get("loss_s", PIT_LOSS_S) + run(0.0, r_new, n)
+        j = min(plans, key=plans.get)
+        if j > 1 or stay - plans[j] < pit_margin(c.entry.team.id):
+            return False
+        if j == 0:
+            return True                               # straight in under the Safety Car
+        c.pit_due, c.pit_for = True, "tyres"
+        self.emit("box", f"{c.entry.team.short.upper()} CALL {c.code} IN FOR TYRES", (c.number,))
+        return False
 
     def _lap_done(self, c: CarState, tc: float) -> None:
         lap_t = tc - c.lap_start
@@ -956,7 +1061,11 @@ class Race:
             c.status = FINISHED
             c.finish_time = tc
             return
+        c.tyre_laps += 1
         if c.pit_due:
+            self._pit(c, tc)
+        elif self._wants_tyres(c):                   # straight in under the Safety Car
+            c.pit_for = "tyres"
             self._pit(c, tc)
         if c is leader:
             self.control.leader_line()

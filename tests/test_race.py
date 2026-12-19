@@ -82,3 +82,32 @@ class EmergenceTests(unittest.TestCase):
             b.step()
         for n in a.grid_order[:3]:
             self.assertAlmostEqual(a.car(n).s, b.car(n).s, places=6)
+
+
+class TyreTests(unittest.TestCase):
+    def test_wear_costs_pace_with_a_cliff(self):
+        from formulazero.sim.race import tyre_loss
+        self.assertEqual(tyre_loss(0.0), 0.0)
+        self.assertLess(tyre_loss(0.5), tyre_loss(1.0))
+        # past a set's life each step of wear costs more than the one before
+        self.assertGreater(tyre_loss(1.4) - tyre_loss(1.2), tyre_loss(1.2) - tyre_loss(1.0))
+
+    def test_aggressive_drivers_are_harder_on_tyres(self):
+        import dataclasses
+        from formulazero.sim.race import tyre_rate
+        e = default_entries()[0]
+        calm = dataclasses.replace(e, driver=dataclasses.replace(e.driver, aggression=10))
+        wild = dataclasses.replace(e, driver=dataclasses.replace(e.driver, aggression=90))
+        self.assertGreater(tyre_rate(wild), tyre_rate(calm))
+
+    def test_stops_fit_fresh_tyres_and_can_stick(self):
+        import formulazero.sim.race as R
+        r = Race(load_track("neon-strip"), default_entries(), laps=20, seed=4, grid="pace")
+        stuck_p, R.STUCK_P = R.STUCK_P, 1.0
+        try:
+            r.run()
+        finally:
+            R.STUCK_P = stuck_p
+        pits = [e for e in r.events if e.kind == "pit"]
+        self.assertTrue(any("FRESH TYRES" in e.text for e in pits))
+        self.assertEqual(len([e for e in r.events if e.kind == "stuck"]), len(pits))
