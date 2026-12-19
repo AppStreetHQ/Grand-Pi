@@ -5,10 +5,13 @@
     /championship  Drivers' and Constructors' standings, calendar and round results
     /race          start a one-off race (any venue, laps, seed) or the next championship round
     /setup         championship with friends: rename teams and drivers, reset names, start a new championship
+    /wifi          the Pi's Wi-Fi: what it's on, networks in range, add / connect / forget a network
 
 JSON: /api/live, /api/live/stream (SSE), /api/championship, /api/tracks;
 POST /api/race {track, laps, seed, grid} and /api/control {action}.
 GET/POST /api/setup (names), POST /api/setup/reset, POST /api/championship/start {name, teams}.
+GET /api/wifi, /api/wifi/scan; POST /api/wifi {ssid, password, hidden, connect}, /api/wifi/connect {name},
+/api/wifi/forget {name}.
 """
 from __future__ import annotations
 
@@ -21,12 +24,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from ..sim.track import list_tracks, load_track, tracks_dir
-from . import setup
+from . import setup, wifi
 from .hub import Hub
 
 STATIC = Path(__file__).parent / "static"
 PAGES = {"/": "live.html", "/live": "live.html", "/championship": "championship.html", "/race": "race.html",
-         "/setup": "setup.html"}
+         "/setup": "setup.html", "/wifi": "wifi.html"}
 ACTIONS = {"pause", "resume", "faster", "slower", "rewind", "next_round"}
 
 _track_cache: dict[str, dict] = {}
@@ -121,6 +124,10 @@ def make_handler(hub: Hub):
                     return self._json(championship(hub.season))
                 if path == "/api/setup":
                     return self._json(setup.current(hub.season))
+                if path == "/api/wifi":
+                    return self._wifi(wifi.status)
+                if path == "/api/wifi/scan":
+                    return self._wifi(wifi.scan)
                 m = re.fullmatch(r"/tracks/([\w-]+)/preview\.png", path)
                 if m and m.group(1) in list_tracks():
                     return self._file(tracks_dir() / m.group(1) / "background.png", cache=True)
@@ -166,6 +173,13 @@ def make_handler(hub: Hub):
                 champ.reset()
                 hub.send(dict(cmd="next_round"))
                 return self._json({"ok": True, "archived": kept.name if kept else None})
+            if path == "/api/wifi":
+                return self._wifi(lambda: wifi.add(str(body.get("ssid") or ""), str(body.get("password") or ""),
+                                                   bool(body.get("hidden")), bool(body.get("connect"))))
+            if path == "/api/wifi/connect":
+                return self._wifi(lambda: wifi.connect(str(body.get("name") or "")))
+            if path == "/api/wifi/forget":
+                return self._wifi(lambda: wifi.forget(str(body.get("name") or "")))
             if path == "/api/control":
                 action = body.get("action")
                 if action not in ACTIONS:
@@ -177,6 +191,15 @@ def make_handler(hub: Hub):
                 hub.send(dict(cmd=action))
                 return self._json({"ok": True})
             return self._json({"error": "not found"}, 404)
+
+        def _wifi(self, fn):
+            if not wifi.available():
+                return self._json({"available": False, "error": "Wi-Fi settings only work on the Pi "
+                                   "(NetworkManager's nmcli isn't on this machine)."}, 501)
+            try:
+                return self._json(fn())
+            except wifi.WifiError as e:
+                return self._json({"error": str(e), "fix": wifi.FIX if e.code == 403 else None}, e.code)
 
         def _stream(self):
             self.send_response(200)

@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wi-Fi · FormulaZero</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/common.js"></script>
+<style>
+  .wifi-now { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .wifi-now b { font-size: 18px; }
+  .nets { list-style: none; margin: 0; padding: 0; }
+  .nets li { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 7px; }
+  .nets li:nth-child(odd) { background: var(--row); }
+  .nets li .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nets li.pick { cursor: pointer; } .nets li.pick:hover { outline: 1px solid var(--accent); }
+  .bars { font-family: var(--mono); color: var(--green); letter-spacing: -1px; width: 34px; }
+  .lock { color: var(--dim); font-size: 12px; }
+  .check { display: flex; align-items: center; gap: 8px; text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--text); font-weight: 600; }
+  .check input { width: auto; }
+  .panel .btn.ghost { background: #23283e; }
+  .warn { background: #3a2e05; border-radius: 10px; padding: 12px 16px; margin-top: 14px; }
+  .warn code { display: block; margin-top: 8px; font-family: var(--mono); font-size: 13px; word-break: break-all; background: #0b0d16; padding: 8px; border-radius: 6px; }
+</style>
+</head>
+<body>
+<header class="top"><a class="logo" href="/">FORMULA<b>ZERO</b></a><nav id="nav"></nav></header>
+<main>
+  <h1>Wi-Fi</h1>
+  <div class="sub">Tell the Pi about your Wi-Fi. It joins a saved network by itself whenever it's in range, and starts its own FormulaZero hotspot when none is.</div>
+
+  <div class="panel wifi-now" style="margin-top:16px">
+    <div id="now" class="muted">Checking…</div>
+    <button class="btn ghost" id="refresh">Refresh</button>
+  </div>
+  <div class="warn" id="perm" hidden>The Pi won't let FormulaZero change Wi-Fi settings yet. Run this once on your computer (it asks for the Pi's password):<code id="fix"></code></div>
+  <div class="warn" id="job" hidden></div>
+
+  <h2>Add a network</h2>
+  <div class="panel">
+    <div class="form-row" style="margin-top:0">
+      <div><label for="ssid">Network name</label><input id="ssid" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Pick one below or type it"></div>
+      <div><label for="pw">Password</label><input id="pw" type="password" maxlength="64" autocomplete="new-password" placeholder="Empty if it is open"></div>
+    </div>
+    <div class="controls" style="justify-content:space-between">
+      <div class="controls">
+        <label class="check"><input type="checkbox" id="showpw"> Show password</label>
+        <label class="check"><input type="checkbox" id="hidden"> Hidden network</label>
+      </div>
+      <div class="controls">
+        <button class="btn ghost" id="save">Save</button>
+        <button class="btn" id="connect">Save and connect now</button>
+      </div>
+    </div>
+    <div class="note" id="hint">Save keeps the network for next time. Connect now switches straight over.</div>
+    <div id="msg" class="msg" hidden></div>
+  </div>
+
+  <h2>In range</h2>
+  <div class="panel" style="padding:6px">
+    <ul class="nets" id="scan"><li class="muted">Looking…</li></ul>
+  </div>
+
+  <h2>Saved on the Pi</h2>
+  <div class="panel" style="padding:6px">
+    <ul class="nets" id="saved"><li class="muted">-</li></ul>
+  </div>
+</main>
+<script>
+FZ.nav("/wifi");
+let st = null, polling = null;
+
+function show(text, err) {
+  const m = document.getElementById("msg");
+  m.hidden = !text; m.textContent = text || ""; m.className = "msg" + (err ? " err" : "");
+}
+const bars = s => "▂▄▆█".slice(0, Math.max(1, Math.ceil(s / 25)));
+
+async function api(url, body) {
+  if (body) return FZ.post(url, body);
+  const r = await fetch(url);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.error || `HTTP ${r.status}`); e.body = j; throw e; }
+  return j;
+}
+
+function renderJob(job) {
+  const el = document.getElementById("job");
+  if (!job || job.state === "idle") { el.hidden = true; return; }
+  el.hidden = false;
+  const n = FZ.esc(job.ssid);
+  if (job.state === "connecting") {
+    el.innerHTML = `Joining <b>${n}</b>… If your phone was on the Pi's hotspot, it will drop off now: ` +
+      `switch your phone to <b>${n}</b> too, then open <b>http://formulazero.local:8080/wifi</b>.`;
+  } else if (job.state === "connected") {
+    el.innerHTML = `The Pi is on <b>${n}</b>${job.ip ? ` at ${FZ.esc(job.ip)}` : ""}.`;
+  } else {
+    el.innerHTML = `Couldn't join <b>${n}</b>: ${FZ.esc(job.error)}` +
+      (job.back_on ? ` The Pi went back to ${FZ.esc(job.back_on)}.` : "") + " Check the password and try again.";
+  }
+}
+
+function render() {
+  const now = document.getElementById("now");
+  if (!st.available) {
+    now.textContent = "Wi-Fi settings only work on the Pi (NetworkManager isn't on this machine).";
+    document.querySelectorAll("button").forEach(b => b.disabled = true);
+    document.getElementById("scan").innerHTML = document.getElementById("saved").innerHTML = "";
+    return;
+  }
+  now.className = "";
+  if (st.hotspot) now.innerHTML = `<span class="muted">Running its own hotspot</span><br><b>${FZ.esc(st.hotspot_ssid)}</b> <span class="muted mono">${FZ.esc(st.ip || "")}</span>`;
+  else if (st.ssid) now.innerHTML = `<span class="muted">The Pi is on</span><br><b>${FZ.esc(st.ssid)}</b> <span class="muted mono">${FZ.esc(st.ip || "")}</span>`;
+  else now.innerHTML = `<b>Not connected</b>`;
+  document.getElementById("perm").hidden = st.can_modify !== false;
+  document.getElementById("fix").textContent = st.fix || "";
+  renderJob(st.job);
+  const ul = document.getElementById("saved");
+  ul.innerHTML = st.saved.length ? st.saved.map(n => `<li>
+      <span class="name"><b>${FZ.esc(n.ssid)}</b>${n.active ? ' <span class="pill green">IN USE</span>' : ""}</span>
+      <span class="controls">${n.active ? "" : `<button class="btn ghost" data-up="${FZ.esc(n.name)}">Connect</button>
+        <button class="btn ghost" data-forget="${FZ.esc(n.name)}" data-ssid="${FZ.esc(n.ssid)}">Forget</button>`}</span></li>`).join("")
+    : `<li class="muted">No Wi-Fi networks saved yet.</li>`;
+}
+
+async function load() {
+  try { st = await api("/api/wifi"); }
+  catch (e) { st = e.body && e.body.available === false ? { available: false } : null; if (!st) return show(e.message, true); }
+  render();
+  if (st.job && st.job.state === "connecting" && !polling) polling = setInterval(load, 3000);
+  if ((!st.job || st.job.state !== "connecting") && polling) { clearInterval(polling); polling = null; }
+}
+
+async function scan() {
+  const ul = document.getElementById("scan");
+  if (st && !st.available) return;
+  ul.innerHTML = `<li class="muted">Looking…</li>`;
+  try {
+    const nets = await api("/api/wifi/scan");
+    ul.innerHTML = nets.length ? nets.map(n => `<li class="pick" data-ssid="${FZ.esc(n.ssid)}" data-open="${n.secure ? "" : "1"}">
+        <span class="bars">${bars(n.signal)}</span><span class="name">${FZ.esc(n.ssid)}${n.in_use ? ' <span class="pill green">IN USE</span>' : ""}</span>
+        <span class="lock">${n.secure ? "🔒" : "open"}</span></li>`).join("")
+      : `<li class="muted">Nothing found. ${st && st.hotspot ? "While the Pi runs its hotspot it often can't scan; type the network name above." : "Try Refresh, or type the network name above."}</li>`;
+  } catch (e) {
+    ul.innerHTML = `<li class="muted">${FZ.esc(e.message)}</li>`;
+  }
+}
+
+document.getElementById("scan").onclick = e => {
+  const li = e.target.closest("li.pick");
+  if (!li) return;
+  document.getElementById("ssid").value = li.dataset.ssid;
+  document.getElementById("hidden").checked = false;
+  const pw = document.getElementById("pw");
+  pw.value = "";
+  if (li.dataset.open) show(`${li.dataset.ssid} is an open network: no password needed.`); else { show(""); pw.focus(); }
+};
+
+document.getElementById("saved").onclick = async e => {
+  const up = e.target.closest("[data-up]"), fg = e.target.closest("[data-forget]");
+  try {
+    if (up) {
+      if (st.hotspot && !confirm("The Pi will leave its hotspot, so this page will disconnect. Carry on?")) return;
+      await api("/api/wifi/connect", { name: up.dataset.up });
+    } else if (fg) {
+      if (!confirm(`Forget ${fg.dataset.ssid}? The Pi won't join it again until you add it back.`)) return;
+      await api("/api/wifi/forget", { name: fg.dataset.forget });
+    } else return;
+    load();
+  } catch (err) { show(err.message, true); }
+};
+
+async function add(connect) {
+  const ssid = document.getElementById("ssid").value, password = document.getElementById("pw").value;
+  if (!ssid.trim()) return show("Type the network name, or pick one from the list.", true);
+  if (password && (password.length < 8 || password.length > 64)) return show("A Wi-Fi password is 8 to 63 characters.", true);
+  if (connect && st.hotspot && !confirm(`The Pi will leave its hotspot and join ${ssid}, so this page will disconnect. Carry on?`)) return;
+  try {
+    const r = await api("/api/wifi", { ssid, password, hidden: document.getElementById("hidden").checked, connect });
+    document.getElementById("pw").value = "";
+    show(connect ? `Saved ${r.ssid}. Joining it now…` : `Saved ${r.ssid}. The Pi will join it whenever it's in range${st.hotspot ? " (next time it starts up)" : ""}.`);
+    load();
+  } catch (e) { show(e.message, true); }
+}
+document.getElementById("save").onclick = () => add(false);
+document.getElementById("connect").onclick = () => add(true);
+document.getElementById("showpw").onchange = e => document.getElementById("pw").type = e.target.checked ? "text" : "password";
+document.getElementById("refresh").onclick = () => { load(); scan(); };
+
+load().then(scan);
+</script>
+</body>
+</html>
