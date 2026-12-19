@@ -26,7 +26,7 @@ def available() -> str | None:
 
 
 class SoundLink:
-    def __init__(self, device: str | None = None):
+    def __init__(self, device: str | None = None, workers: int | None = None):
         self.proc = None
         self.seat = None
         self.seat_for = None
@@ -38,6 +38,8 @@ class SoundLink:
         cmd = [sys.executable, "-m", "formulazero.audio.player", "--follow-parent", str(os.getpid())]
         if device:
             cmd += ["--device", device]
+        if workers is not None:
+            cmd += ["--workers", str(workers)]
         try:
             self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, bufsize=0)
             os.set_blocking(self.proc.stdin.fileno(), False)

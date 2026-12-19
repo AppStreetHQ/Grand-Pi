@@ -272,7 +272,8 @@ def cmd_display(args) -> int:
     return app.run(args.track, laps=args.laps, seed=args.seed, speed=args.speed, fullscreen=args.fullscreen,
                    loop=args.loop, grid=args.grid, show_fps=args.fps, max_fps=args.max_fps,
                    season=args.season, web_port=None if args.no_web else args.port,
-                   sound=not args.no_sound, sound_device=args.sound_device)
+                   sound=not args.no_sound, sound_device=args.sound_device,
+                   sound_workers=args.sound_workers)
 
 
 def cmd_sound(args) -> int:
@@ -364,6 +365,8 @@ def main(argv: list[str] | None = None) -> int:
     dsp.add_argument("--no-web", action="store_true", help="don't serve the web pages")
     dsp.add_argument("--no-sound", action="store_true", help="no engine sound (M key mutes it while running)")
     dsp.add_argument("--sound-device", default=None, help="ALSA device for the sound (aplay -L lists them); default: HDMI on the Pi")
+    dsp.add_argument("--sound-workers", type=int, default=None,
+                     help="extra processes sharing the engine sound's synthesis (default: 2 on the Pi's 4 cores, 0 on a Mac)")
     dsp.set_defaults(func=cmd_display)
 
     snd = sub.add_parser("sound", help="headless: write what the grandstand hears of a race to a WAV file")

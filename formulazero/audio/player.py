@@ -17,6 +17,10 @@ import threading
 import time
 import wave
 
+# numpy's BLAS would start a thread per core for its matrix products; ours are tiny, and the
+# cores are better left to the display and the synthesis workers
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
 from .engine import CHUNK, RATE, Grandstand
 from .scene import decode
 
@@ -88,7 +92,13 @@ class Live:
         return phase, [(k, kd, tm, lx + vx * dt, ly + vy * dt, vx, vy) for k, kd, tm, lx, ly, vx, vy in cars]
 
 
-def play(device: str | None, follow_parent: int) -> None:
+def play(device: str | None, follow_parent: int, workers: int = -1) -> None:
+    from .shards import default_workers
+    if workers < 0:
+        workers = default_workers()
+    # the workers are forked first, before this process has any other thread
+    stand = Grandstand(workers=workers)
+    log(f"synthesising with {workers} worker process{'es' if workers != 1 else ''}" if workers else "synthesising in one process")
     live = Live()
     stop = threading.Event()
 
@@ -103,7 +113,6 @@ def play(device: str | None, follow_parent: int) -> None:
         stop.set()                                      # the display has closed our standard input: done
 
     threading.Thread(target=read, daemon=True, name="updates").start()
-    stand = Grandstand()
     sink = None
     while not stop.is_set():
         if follow_parent and os.getppid() != follow_parent:
@@ -123,9 +132,11 @@ def play(device: str | None, follow_parent: int) -> None:
             log(f"the player stopped ({e}); trying again in 3 s")
             sink = None
             stop.wait(3)
+    stand.close()
 
 
-def render_race(path: str, track_id: str, seconds: float, seed: int, skip: float, laps: int | None) -> None:
+def render_race(path: str, track_id: str, seconds: float, seed: int, skip: float, laps: int | None,
+                workers: int = 0) -> None:
     """A race run headless, and what the seat hears of it written to a WAV file: two seconds of
     the grid, five red lights, lights out, and the race (skip = race seconds to fast-forward)."""
     from ..sim.entities import default_entries
@@ -135,7 +146,7 @@ def render_race(path: str, track_id: str, seconds: float, seed: int, skip: float
     track = load_track(track_id)
     race = Race(track, default_entries(), laps=laps, seed=seed, grid="pace")
     seat = Seat(track)
-    stand = Grandstand()
+    stand = Grandstand(workers=workers)
     dt = CHUNK / RATE
     t = 0.0 if not skip else 7.6
     if skip:
@@ -159,6 +170,7 @@ def render_race(path: str, track_id: str, seconds: float, seed: int, skip: float
             cars = cars_heard(race, seat)
             w.writeframes(stand.chunk(cars, phase))
             t += dt
+    stand.close()
     log(f"wrote {path} ({seconds:.0f} s of {track.name}, seed {seed})")
 
 
@@ -172,15 +184,17 @@ def main(argv=None) -> None:
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--skip", type=float, default=0.0, help="with --wav: start this many race seconds in (no grid)")
     ap.add_argument("--laps", type=int, default=None)
+    ap.add_argument("--workers", type=int, default=-1,
+                    help="extra processes sharing the synthesis (default: 2 on a 4-core Pi, 0 on a Mac; with --wav: 0)")
     args = ap.parse_args(argv)
     if args.wav:
-        render_race(args.wav, args.track, args.seconds, args.seed, args.skip, args.laps)
+        render_race(args.wav, args.track, args.seconds, args.seed, args.skip, args.laps, max(0, args.workers))
         return
     try:
         os.nice(5)
     except OSError:
         pass
-    play(args.device, args.follow_parent)
+    play(args.device, args.follow_parent, args.workers)
 
 
 if __name__ == "__main__":

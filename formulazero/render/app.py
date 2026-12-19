@@ -436,7 +436,8 @@ def _scale_for(size: tuple[int, int]) -> float:
 
 def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, loop=False,
         grid="quali", show_fps=False, max_fps: int = FPS, season: str | None = None,
-        web_port: int | None = 8080, sound: bool = True, sound_device: str | None = None) -> int:
+        web_port: int | None = 8080, sound: bool = True, sound_device: str | None = None,
+        sound_workers: int | None = None) -> int:
     if os.environ.get("SDL_VIDEODRIVER") == "kmsdrm":
         # Pi Zero 2 W (vc4, Mesa): without these the frames never reach HDMI and the screen stays black
         os.environ.setdefault("SDL_RENDER_DRIVER", "opengles2")
@@ -467,7 +468,7 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
     link = None
     if sound:
         from ..audio.link import SoundLink
-        link = SoundLink(sound_device)
+        link = SoundLink(sound_device, sound_workers)
     fps_font = Fonts().small
     hub = web = None
     if web_port:

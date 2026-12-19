@@ -1,4 +1,5 @@
 import math
+import sys
 import unittest
 
 from formulazero.audio.scene import Seat, cars_heard, decode, encode
@@ -7,10 +8,11 @@ from formulazero.sim.race import Race
 from formulazero.sim.track import list_tracks, load_track
 
 try:
-    import numpy  # noqa: F401
+    import numpy as np
+
     from formulazero.audio import engine
 except ImportError:          # pragma: no cover
-    engine = None
+    engine = np = None
 
 
 class SeatTest(unittest.TestCase):
@@ -69,6 +71,44 @@ class EngineTest(unittest.TestCase):
             a = np.frombuffer(st.chunk(cars_heard(race, seat), "r"), np.int16)
             loud = max(loud, float(np.abs(a).max()))
         self.assertGreater(loud, 3000)
+
+
+    def _race_sound(self, workers, kill_at=None):
+        import numpy as np
+        tr = load_track("neon-strip")
+        race = Race(tr, default_entries(), laps=2, seed=3, grid="pace")
+        seat, st = Seat(tr), engine.Grandstand(workers=workers)
+        out = []
+        try:
+            for k in range(60):
+                if k == kill_at:
+                    st.pool.procs[0].kill()
+                    st.pool.procs[0].join(2)
+                target = race.t + 0.05
+                while race.t < target:
+                    race.step()
+                out.append(np.frombuffer(st.chunk(cars_heard(race, seat), "r" if k > 5 else "g"), np.int16))
+            out.append(np.frombuffer(st.chunk([], "q"), np.int16))
+        finally:
+            st.close()
+        return np.concatenate(out).astype(np.int32)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "workers are forked (Linux)")
+    def test_workers_sound_the_same(self):
+        one = self._race_sound(0)
+        three = self._race_sound(2)
+        self.assertLessEqual(int(np.abs(one - three).max()), 2)       # only float rounding differs
+        self.assertGreater(int(np.abs(one).max()), 3000)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "workers are forked (Linux)")
+    def test_dead_worker_cars_carry_on(self):
+        a = self._race_sound(1, kill_at=30)
+        self.assertGreater(int(np.abs(a[len(a) // 2 + 4 * engine.CHUNK:]).max()), 3000)
+
+    def test_default_workers(self):
+        from formulazero.audio.shards import default_workers
+        n = default_workers()
+        self.assertTrue(0 <= n <= 2)
 
 
 if __name__ == "__main__":

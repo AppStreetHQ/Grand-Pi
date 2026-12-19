@@ -19,6 +19,8 @@ The physics that matter for the ear:
 
 numpy only. All the cars are synthesised together, as (cars x samples) arrays, so a chunk costs
 about twenty vector operations whatever the number of cars (cheap enough for the Pi Zero 2 W).
+On the Pi the cars are also dealt out between the sound process and worker processes
+(shards.py), one bank of voices each, so the synthesis runs on the cores the display leaves idle.
 """
 from __future__ import annotations
 
@@ -84,6 +86,8 @@ KINDS = {
     "buggy": dict(redline=0, idle=0, gears=[], formant=(900, 2200, 4200), rasp=0.0, gain=0.55),
 }
 _K = np.arange(TABLE // 2 + 1, dtype=np.float32)
+# the exhaust's puffs through one engine cycle (six firings), looked up by table index: cos^8
+_PUFF = (np.cos(np.arange(TABLE, dtype=np.float64) * (np.pi * 6.0 / TABLE)) ** 8).astype(np.float32)
 
 
 def _harmonic_weights(kind: str) -> np.ndarray:
@@ -220,8 +224,10 @@ class Voice:
         return f0, f1, gl0, gr0, self.gl, self.gr, r, bright
 
 
-class Grandstand:
-    """All the voices, mixed: give it the cars once a chunk, get back 16-bit stereo."""
+class Bank:
+    """A set of voices and their synthesis: give it this chunk's cars, get back float stereo (2 x
+    CHUNK), unmixed. The Grandstand has one; with worker processes (shards.py) each worker has one
+    too, and each car is always synthesised by the same bank, so its voice keeps its state."""
 
     def __init__(self, seed: int = 7):
         self.voices: dict[str, Voice] = {}
@@ -233,16 +239,21 @@ class Grandstand:
             dull = np.convolve(dull, np.ones(9) / 9, mode="same")
         self.noise_b = (bright / np.max(np.abs(bright))).astype(np.float32)
         self.noise_d = (dull / np.max(np.abs(dull))).astype(np.float32)
-        self.echo = np.zeros((2, int(0.045 * RATE)), dtype=np.float32)          # the stand roof's slap-back
-        self.level = 0.0
+        # the noise as overlapping CHUNK-long windows (wrapping round): a car's noise this chunk is
+        # one row, a straight copy instead of a gather of every sample
+        L = self.noise_b.size
+        self.win_b = np.lib.stride_tricks.sliding_window_view(np.concatenate([self.noise_b, self.noise_b[:CHUNK]]), CHUNK)[:L]
+        self.win_d = np.lib.stride_tricks.sliding_window_view(np.concatenate([self.noise_d, self.noise_d[:CHUNK]]), CHUNK)[:L]
         self.ramp = (np.arange(1, CHUNK + 1, dtype=np.float32) / CHUNK)
-        self.span = np.arange(CHUNK)
+        j = np.arange(1, CHUNK + 1, dtype=np.float64)
+        # the phase after j samples of a pitch sliding linearly from f0 to f1 over the chunk, in cycles:
+        # (f0 * j + (f1 - f0) * j (j + 1) / 2n) / RATE (the running sum, done in closed form)
+        self.ph_a = j / RATE
+        self.ph_b = j * (j + 1) / (2.0 * CHUNK * RATE)
 
-    def chunk(self, cars, phase: str, dt: float = CHUNK / RATE, gain: float = 1.0) -> bytes:
-        """cars: iterable of (key, kind, team, lx, ly, vx, vy): each car's place and velocity relative
-        to the seat (x to the listener's right, y ahead, metres). phase: g (on the grid), l (red
-        lights: revs up), r (racing), q (quiet: paused, or between races)."""
-        n = CHUNK
+    def render(self, cars, phase: str, dt: float = CHUNK / RATE) -> np.ndarray | None:
+        """cars: (key, kind, team, lx, ly, vx, vy) as Grandstand.chunk takes them, only this bank's.
+        Voices not among them fade out over this chunk and are dropped. None: nothing to hear."""
         rows = []                                   # (voice, its numbers this chunk)
         seen = set()
         if phase != "q":
@@ -256,22 +267,7 @@ class Grandstand:
             vo = self.voices.pop(key)               # gone (retired, pitted, the race over): fades out over this chunk
             if vo.last is not None:
                 rows.append((vo, vo.step(*vo.last, "r" if phase == "q" else phase, dt, fade=0.0)))
-        target = gain * MASTER
-        if not rows:
-            both = np.zeros((2, n), dtype=np.float32)
-        else:
-            both = self._synth(rows, n)
-        # the stand roof's slap-back: a faint copy 45 ms later
-        tail = np.concatenate([self.echo, both], axis=1)
-        both = both + 0.18 * tail[:, :n]
-        self.echo = tail[:, -self.echo.shape[1]:]
-        lvl = self.level + (target - self.level) * self.ramp
-        self.level = target
-        both = np.tanh(both * lvl)                  # soft limit: twenty cars at once never clip
-        out = np.empty(2 * n, dtype=np.int16)
-        out[0::2] = both[0] * 32000
-        out[1::2] = both[1] * 32000
-        return out.tobytes()
+        return self._synth(rows, CHUNK) if rows else None
 
     def _synth(self, rows, n) -> np.ndarray:
         V = len(rows)
@@ -300,10 +296,10 @@ class Grandstand:
         old = np.stack([vo.table for vo, _ in rows])
         # play the tables through the chunk, pitch sliding from f0 to f1, old table into new
         ramp = self.ramp
-        inc = (f0[:, None] + (f1 - f0)[:, None] * ramp[None, :]) * (1.0 / RATE)
         ph0 = np.array([vo.phase for vo, _ in rows], dtype=np.float64)
-        ph = ph0[:, None] + np.cumsum(inc, axis=1, dtype=np.float64)
-        frac = ph % 1.0
+        f0d = f0.astype(np.float64)
+        ph = ph0[:, None] + f0d[:, None] * self.ph_a + (f1 - f0d)[:, None] * self.ph_b
+        frac = ph - np.floor(ph)                                        # (much cheaper than ph % 1.0)
         pos = (frac * TABLE).astype(np.float32)
         i = np.minimum(pos.astype(np.int32), TABLE - 1)      # (float32 can round 0.99999 up to a whole cycle)
         fr = pos - i
@@ -315,19 +311,75 @@ class Grandstand:
         # exhaust rasp: noise bursts at every firing, crackly close by, a rumble further off
         rasp = np.array([vo.rasp for vo, _ in rows], dtype=np.float32)
         if rasp.any():
-            c = np.cos((np.pi * 6.0) * frac).astype(np.float32)
-            c *= c
-            c *= c
-            c *= c                                                      # cos^8: a puff per firing
-            at = np.array([vo.noise_at for vo, _ in rows])[:, None] + self.span[None, :]
+            c = _PUFF.take(i)                                           # cos^8: a puff per firing
+            at = np.array([vo.noise_at for vo, _ in rows])
             near = (np.exp(-dist / RASP_NEAR_M) * bright).astype(np.float32)[:, None]
-            nb = self.noise_b.take(at, mode="wrap")
-            nd = self.noise_d.take(at, mode="wrap")
-            sig += (rasp[:, None] * c) * (near * nb + (1 - near) * 0.6 * nd)
+            nb = self.win_b[at]
+            nd = self.win_d[at]
+            c *= rasp[:, None]
+            sig += c * (near * nb + (1 - near) * 0.6 * nd)
         for k, (vo, _) in enumerate(rows):
             vo.phase = float(frac[k, -1])
             vo.table = new[k]
             vo.noise_at = (vo.noise_at + n) % self.noise_b.size
-        gl = gl0[:, None] + (gl1 - gl0)[:, None] * ramp[None, :]
-        gr = gr0[:, None] + (gr1 - gr0)[:, None] * ramp[None, :]
-        return np.stack([(sig * gl).sum(axis=0), (sig * gr).sum(axis=0)])
+        # the gains slide linearly through the chunk: g(t) = g0 + (g1 - g0) ramp(t), so the mix down
+        # to two channels is four (V)x(V x n) products instead of two big multiply-and-sums
+        g0 = np.stack([gl0, gr0])                                       # (2, V)
+        gd = np.stack([gl1 - gl0, gr1 - gr0])
+        return g0 @ sig + (gd @ sig) * ramp[None, :]
+
+
+class Grandstand:
+    """All the voices, mixed: give it the cars once a chunk, get back 16-bit stereo.
+
+    workers > 0: that many extra processes (shards.py) share the synthesis, each with its own
+    bank of voices; the cars are dealt out between them and this process's own bank, so the Pi's
+    otherwise idle cores do most of the work. The sound is the same either way."""
+
+    def __init__(self, seed: int = 7, workers: int = 0):
+        self.bank = Bank(seed)
+        self.pool = None
+        if workers > 0:
+            from .shards import Pool
+            self.pool = Pool(workers, seed)
+        self.echo = np.zeros((2, int(0.045 * RATE)), dtype=np.float32)          # the stand roof's slap-back
+        self.level = 0.0
+        self.ramp = self.bank.ramp
+
+    @property
+    def voices(self) -> dict[str, Voice]:
+        """The voices synthesised in this process (all of them, without workers)."""
+        return self.bank.voices
+
+    def chunk(self, cars, phase: str, dt: float = CHUNK / RATE, gain: float = 1.0) -> bytes:
+        """cars: iterable of (key, kind, team, lx, ly, vx, vy): each car's place and velocity relative
+        to the seat (x to the listener's right, y ahead, metres). phase: g (on the grid), l (red
+        lights: revs up), r (racing), q (quiet: paused, or between races)."""
+        n = CHUNK
+        if self.pool is not None and self.pool.alive():
+            mine = self.pool.send(cars if phase != "q" else [], phase, dt)   # the workers start on theirs...
+            parts = [self.bank.render(mine, phase, dt)]                       # ...while this one does its own
+            parts += self.pool.collect()
+        else:
+            parts = [self.bank.render(cars, phase, dt)]
+        parts = [p for p in parts if p is not None]
+        both = np.zeros((2, n), dtype=np.float32) if not parts else parts[0]
+        for p in parts[1:]:
+            both = both + p
+        target = gain * MASTER
+        # the stand roof's slap-back: a faint copy 45 ms later
+        tail = np.concatenate([self.echo, both], axis=1)
+        both = both + 0.18 * tail[:, :n]
+        self.echo = tail[:, -self.echo.shape[1]:]
+        lvl = self.level + (target - self.level) * self.ramp
+        self.level = target
+        both = np.tanh(both * lvl)                  # soft limit: twenty cars at once never clip
+        out = np.empty(2 * n, dtype=np.int16)
+        out[0::2] = both[0] * 32000
+        out[1::2] = both[1] * 32000
+        return out.tobytes()
+
+    def close(self) -> None:
+        if self.pool is not None:
+            self.pool.close()
+            self.pool = None
