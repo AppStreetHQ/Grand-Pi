@@ -179,9 +179,16 @@ class Display:
         # three slots side by side, like cars parked in echelon (the bay is 14 px across); a 4th
         # car on stacks on the first ones
         side = (0, 1, -1)[n % 3] * 4.6
-        ch = hd + 0.5                                # parked angled off the track
-        x -= math.sin(ch) * side
-        y += math.cos(ch) * side
+        tx, ty, _ = self.proj.at(bay[0] % L)
+        ox, oy = x - tx, y - ty                      # outwards, from the track to the bay
+        d = math.hypot(ox, oy) or 1.0
+        ox, oy = ox / d, oy / d
+        # parked angled off the track, nose turned away from it (as if it pulled in), and the
+        # group set a little further out so no nose or tail pokes onto the tarmac
+        turn = 0.5 if math.cos(hd) * oy - math.sin(hd) * ox > 0 else -0.5
+        ch = hd + turn
+        x += ox * 4.0 - math.sin(ch) * side
+        y += oy * 4.0 + math.cos(ch) * side
         return x, y, ch, bay[0]
 
     def _flag_posts(self) -> list[tuple[int, int]]:
