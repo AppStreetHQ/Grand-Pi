@@ -163,11 +163,11 @@ class PitLaneTest(unittest.TestCase):
         stuck = plan("p3-1", 2.3, 6.0)
         self.assertGreater(sum(1 for p in stuck if p[2] == "stuck"), 2)
         self.assertFalse([p for p in stuck if p[2] == "jack"])           # guns only (Nige)
-        # one layered change: six guns, each starting ~0.12 s after the last, each burst ~0.6 s long
+        # one layered change: six guns, each starting ~0.24 s after the last, each burst ~1.2 s long
         offs = sorted(p[0] for p in plan("p4-1", 2.3, 2.3, wheels=6) if p[2] == "off")
         self.assertEqual(len(offs), 6)
         gaps = [b - a for a, b in zip(offs, offs[1:])]
-        self.assertTrue(all(0.08 < d < 0.16 for d in gaps), gaps)
+        self.assertTrue(all(0.2 < d < 0.3 for d in gaps), gaps)
 
     def test_encode_decode_stop(self):
         stop = ("p5-1", "guns", "t", 1.0, 40.0, 0.125, 2.25, 6.5)

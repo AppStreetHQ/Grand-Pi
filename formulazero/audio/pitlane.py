@@ -22,13 +22,13 @@ import numpy as np
 
 from .engine import DIST_EXP, NEAR_M, RATE, SEAT_H
 
-GUN_GAIN = 0.55                  # a gun at the seat's distance from a passing car, against an engine's 1.0
+GUN_GAIN = 1.0                   # a gun at the seat's distance from a passing car, against an engine's 1.0
 GUN_HZ = (1000.0, 1450.0)        # the air motor's whine, lowest / highest gun
 HAMMER_HZ = (26.0, 34.0)         # hammer blows per second
-OFF_S, ON_S = 0.30, 0.30         # a gun's burst, nut off / on (one straight after the other)
+OFF_S, ON_S = 0.60, 0.60         # a gun's burst, nut off / on (one straight after the other)
 RETRY_EVERY_S, RETRY_S = 0.55, 0.40   # a stuck nut: the gun goes at it again this often, this long
 JACK_GAIN = 0.8
-GUN_STEP_S = 0.12                # each gun starts this long after the one before (its burst ~0.6 s: ~80% overlap)
+GUN_STEP_S = 0.24                # each gun starts this long after the one before (its burst ~1.2 s: ~80% overlap)
 WHEEL_PAN = 0.28                 # the guns spread this far either side of the car in the stereo picture
 
 
