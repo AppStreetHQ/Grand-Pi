@@ -11,8 +11,6 @@ its length; the sound process smooths that clock (see Grandstand) and asks for a
 
   (key, "guns" | "gunsn", team, lx, ly, elapsed, clean, total)
       gunsn: a nose change (the tyres go on during it, so the on-guns come late)
-      gunsm / gunsnm: the same on the Moon: no air, so no whine or clatter, only the hammer blows
-      and the jack drop felt through the ground as dull thuds (Nige: "go with rumble")
       clean: how long the stop would have been; total: how long it is (longer = a stuck wheel)
 """
 from __future__ import annotations
@@ -21,7 +19,7 @@ import zlib
 
 import numpy as np
 
-from .engine import DIST_EXP, GROUND_NEAR_M, NEAR_M, RATE, SEAT_H
+from .engine import DIST_EXP, NEAR_M, RATE, SEAT_H
 
 GUN_GAIN = 0.55                  # a gun at the seat's distance from a passing car, against an engine's 1.0
 GUN_HZ = (1050.0, 1350.0)        # the air motor's whine, lowest / highest gun
@@ -29,7 +27,6 @@ HAMMER_HZ = (26.0, 34.0)         # hammer blows per second
 OFF_S, ON_S = 0.30, 0.32         # a gun's burst, nut off / on
 RETRY_EVERY_S, RETRY_S = 0.55, 0.40   # a stuck nut: the gun goes at it again this often, this long
 JACK_GAIN = 0.8
-GROUND_GAIN = 1.4                # the Moon's thuds, against the guns' level in air
 
 
 def _u(key: str, i: int) -> float:
@@ -79,8 +76,7 @@ class PitLane:
             live.add(pk)
             pl = self.plans.get(pk)
             if pl is None:
-                pl = self.plans[pk] = plan(key, clean, total, kind.startswith("gunsn"))
-            ground = kind.endswith("m")
+                pl = self.plans[pk] = plan(key, clean, total, kind == "gunsn")
             t = el + tt                                         # seconds since the car stopped
             sig = np.zeros(n, dtype=np.float32)
             for start, dur, what, g in pl:
@@ -90,35 +86,17 @@ class PitLane:
                 on = (tau >= 0) & (tau < dur)
                 if not on.any():
                     continue
-                sig += self._thud(key, what, g, tau, dur, on) if ground else self._burst(key, what, g, tau, dur, on)
+                sig += self._burst(key, what, g, tau, dur, on)
             if not sig.any():
                 continue
             r = (lx * lx + ly * ly + SEAT_H * SEAT_H) ** 0.5
             gain = GUN_GAIN / (1.0 + r / NEAR_M) ** DIST_EXP
-            if ground:
-                gain *= GROUND_GAIN / (1.0 + r / GROUND_NEAR_M) ** 0.8
-            pan = 0.5 + (0.25 if ground else 0.46) * max(-1.0, min(1.0, lx / r))
+            pan = 0.5 + 0.46 * max(-1.0, min(1.0, lx / r))
             out[0] += sig * (gain * np.cos(pan * np.pi / 2))
             out[1] += sig * (gain * np.sin(pan * np.pi / 2))
         for pk in [k for k in self.plans if k not in live]:
             del self.plans[pk]
         return out
-
-    def _thud(self, key: str, what: str, g: int, tau: np.ndarray, dur: float, on: np.ndarray) -> np.ndarray:
-        """The Moon: what comes through the ground of a gun or the jack drop: low, dull thumps."""
-        tau = np.where(on, tau, 0.0)
-        if what == "jack":
-            env = np.exp(-tau / 0.09) * on
-            return (JACK_GAIN * env * (np.sin(2 * np.pi * 48.0 * tau) + 0.5 * np.sin(2 * np.pi * 75.0 * tau))).astype(np.float32)
-        x = tau / dur
-        h = HAMMER_HZ[0] + (HAMMER_HZ[1] - HAMMER_HZ[0]) * _u(key, 30 + g)
-        blows = np.clip(1.4 - 1.6 * x, 0.15, 1.0) if what == "off" else \
-            np.clip(0.3 + 1.2 * x, 0.3, 1.0) if what == "on" else np.ones_like(x)
-        ph = np.mod(tau * h, 1.0) / h                          # seconds since the last blow
-        f = 70.0 + 30.0 * _u(key, 20 + g)
-        thump = np.exp(-ph / 0.018) * np.sin(2 * np.pi * f * ph)
-        env = np.minimum(1.0, tau / 0.008) * np.minimum(1.0, (dur - tau) / 0.025)
-        return (on * env * blows * thump).astype(np.float32)
 
     def _burst(self, key: str, what: str, g: int, tau: np.ndarray, dur: float, on: np.ndarray) -> np.ndarray:
         tau = np.where(on, tau, 0.0)

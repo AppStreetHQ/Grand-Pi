@@ -140,7 +140,7 @@ def cars_heard(race, seat: Seat, show_finished_s: float = COOL_HEARD_S) -> list[
         el = race.t - t0
         if -0.3 < el < t1 - t0 + 0.4:
             lx, ly = seat.pit_box(teams.index(c.entry.team.id), len(teams))
-            out.append((f"p{c.number}-{c.pits}", ("gunsn" if c.pit_for == "nose" else "guns") + ("m" if kind == "buggy" else ""), c.entry.team.id,
+            out.append((f"p{c.number}-{c.pits}", "gunsn" if c.pit_for == "nose" else "guns", c.entry.team.id,
                         lx, ly, el, clean, t1 - t0))
     ctl = race.control
     if ctl.sc_leader is not None:
