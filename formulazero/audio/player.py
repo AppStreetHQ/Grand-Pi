@@ -1,0 +1,187 @@
+"""The race sound process: reads the cars from the display on standard input, synthesises the
+grandstand's sound (engine.py) and plays it out of the HDMI port with aplay (on a Mac, through
+pygame's mixer). Its own process, as PicoTank's sound is, so the mixing never competes with
+the drawing loop for the interpreter.
+
+  python -m formulazero.audio.player                       # (started by the display)
+  python -m formulazero.audio.player --wav race.wav --track neon-strip --seconds 90
+        # no playing: run a race headless and write what the grandstand hears to race.wav
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+import threading
+import time
+import wave
+
+from .engine import CHUNK, RATE, Grandstand
+from .scene import decode
+
+MAX_EXTRAPOLATE_S = 0.2
+LATENCY_S = 0.2                 # aplay's buffer (-B 200000): the cars are placed where they will be when heard
+
+
+def log(msg: str) -> None:
+    print("sound: " + msg, file=sys.stderr, flush=True)
+
+
+class MixerSink:
+    """pygame's mixer standing in for aplay on a Mac: queue a chunk behind the one playing."""
+
+    def __init__(self):
+        os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+        os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+        import pygame
+        self.pg = pygame
+        pygame.mixer.init(frequency=RATE, size=-16, channels=2, buffer=1024)
+        self.ch = pygame.mixer.Channel(0)
+
+    def write(self, data: bytes) -> None:
+        snd = self.pg.mixer.Sound(buffer=data)
+        while True:
+            if not self.ch.get_busy():
+                self.ch.play(snd)
+                return
+            if self.ch.get_queue() is None:
+                self.ch.queue(snd)
+                return
+            time.sleep(0.004)
+
+
+class AplaySink:
+    def __init__(self, device: str | None):
+        cmd = ["aplay", "-q", "-t", "raw", "-f", "S16_LE", "-r", str(RATE), "-c", "2", "-B", "200000"]
+        if device:
+            cmd += ["-D", device]
+        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, bufsize=0)
+        try:
+            import fcntl
+            fcntl.fcntl(self.proc.stdin.fileno(), 1031, 4096)   # F_SETPIPE_SZ: small, so the sound keeps up with the picture
+        except Exception:
+            pass
+
+    def write(self, data: bytes) -> None:
+        self.proc.stdin.write(data)
+
+
+class Live:
+    """The latest update from the display, moved on by each car's velocity to the moment heard."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.phase, self.speed, self.cars, self.at = "q", 1.0, [], 0.0
+
+    def set(self, phase, speed, cars):
+        with self.lock:
+            self.phase, self.speed, self.cars, self.at = phase, speed, cars, time.monotonic()
+
+    def now(self):
+        with self.lock:
+            phase, speed, cars, at = self.phase, self.speed, self.cars, self.at
+        age = time.monotonic() - at
+        if age > 2.0:                                   # the display has gone quiet (paused, or busy loading)
+            return "q", []
+        dt = (min(age, MAX_EXTRAPOLATE_S) + LATENCY_S) * speed
+        return phase, [(k, kd, tm, lx + vx * dt, ly + vy * dt, vx, vy) for k, kd, tm, lx, ly, vx, vy in cars]
+
+
+def play(device: str | None, follow_parent: int) -> None:
+    live = Live()
+    stop = threading.Event()
+
+    def read():
+        try:
+            for line in sys.stdin:
+                u = decode(line)
+                if u:
+                    live.set(*u)
+        except (OSError, ValueError):
+            pass
+        stop.set()                                      # the display has closed our standard input: done
+
+    threading.Thread(target=read, daemon=True, name="updates").start()
+    stand = Grandstand()
+    sink = None
+    while not stop.is_set():
+        if follow_parent and os.getppid() != follow_parent:
+            break
+        if sink is None:
+            try:
+                sink = MixerSink() if sys.platform == "darwin" else AplaySink(device)
+                log("playing" + (" through pygame's mixer" if sys.platform == "darwin" else " with aplay"))
+            except Exception as e:
+                log(f"cannot play: {e}; trying again in 5 s")
+                stop.wait(5)
+                continue
+        phase, cars = live.now()
+        try:
+            sink.write(stand.chunk(cars, phase))
+        except (OSError, ValueError) as e:
+            log(f"the player stopped ({e}); trying again in 3 s")
+            sink = None
+            stop.wait(3)
+
+
+def render_race(path: str, track_id: str, seconds: float, seed: int, skip: float, laps: int | None) -> None:
+    """A race run headless, and what the seat hears of it written to a WAV file: two seconds of
+    the grid, five red lights, lights out, and the race (skip = race seconds to fast-forward)."""
+    from ..sim.entities import default_entries
+    from ..sim.race import Race
+    from ..sim.track import load_track
+    from .scene import Seat, cars_heard
+    track = load_track(track_id)
+    race = Race(track, default_entries(), laps=laps, seed=seed, grid="pace")
+    seat = Seat(track)
+    stand = Grandstand()
+    dt = CHUNK / RATE
+    t = 0.0 if not skip else 7.6
+    if skip:
+        target = skip
+        while race.t < target and not race.finished:
+            race.step()
+    with wave.open(path, "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(RATE)
+        while t < seconds + (7.6 if skip else 0):
+            if t < 2.0:
+                phase = "g"
+            elif t < 7.6:
+                phase = "l"
+            else:
+                phase = "r"
+                target = race.t + dt
+                while race.t < target and not race.finished:
+                    race.step()
+            cars = cars_heard(race, seat)
+            w.writeframes(stand.chunk(cars, phase))
+            t += dt
+    log(f"wrote {path} ({seconds:.0f} s of {track.name}, seed {seed})")
+
+
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--device", default=None, help="ALSA device for aplay -D (default: the system's, HDMI on the Pi)")
+    ap.add_argument("--follow-parent", type=int, default=0, help="exit when this process is no longer our parent")
+    ap.add_argument("--wav", default=None, help="write a headless race's sound to this file instead of playing")
+    ap.add_argument("--track", default="neon-strip")
+    ap.add_argument("--seconds", type=float, default=60.0)
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--skip", type=float, default=0.0, help="with --wav: start this many race seconds in (no grid)")
+    ap.add_argument("--laps", type=int, default=None)
+    args = ap.parse_args(argv)
+    if args.wav:
+        render_race(args.wav, args.track, args.seconds, args.seed, args.skip, args.laps)
+        return
+    try:
+        os.nice(5)
+    except OSError:
+        pass
+    play(args.device, args.follow_parent)
+
+
+if __name__ == "__main__":
+    main()

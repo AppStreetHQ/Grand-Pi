@@ -213,6 +213,16 @@ class Display:
             if self.champ is not None else dict(kind="one-off")
         return snapshot(self.race, phase, paused, self.speed, dict(mode=mode))
 
+    def sound_phase(self) -> str:
+        """For the grandstand sound: g (on the grid), l (red lights: revs up), r (racing), q (quiet)."""
+        if self.standings_at is not None:
+            return "q"
+        if self.phase_t < PRE_GRID_S:
+            return "g"
+        if self.phase_t < PRE_GRID_S + 5 * LIGHT_STEP_S + 0.6:
+            return "l"
+        return "r"
+
     # ------------------------------------------------------------------ simulation pacing
     def advance(self, real_dt: float):
         race = self.race
@@ -426,7 +436,7 @@ def _scale_for(size: tuple[int, int]) -> float:
 
 def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, loop=False,
         grid="quali", show_fps=False, max_fps: int = FPS, season: str | None = None,
-        web_port: int | None = 8080) -> int:
+        web_port: int | None = 8080, sound: bool = True, sound_device: str | None = None) -> int:
     if os.environ.get("SDL_VIDEODRIVER") == "kmsdrm":
         # Pi Zero 2 W (vc4, Mesa): without these the frames never reach HDMI and the screen stays black
         os.environ.setdefault("SDL_RENDER_DRIVER", "opengles2")
@@ -453,6 +463,11 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
     d.prepare(renderer, _scale_for(size))
     clock = pygame.time.Clock()
     paused = False
+    muted = False
+    link = None
+    if sound:
+        from ..audio.link import SoundLink
+        link = SoundLink(sound_device)
     fps_font = Fonts().small
     hub = web = None
     if web_port:
@@ -471,6 +486,8 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                     (ev.type == pygame.KEYDOWN and ev.key in (pygame.K_q, pygame.K_ESCAPE)):
                 if web:
                     web.stop()
+                if link:
+                    link.close()
                 pygame.quit()
                 return 0
             if ev.type == pygame.KEYDOWN:
@@ -478,6 +495,8 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                     paused = not paused
                 elif ev.key == pygame.K_LEFT:
                     d.rewind(time.monotonic())
+                elif ev.key == pygame.K_m:
+                    muted = not muted
                 elif ev.key == pygame.K_UP:
                     d.speed = min(64.0, d.speed * 2)
                 elif ev.key == pygame.K_DOWN:
@@ -537,6 +556,8 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                 d.prepare(renderer, _scale_for(size))
         elif loop and d.finished_at and time.monotonic() - d.finished_at > RESULTS_S:
             d.new_race(d.seed if d.fixed_seed else None)
+        if link is not None:
+            link.update(d.race, "q" if (paused or muted) else d.sound_phase(), d.speed)
         d.draw(time.monotonic(), size)
         if show_fps:
             img = fps_font.render(f"{clock.get_fps():4.1f}fps x{d.speed:g}", False, (0, 255, 0), (0, 0, 0))

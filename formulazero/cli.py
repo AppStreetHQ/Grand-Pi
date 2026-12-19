@@ -3,6 +3,7 @@
     python -m formulazero sim   [--track neon-strip] [--laps N (20)] [--seed S (random)] [--speed X | --fast] [--every SEC]
     python -m formulazero batch [--track ID] [--races N] [--laps N] [--seed S]
     python -m formulazero season [status|next|run|reset] [--season season-1] [--laps N] [--seed S]
+    python -m formulazero sound [--wav race.wav] [--track ID] [--seconds 60] [--skip SEC]   (grandstand sound, headless)
     python -m formulazero web   [--port 8080] [--track ID] [--speed X]   (web pages, races headless)
     python -m formulazero track check [ID ...]
     python -m formulazero track info  [ID ...]
@@ -270,7 +271,14 @@ def cmd_display(args) -> int:
         return 0
     return app.run(args.track, laps=args.laps, seed=args.seed, speed=args.speed, fullscreen=args.fullscreen,
                    loop=args.loop, grid=args.grid, show_fps=args.fps, max_fps=args.max_fps,
-                   season=args.season, web_port=None if args.no_web else args.port)
+                   season=args.season, web_port=None if args.no_web else args.port,
+                   sound=not args.no_sound, sound_device=args.sound_device)
+
+
+def cmd_sound(args) -> int:
+    from .audio import player
+    player.render_race(args.wav, args.track, args.seconds, args.seed, args.skip, args.laps)
+    return 0
 
 
 def cmd_web(args) -> int:
@@ -353,7 +361,18 @@ def main(argv: list[str] | None = None) -> int:
     dsp.add_argument("--out", default=".", help="screenshot folder")
     dsp.add_argument("--port", type=int, default=8080, help="web pages port (live timing, championship, start a race)")
     dsp.add_argument("--no-web", action="store_true", help="don't serve the web pages")
+    dsp.add_argument("--no-sound", action="store_true", help="no engine sound (M key mutes it while running)")
+    dsp.add_argument("--sound-device", default=None, help="ALSA device for the sound (aplay -L lists them); default: HDMI on the Pi")
     dsp.set_defaults(func=cmd_display)
+
+    snd = sub.add_parser("sound", help="headless: write what the grandstand hears of a race to a WAV file")
+    snd.add_argument("--wav", default="race.wav")
+    snd.add_argument("--track", default="neon-strip")
+    snd.add_argument("--seconds", type=float, default=60.0)
+    snd.add_argument("--seed", type=int, default=1)
+    snd.add_argument("--skip", type=float, default=0.0, help="start this many race seconds in (no grid)")
+    snd.add_argument("--laps", type=int, default=None)
+    snd.set_defaults(func=cmd_sound)
 
     wb = sub.add_parser("web", help="the web pages with races run headless (no screen needed)")
     wb.add_argument("--port", type=int, default=8080)

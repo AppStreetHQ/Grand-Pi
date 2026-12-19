@@ -6,7 +6,7 @@ requires-python = ">=3.10"
 dependencies = []   # the sim core is pure Python
 
 [project.optional-dependencies]
-display = ["pygame-ce>=2.5"]
+display = ["pygame-ce>=2.5", "numpy"]   # numpy: the engine sound
 
 [project.scripts]
 fz = "formulazero.cli:main"

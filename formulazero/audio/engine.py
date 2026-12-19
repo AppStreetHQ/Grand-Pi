@@ -1,0 +1,270 @@
+"""Race sound as heard from the grandstand at the start/finish line: every car's engine, synthesised.
+
+Each car is one voice. Its engine note is a wavetable played at the engine-cycle frequency
+(rpm / 120: a V6 fires six times every two turns of the crank, so its strongest tone is at
+rpm / 20, about 600 Hz flat out). Once a chunk (50 ms) the table is rebuilt from the car's
+harmonic spectrum (one inverse FFT): strong firing orders, weaker half orders that make the
+rasp, a per-team formant curve (each power unit sounds a little different), and the air
+taking away the highs the further away the car is. Within a chunk everything slides sample by
+sample (pitch, loudness, old table into new), so nothing steps or clicks.
+
+The physics that matter for the ear:
+- Doppler: the pitch heard is f * c / (c + v_r), v_r the speed away from the listener. At
+  300 km/h that is about +5 semitones coming and -4 going: the "neeeee-owww".
+- Loudness falls with distance (softened, so the far side of the track is a hum, not silence)
+  and far cars are dull (the high harmonics die first).
+- Stereo: where the car is, left or right of the seat.
+- A gearbox per car (8 gears), so engines climb through the shifts out of the last corner and
+  past the stands, and blip down the gears braking for turn 1.
+
+numpy only. All the cars are synthesised together, as (cars x samples) arrays, so a chunk costs
+about twenty vector operations whatever the number of cars (cheap enough for the Pi Zero 2 W).
+"""
+from __future__ import annotations
+
+import math
+import zlib
+
+import numpy as np
+
+RATE = 22050
+CHUNK = RATE // 20                 # frames per chunk (50 ms)
+TABLE = 512                        # wavetable length (one engine cycle; harmonics up to 255)
+NYQ_SAFE = 0.45 * RATE             # harmonics above this would alias
+C_SOUND = 343.0                    # m/s
+SEAT_H = 10.0                      # the seat is this far up the stand: never closer to a car than this (m)
+NEAR_M = 25.0                      # loudness = 1 / (1 + r / NEAR_M) ** DIST_EXP
+DIST_EXP = 0.62                    # (1 = inverse distance; less, so the far side of the track stays a hum)
+AIR_HZ_M = 420_000.0               # high-frequency loss: harmonic f at r metres x exp(-f r / AIR_HZ_M)
+OFF_GAIN = 0.45                    # off the throttle (lifting, braking) the engine is this much quieter...
+OFF_BRIGHT = 0.55                  # ...and duller
+RASP_NEAR_M = 120.0                # the exhaust's crackle is heard this close; further, only its rumble
+MASTER = 0.55
+
+_F1_GEARS = [12500 / v for v in (31, 40, 50, 59, 68, 77, 86, 97)]       # rpm per m/s, 1st to 8th
+KINDS = {
+    "f1": dict(redline=12500, idle=4200, gears=_F1_GEARS, formant=(650, 1500, 3000), rasp=0.32, gain=1.0),
+    # the Safety Car: a flat-six road car, lower and growlier, never revving like the racers
+    "sc": dict(redline=8200, idle=1100, gears=[8200 / v for v in (25, 36, 48, 60, 72, 84, 95)],
+               formant=(300, 800, 1900), rasp=0.45, gain=0.8),
+    # the Moon buggies: electric, a motor whine that rises with speed (no gears, no exhaust)
+    "buggy": dict(redline=0, idle=0, gears=[], formant=(900, 2200, 4200), rasp=0.0, gain=0.55),
+}
+_K = np.arange(TABLE // 2 + 1, dtype=np.float32)
+
+
+def _harmonic_weights(kind: str) -> np.ndarray:
+    """Base loudness of each harmonic of the engine cycle (index k = k-th harmonic)."""
+    w = np.zeros(_K.size, dtype=np.float32)
+    if kind == "buggy":
+        for h, a in ((6, 1.0), (12, 0.45), (18, 0.25), (24, 0.12), (36, 0.06)):   # motor + inverter
+            w[h] = a
+        return w
+    w[1:] = 0.10                       # every order a little: the uneven, rough part
+    w[3::3] = 0.30                     # half orders (once a crank turn)
+    w[6::6] = 1.0                      # the firing orders: the note itself
+    w[1:] /= np.sqrt(_K[1:] / 6.0)     # gentle roll-off
+    return w
+
+
+_BASE = {kind: _harmonic_weights(kind) for kind in KINDS}
+
+
+class Voice:
+    """One car's engine: its gearbox and the state carried from chunk to chunk."""
+
+    def __init__(self, key: str, kind: str, team: str):
+        self.key, self.kind = key, kind if kind in KINDS else "f1"
+        self.spec = sp = KINDS[self.kind]
+        rng = np.random.default_rng(zlib.crc32(f"{team}".encode()))     # team-mates share a power unit
+        self.phases = np.exp(1j * rng.uniform(0, 2 * np.pi, _K.size)).astype(np.complex64)
+        jit = rng.uniform(0.85, 1.18, 3)
+        self.formants = [f * j for f, j in zip(sp["formant"], jit)]
+        self.rasp = sp["rasp"] * rng.uniform(0.8, 1.25)
+        own = np.random.default_rng(zlib.crc32(key.encode()))           # ...but each driver is their own
+        self.rng = own
+        self.phase = float(own.uniform(0, 1))
+        self.noise_at = int(own.integers(0, RATE))
+        self.hold = own.uniform(0.7, 0.86)       # where this driver holds the revs for the start
+        self.wobble = own.uniform(4.0, 11.0)     # ...and how quickly they dance on the pedal
+        self.t = 0.0
+        self.gear = 0
+        self.rpm = float(sp["idle"])
+        self.dop = 1.0
+        self.table = np.zeros(TABLE + 1, dtype=np.float32)
+        self.gl = self.gr = 0.0                  # stereo gains at the end of the last chunk
+        self.v_prev = None
+        self.throttle = 1.0
+        self.blip = 0.0                          # a throttle blip (downshift, or revving on the grid), fading
+        self.cut = 0.0                           # an upshift's ignition cut, fading
+        self.last = None
+
+    def _engine(self, v: float, accel: float, phase: str, dt: float) -> float:
+        """Engine speed for this road speed (m/s) and acceleration, shifting gears as needed."""
+        sp = self.spec
+        self.t += dt
+        if self.kind == "buggy":
+            return 150.0 + v * 95.0              # the motor's 'rpm': its tone is rpm / 20
+        if phase == "g":                         # on the grid: idling, the odd blip of the throttle
+            if self.rng.random() < dt * 0.3:
+                self.blip = 1.0
+            return sp["idle"] * (1.0 + 0.03 * math.sin(self.t * 5.0) + 0.9 * self.blip)
+        if phase == "l":                         # lights on: holding the revs for the launch
+            return self.hold * sp["redline"] * (1.0 + 0.05 * math.sin(self.t * self.wobble))
+        g = sp["gears"]
+        braking = accel < -2.0
+        rpm = v * g[self.gear]
+        if not braking:
+            while rpm > sp["redline"] * 0.975 and self.gear < len(g) - 1:
+                self.gear += 1
+                self.cut = 1.0
+                rpm = v * g[self.gear]
+        while self.gear > 0 and rpm < sp["redline"] * (0.62 if braking else 0.5):
+            self.gear -= 1
+            rpm = v * g[self.gear]
+            if braking:
+                self.blip = 1.0
+        if self.gear == 0 and v < 15.0 and accel > 0.5:      # pulling away: the clutch slips
+            rpm = max(rpm, 0.75 * sp["redline"])
+        return min(sp["redline"], max(sp["idle"], rpm))
+
+    def step(self, lx, ly, vx, vy, phase, dt, fade=1.0):
+        """This chunk's numbers: (pitch at start, at end, gains L0 R0 L1 R1, distance, brightness)."""
+        self.last = (lx, ly, vx, vy)
+        v = math.hypot(vx, vy)
+        accel = 0.0 if self.v_prev is None or dt <= 0 else (v - self.v_prev) / dt
+        self.v_prev = v
+        on = 1.0 if (accel > -2.0 or phase in "gl") else 0.0
+        self.throttle += (on - self.throttle) * 0.5
+        rpm0, rpm1 = self.rpm, self._engine(v, accel, phase, dt)
+        self.rpm = rpm1
+        r = math.sqrt(lx * lx + ly * ly + SEAT_H * SEAT_H)
+        dop = C_SOUND / (C_SOUND + max(-0.8 * C_SOUND, (lx * vx + ly * vy) / r))
+        f0, f1 = rpm0 / 120.0 * self.dop, rpm1 / 120.0 * dop
+        self.dop = dop
+        sp = self.spec
+        thr = self.throttle
+        g = sp["gain"] * fade / (1.0 + r / NEAR_M) ** DIST_EXP
+        g *= (OFF_GAIN + (1 - OFF_GAIN) * thr) * (1.0 + 0.4 * self.blip) * (1.0 - 0.5 * self.cut)
+        if sp["redline"]:
+            g *= 0.45 + 0.55 * min(1.0, rpm1 / sp["redline"])              # revving harder = louder
+        pan = 0.5 + 0.46 * max(-1.0, min(1.0, lx / r))
+        gl0, gr0 = self.gl, self.gr
+        self.gl, self.gr = g * math.cos(pan * math.pi / 2), g * math.sin(pan * math.pi / 2)
+        self.blip *= math.exp(-dt / 0.12)
+        self.cut *= math.exp(-dt / 0.05)
+        bright = OFF_BRIGHT + (1 - OFF_BRIGHT) * thr
+        return f0, f1, gl0, gr0, self.gl, self.gr, r, bright
+
+
+class Grandstand:
+    """All the voices, mixed: give it the cars once a chunk, get back 16-bit stereo."""
+
+    def __init__(self, seed: int = 7):
+        self.voices: dict[str, Voice] = {}
+        rng = np.random.default_rng(seed)
+        white = rng.standard_normal(RATE * 2)
+        bright = np.diff(white, prepend=0.0) * 0.6 + white * 0.4                # a little high-passed
+        dull = white.copy()
+        for _ in range(3):                                                     # box-car passes: low-passed
+            dull = np.convolve(dull, np.ones(9) / 9, mode="same")
+        self.noise_b = (bright / np.max(np.abs(bright))).astype(np.float32)
+        self.noise_d = (dull / np.max(np.abs(dull))).astype(np.float32)
+        self.echo = np.zeros((2, int(0.045 * RATE)), dtype=np.float32)          # the stand roof's slap-back
+        self.level = 0.0
+        self.ramp = (np.arange(1, CHUNK + 1, dtype=np.float32) / CHUNK)
+        self.span = np.arange(CHUNK)
+
+    def chunk(self, cars, phase: str, dt: float = CHUNK / RATE, gain: float = 1.0) -> bytes:
+        """cars: iterable of (key, kind, team, lx, ly, vx, vy): each car's place and velocity relative
+        to the seat (x to the listener's right, y ahead, metres). phase: g (on the grid), l (red
+        lights: revs up), r (racing), q (quiet: paused, or between races)."""
+        n = CHUNK
+        rows = []                                   # (voice, its numbers this chunk)
+        seen = set()
+        if phase != "q":
+            for key, kind, team, lx, ly, vx, vy in cars:
+                vo = self.voices.get(key)
+                if vo is None or vo.kind != (kind if kind in KINDS else "f1"):
+                    vo = self.voices[key] = Voice(key, kind, team)
+                seen.add(key)
+                rows.append((vo, vo.step(lx, ly, vx, vy, phase, dt)))
+        for key in [k for k in self.voices if k not in seen]:
+            vo = self.voices.pop(key)               # gone (retired, pitted, the race over): fades out over this chunk
+            if vo.last is not None:
+                rows.append((vo, vo.step(*vo.last, "r" if phase == "q" else phase, dt, fade=0.0)))
+        target = gain * MASTER
+        if not rows:
+            both = np.zeros((2, n), dtype=np.float32)
+        else:
+            both = self._synth(rows, n)
+        # the stand roof's slap-back: a faint copy 45 ms later
+        tail = np.concatenate([self.echo, both], axis=1)
+        both = both + 0.18 * tail[:, :n]
+        self.echo = tail[:, -self.echo.shape[1]:]
+        lvl = self.level + (target - self.level) * self.ramp
+        self.level = target
+        both = np.tanh(both * lvl)                  # soft limit: twenty cars at once never clip
+        out = np.empty(2 * n, dtype=np.int16)
+        out[0::2] = both[0] * 32000
+        out[1::2] = both[1] * 32000
+        return out.tobytes()
+
+    def _synth(self, rows, n) -> np.ndarray:
+        V = len(rows)
+        num = np.array([r[1] for r in rows], dtype=np.float32)          # (V, 8)
+        f0, f1, gl0, gr0, gl1, gr1, dist, bright = num.T
+        # the spectrum each car is heard with: its engine's own, its formants, the air's loss
+        fk = _K[None, :] * np.maximum(f1, 1.0)[:, None]                 # (V, K) Hz of each harmonic
+        form = np.array([vo.formants for vo, _ in rows], dtype=np.float32)
+        a1, a2, a3 = (form[:, i:i + 1] for i in range(3))
+        shape = (1.0 / (1.0 + ((fk - a1) / (0.9 * a1)) ** 2)
+                 + 0.7 / (1.0 + ((fk - a2) / (0.6 * a2)) ** 2)
+                 + 0.4 * bright[:, None] / (1.0 + ((fk - a3) / (0.5 * a3)) ** 2))
+        base = np.stack([_BASE[vo.kind] for vo, _ in rows]) * shape
+        amp = base * np.exp(-fk * (dist[:, None] / AIR_HZ_M))
+        amp[fk > NYQ_SAFE] = 0.0
+        phases = np.stack([vo.phases for vo, _ in rows])
+        tab = np.fft.irfft(amp * phases, TABLE, axis=1).astype(np.float32)
+        # each table at a level that keeps a far, dull car from vanishing: its loss of highs is heard
+        # as a duller sound, not only a quieter one
+        peak = np.maximum(np.max(np.abs(tab), axis=1), 1e-9)
+        keep = np.minimum(1.0, amp.sum(axis=1) / np.maximum(base.sum(axis=1), 1e-9))
+        tab *= ((0.35 + 0.65 * keep) / peak)[:, None]
+        new = np.empty((V, TABLE + 1), dtype=np.float32)
+        new[:, :TABLE] = tab
+        new[:, TABLE] = tab[:, 0]
+        old = np.stack([vo.table for vo, _ in rows])
+        # play the tables through the chunk, pitch sliding from f0 to f1, old table into new
+        ramp = self.ramp
+        inc = (f0[:, None] + (f1 - f0)[:, None] * ramp[None, :]) * (1.0 / RATE)
+        ph0 = np.array([vo.phase for vo, _ in rows], dtype=np.float64)
+        ph = ph0[:, None] + np.cumsum(inc, axis=1, dtype=np.float64)
+        frac = ph % 1.0
+        pos = (frac * TABLE).astype(np.float32)
+        i = np.minimum(pos.astype(np.int32), TABLE - 1)      # (float32 can round 0.99999 up to a whole cycle)
+        fr = pos - i
+        flat = i + (np.arange(V, dtype=np.int32) * (TABLE + 1))[:, None]
+        o_a, o_b = old.ravel().take(flat), old.ravel().take(flat + 1)
+        n_a, n_b = new.ravel().take(flat), new.ravel().take(flat + 1)
+        o = o_a + (o_b - o_a) * fr
+        sig = o + ((n_a + (n_b - n_a) * fr) - o) * ramp[None, :]
+        # exhaust rasp: noise bursts at every firing, crackly close by, a rumble further off
+        rasp = np.array([vo.rasp for vo, _ in rows], dtype=np.float32)
+        if rasp.any():
+            c = np.cos((np.pi * 6.0) * frac).astype(np.float32)
+            c *= c
+            c *= c
+            c *= c                                                      # cos^8: a puff per firing
+            at = np.array([vo.noise_at for vo, _ in rows])[:, None] + self.span[None, :]
+            near = (np.exp(-dist / RASP_NEAR_M) * bright).astype(np.float32)[:, None]
+            nb = self.noise_b.take(at, mode="wrap")
+            nd = self.noise_d.take(at, mode="wrap")
+            sig += (rasp[:, None] * c) * (near * nb + (1 - near) * 0.6 * nd)
+        for k, (vo, _) in enumerate(rows):
+            vo.phase = float(frac[k, -1])
+            vo.table = new[k]
+            vo.noise_at = (vo.noise_at + n) % self.noise_b.size
+        gl = gl0[:, None] + (gl1 - gl0)[:, None] * ramp[None, :]
+        gr = gr0[:, None] + (gr1 - gr0)[:, None] * ramp[None, :]
+        return np.stack([(sig * gl).sum(axis=0), (sig * gr).sum(axis=0)])

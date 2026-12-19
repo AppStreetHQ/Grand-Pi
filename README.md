@@ -38,14 +38,25 @@ python3 -m unittest discover -s tests
 ### The race display
 
 ```sh
-python3 -m venv .venv && .venv/bin/pip install pygame-ce
+python3 -m venv .venv && .venv/bin/pip install pygame-ce numpy
 .venv/bin/python -m formulazero display                     # Neon Strip in a window, real time
 .venv/bin/python -m formulazero display --track grauwald-ring --laps 10 --speed 4 --fps
 .venv/bin/python -m formulazero display --fullscreen --loop  # what the Pi runs: race after race
 .venv/bin/python -m formulazero display --fullscreen --season  # the championship, round after round
 ```
 
-Keys: SPACE pause, UP/DOWN double/halve the speed, R new race, N next screen (season), F fullscreen, Q quit.
+Keys: SPACE pause, UP/DOWN double/halve the speed, M mute, R new race, N next screen (season), F fullscreen, Q quit.
+
+### Sound
+The race as heard from a seat in the grandstand at the start/finish line (`formulazero/audio/`):
+every car's engine is synthesised live (no samples), with its own 8-speed gearbox, Doppler shift
+from its speed towards or away from the seat, stereo position, distance loss (far cars are a duller
+hum) and a slap-back echo off the stand roof. Grid idle and throttle blips, revs held for the lights,
+the launch. The Safety Car is a lower flat-six; the Moon buggies whine (electric).
+It runs as its own process (like PicoTank's sound) and plays through `aplay` (alsa-utils: HDMI on the
+Pi), or pygame's mixer on a Mac. Needs numpy. `--no-sound` turns it off; `--sound-device` picks an ALSA
+device. `python -m formulazero sound --wav race.wav --track neon-strip --seconds 60` writes what the
+seat hears of a headless race to a file, for tuning by ear. The knobs are at the top of `audio/engine.py`.
 
 ### Web pages
 The display also serves web pages on the LAN at port 8080 (on the Pi: http://formulazero.local:8080/):
