@@ -131,6 +131,7 @@ DUEL_GAP = 0.7                 # penalty at the edge of attack range (scales wit
 DUEL_ZONE = 0.6                # bonus x zone rating (big stops leave room to get alongside)
 DUEL_BIAS = -0.40
 COVER = 0.45                   # defender covering the inside: penalty to the attacker...
+DEFEND_LINE = 0.008           # a defender on the defensive line: tighter entry, compromised exit
 COVER_COST = 0.012             # ...and the defender's slower exit (speed factor through the zone)
 SQUEEZE = 0.05                 # x both drivers' raciness: a covering defender and a committed attacker touch
 LUNGE, LUNGE_RANGE = 0.14, 0.25   # racy attackers who are nearly there may send it anyway
@@ -478,6 +479,8 @@ class Race:
             tz = self._zone_time[zi]
             dt_gain = -eps * tz * EXEC_GAIN               # hotter entry = less time in the zone
             c.zone_boost = max(-0.2, min(0.1, tz / max(tz + dt_gain, 0.1 * tz) - 1.0))
+            if mode == "defend":
+                c.zone_boost -= DEFEND_LINE          # fighting costs time: a battle is slower
             return 0.0
         c.zone_boost = 0.0
         rng = c.rng
