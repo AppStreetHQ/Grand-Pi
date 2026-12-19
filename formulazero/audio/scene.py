@@ -1,8 +1,7 @@
 """Where the listener sits, and the cars as the sound process needs them (no pygame here).
 
-The seat is by default beside the exit of a slow corner (Nige: the cars blatting up through the
-gears sound best), or (FZ_SOUND_SEAT=start) in the grandstand at the start/finish line, on the
-side the venue draws its main grandstand (the map's widths are exaggerated, so the distance from
+The seat is in the grandstand at the start/finish line (Nige wants it there), on the side the
+venue draws its main grandstand; FZ_SOUND_SEAT=exit (opt-in) puts it beside a slow corner's exit (the map's widths are exaggerated, so the distance from
 the track is set in real metres, not taken from the map). Each car goes to the sound process as
 its position and velocity in the seat's own frame: x to the listener's right, y straight ahead
 (towards the track).
@@ -43,9 +42,9 @@ def exit_seat(track: Track, profile: list[float]) -> tuple[float, float]:
 
 
 def seat_choice() -> str:
-    """Where the seat is: FZ_SOUND_SEAT = exit (default: after a slow corner), start (the S/F line
-    grandstand) or a lap distance in metres."""
-    return os.environ.get("FZ_SOUND_SEAT", "exit").strip() or "exit"
+    """Where the seat is: FZ_SOUND_SEAT = start (default: the S/F line grandstand), exit (after a
+    slow corner, opt-in) or a lap distance in metres."""
+    return os.environ.get("FZ_SOUND_SEAT", "start").strip() or "start"
 
 
 class Seat:
