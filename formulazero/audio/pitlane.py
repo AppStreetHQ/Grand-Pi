@@ -28,6 +28,7 @@ HAMMER_HZ = (26.0, 34.0)         # hammer blows per second
 OFF_S, ON_S = 0.30, 0.32         # a gun's burst, nut off / on
 RETRY_EVERY_S, RETRY_S = 0.55, 0.40   # a stuck nut: the gun goes at it again this often, this long
 JACK_GAIN = 0.8
+GUN_SPREAD_S = 0.05              # the guns start within this of each other (bursts ~0.3 s: ~80% overlap)
 WHEEL_PAN = 0.14                 # the guns spread this far either side of the car in the stereo picture
 
 
@@ -40,9 +41,14 @@ def plan(key: str, clean: float, total: float, nose: bool = False, wheels: int =
     out = []
     stuck = max(0.0, total - clean)
     bad = int(_u(key, 9) * wheels) % wheels if stuck > 0.3 else -1
+    # one frenetic change: every gun's nut off within GUN_SPREAD_S of the others, straight back on,
+    # the bursts overlapping (~80%), the whole flurry ending just before the car drops off the jacks
+    # (it was off ... a second's gap ... on: heard as serial, Nige)
+    base = max(0.05, clean - 1.05)
     for g in range(wheels):
-        off = 0.10 + 0.15 * _u(key, g)
-        on = clean - 0.75 + 0.15 * _u(key, g + 4)
+        off = base + GUN_SPREAD_S * _u(key, g)
+        d_off = OFF_S + 0.04 * _u(key, g + 8)
+        on = off + d_off + 0.03 + GUN_SPREAD_S * _u(key, g + 4)
         if g == bad:
             k = 0
             while off + k * RETRY_EVERY_S < off + stuck - 0.2:
@@ -50,8 +56,8 @@ def plan(key: str, clean: float, total: float, nose: bool = False, wheels: int =
                 k += 1
             off += stuck
             on += stuck
-        out.append((off, OFF_S + 0.08 * _u(key, g + 8), "off", g))
-        out.append((max(on, off + OFF_S + 0.4), ON_S, "on", g))
+        out.append((off, d_off, "off", g))
+        out.append((on, ON_S, "on", g))
     out.append((total - 0.12, 0.25, "jack", -1))
     return out
 
