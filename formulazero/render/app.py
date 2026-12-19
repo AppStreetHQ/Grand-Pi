@@ -82,7 +82,7 @@ def _car_surface(body: str, accent: str, helmet: str, scale: float, kind: str = 
 
 
 class Display:
-    def __init__(self, track_id: str, laps: int | None, seed: int, speed: float, grid: str = "pace",
+    def __init__(self, track_id: str, laps: int | None, seed: int, speed: float, grid: str = "quali",
                  champ=None):
         self.track = load_track(track_id)
         self.laps, self.seed, self.speed, self.grid = laps, seed, speed, grid
@@ -391,7 +391,7 @@ def _scale_for(size: tuple[int, int]) -> float:
 
 
 def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, loop=False,
-        grid="pace", show_fps=False, max_fps: int = FPS, season: str | None = None,
+        grid="quali", show_fps=False, max_fps: int = FPS, season: str | None = None,
         web_port: int | None = 8080) -> int:
     if os.environ.get("SDL_VIDEODRIVER") == "kmsdrm":
         # Pi Zero 2 W (vc4, Mesa): without these the frames never reach HDMI and the screen stays black

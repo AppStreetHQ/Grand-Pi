@@ -186,6 +186,7 @@ class CarState:
     held: tuple | None = None      # (number of the car right ahead, race t since) for team orders
     asked_at: float = -math.inf    # last time this driver asked to be let past a team-mate
     let_by: tuple | None = None    # (team-mate number, until): told to let them through
+    form: float = 1.0              # the driver's day (qualifying): a touch quicker or slower
     hang_at: float = -math.inf     # when it last set up a switchback
     hang_to: float = -math.inf     # dropping back until this distance (the apex) for a switchback
     exit_run: tuple | None = None  # (apex s, end s, gain): better exit carried down the straight
@@ -223,7 +224,7 @@ def _profile(track, phys, mass, corner_skill, brake_skill) -> list[float]:
 
 class Race:
     def __init__(self, track: Track, entries: list[Entry], laps: int | None = None, seed: int | None = None,
-                 grid: list[int] | str = "pace", hz: int = 50):
+                 grid: list[int] | str = "pace", hz: int = 50, push: float = 0.0):
         self.track = track
         self.laps = laps or track.default_laps
         if seed is None:
@@ -231,6 +232,7 @@ class Race:
         self.seed = seed
         self.rng = random.Random(seed)
         self.dt = 1.0 / hz
+        self.push = push         # qualifying: drivers aim this much closer to the limit, nervier
         self.t = 0.0
         self.events: list[Event] = []
         self.chequered = False
@@ -242,7 +244,11 @@ class Race:
         mass = 800.0 + FUEL_START_KG / 2   # profiles at mid-race fuel; fuel effect applied as a factor
         profiles = {e.number: _profile(track, e.team.physics(), mass, e.driver.corner_skill,
                                        e.driver.brake_skill) for e in entries}
-        if grid == "random":
+        self.quali: dict[int, float | None] | None = None   # flying lap per car, if qualified
+        if grid == "quali":
+            from .quali import qualify
+            order, self.quali = qualify(track, entries, seed)
+        elif grid == "random":
             order = self._random_grid(entries)
         elif grid == "pace":
             order = self._pace_grid(entries, profiles)
@@ -313,7 +319,7 @@ class Race:
 
     def _target(self, c: CarState, lap_s: float) -> float:
         i = self.track.idx(lap_s)
-        v = c.profile[i] * c.pace
+        v = c.profile[i] * c.pace * c.form
         fuel = max(0.0, FUEL_START_KG * (1 - c.laps / self.laps))
         v *= 1.0 - FUEL_PACE_PER_KG * (fuel - FUEL_START_KG / 2)
         v *= 1.0 - TYRE_WEAR_PER_LAP * c.laps
@@ -378,7 +384,9 @@ class Race:
         if c.dirty > 0:
             k += DIRTY_SIGMA
         k += TYRE_SIGMA * min(1.0, c.laps / self.laps)
-        margin = EXEC_MARGIN * (1.2 - 0.4 * d.raciness)
+        margin = EXEC_MARGIN * (1.2 - 0.4 * d.raciness) * (1.0 - self.push)
+        if self.push:
+            k += PRESSURE_SIGMA * (d.choke - 1.0)          # one lap, everything on it
         if mode == "attack":
             k += ATTACK_SIGMA
             margin -= ATTACK_MARGIN * (0.6 + 0.4 * d.raciness)

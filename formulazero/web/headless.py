@@ -25,7 +25,7 @@ class Runner:
         self.wait = 0.0
         self.paused = False
 
-    def start(self, track: str, laps, seed, grid: str = "pace", champ=None):
+    def start(self, track: str, laps, seed, grid: str = "quali", champ=None):
         self.champ = champ
         entries = champ.entries() if champ else default_entries()
         self.round_no = champ.done + 1 if champ else 1

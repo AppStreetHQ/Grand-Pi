@@ -130,7 +130,7 @@ def make_handler(hub: Hub):
                     return self._json({"error": "laps and seed must be whole numbers"}, 400)
                 if laps is not None and not 1 <= laps <= 200:
                     return self._json({"error": "laps must be 1 to 200"}, 400)
-                grid = body.get("grid") if body.get("grid") in ("pace", "random") else "pace"
+                grid = body.get("grid") if body.get("grid") in ("quali", "pace", "random") else "quali"
                 hub.send(dict(cmd="start", track=track, laps=laps, seed=seed, grid=grid))
                 return self._json({"ok": True})
             if path == "/api/control":
