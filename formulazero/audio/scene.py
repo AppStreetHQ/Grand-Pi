@@ -149,6 +149,8 @@ def cars_heard(race, seat: Seat, show_finished_s: float = COOL_HEARD_S) -> list[
         v = race.car(ctl.sc_leader).v
         out.append(("sc", "buggy" if kind == "buggy" else "sc", "safety-car") +
                    seat.to_seat(x, y, v * math.cos(hd), v * math.sin(hd)))
+    if kind == "buggy":
+        out.append(("dome", "dome", "dome", 0.0, -30.0, 0.0, 0.0))     # the spectator dome's air plant, behind the seat
     return out
 
 

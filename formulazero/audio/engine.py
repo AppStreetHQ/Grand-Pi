@@ -85,9 +85,14 @@ KINDS = {
     # the Safety Car: a flat-six road car, lower and growlier, never revving like the racers
     "sc": dict(redline=8200, idle=1100, gears=[8200 / v for v in (25, 36, 48, 60, 72, 84, 95)],
                formant=(300, 800, 1900), rasp=0.45, gain=0.8),
-    # the Moon buggies: electric, a motor whine that rises with speed (no gears, no exhaust)
-    "buggy": dict(redline=0, idle=0, gears=[], formant=(900, 2200, 4200), rasp=0.0, gain=0.55),
+    # the Moon buggies: no air, so nothing airborne. What a spectator feels is the ground: a low,
+    # muffled rumble of six wheels through the regolith and the stand, as a buggy goes by (Nige)
+    "buggy": dict(redline=0, idle=0, gears=[], formant=(70, 140, 260), rasp=0.55, gain=0.9),
+    # ...and the spectator dome's own air plant: a faint, steady hum
+    "dome": dict(redline=0, idle=0, gears=[], formant=(55, 110, 180), rasp=0.25, gain=0.07),
 }
+GROUND_KINDS = ("buggy", "dome")     # felt, not heard through air: no Doppler, no crackle
+GROUND_NEAR_M = 60.0                 # ground-borne rumble fades faster with distance: x 1 / (1 + r / this) ** 0.8
 _K = np.arange(TABLE // 2 + 1, dtype=np.float32)
 # the exhaust's puffs through one engine cycle (six firings), looked up by table index: cos^8
 _PUFF = (np.cos(np.arange(TABLE, dtype=np.float64) * (np.pi * 6.0 / TABLE)) ** 8).astype(np.float32)
@@ -96,8 +101,13 @@ _PUFF = (np.cos(np.arange(TABLE, dtype=np.float64) * (np.pi * 6.0 / TABLE)) ** 8
 def _harmonic_weights(kind: str) -> np.ndarray:
     """Base loudness of each harmonic of the engine cycle (index k = k-th harmonic)."""
     w = np.zeros(_K.size, dtype=np.float32)
-    if kind == "buggy":
-        for h, a in ((6, 1.0), (12, 0.45), (18, 0.25), (24, 0.12), (36, 0.06)):   # motor + inverter
+    if kind == "buggy":              # wheels and suspension thumping: low orders only
+        w[1:25] = 0.05
+        for h, a in ((2, 0.3), (3, 0.6), (6, 1.0), (9, 0.4), (12, 0.2)):
+            w[h] = a
+        return w
+    if kind == "dome":               # mains-like hum of fans and pumps, with a little of its harmonics
+        for h, a in ((3, 0.15), (6, 1.0), (12, 0.6), (18, 0.25)):
             w[h] = a
         return w
     w[1:] = 0.10                       # every order a little: the uneven, rough part
@@ -166,7 +176,9 @@ class Voice:
         sp = self.spec
         self.t += dt
         if self.kind == "buggy":
-            return 150.0 + v * 95.0              # the motor's 'rpm': its tone is rpm / 20
+            return 500.0 + v * 30.0              # wheel 'rpm': its main thump is rpm / 20 (~115 Hz flat out)
+        if self.kind == "dome":
+            return 1200.0 * (1.0 + 0.01 * math.sin(self.t * 0.3))        # 60 Hz, drifting a hair
         if phase == "g":                         # on the grid: idling, the odd blip of the throttle
             if self.rng.random() < dt * 0.3:
                 self.blip = 1.0
@@ -210,16 +222,22 @@ class Voice:
         rpm0, rpm1 = self.rpm, self._engine(v, accel, phase, dt) * (1.0 + self.rough) * (0.97 if lifting else 1.0)
         self.rpm = rpm1
         r = math.sqrt(lx * lx + ly * ly + SEAT_H * SEAT_H)
-        dop = C_SOUND / (C_SOUND + max(-0.8 * C_SOUND, (lx * vx + ly * vy) / r))
+        ground = self.kind in GROUND_KINDS
+        # through the ground sound runs at km/s: no Doppler to speak of
+        dop = 1.0 if ground else C_SOUND / (C_SOUND + max(-0.8 * C_SOUND, (lx * vx + ly * vy) / r))
         f0, f1 = rpm0 / 120.0 * self.dop, rpm1 / 120.0 * dop
         self.dop = dop
         sp = self.spec
         thr = self.throttle
         g = sp["gain"] * fade / (1.0 + r / NEAR_M) ** DIST_EXP
+        if ground:
+            g /= (1.0 + r / GROUND_NEAR_M) ** 0.8
+            if self.kind == "buggy":
+                g *= min(1.0, v / 45.0) ** 1.3             # a standing buggy makes no rumble; a fast one most
         g *= (OFF_GAIN + (1 - OFF_GAIN) * thr) * (1.0 + 0.4 * self.blip) * (1.0 - SHIFT_CUT * self.cut) * (1.0 + self.rough_g)
         if sp["redline"]:
             g *= 0.45 + 0.55 * min(1.0, rpm1 / self.redline)              # revving harder = louder
-        pan = 0.5 + 0.46 * max(-1.0, min(1.0, lx / r))
+        pan = 0.5 + (0.25 if ground else 0.46) * max(-1.0, min(1.0, lx / r))   # (felt through the body: vaguer)
         gl0, gr0 = self.gl, self.gr
         self.gl, self.gr = g * math.cos(pan * math.pi / 2), g * math.sin(pan * math.pi / 2)
         self.crack = self.cut
@@ -319,6 +337,7 @@ class Bank:
             c = _PUFF.take(i)                                           # cos^8: a puff per firing
             at = np.array([vo.noise_at for vo, _ in rows])
             near = (np.exp(-dist / RASP_NEAR_M) * bright).astype(np.float32)[:, None]
+            near *= np.array([vo.kind not in GROUND_KINDS for vo, _ in rows], dtype=np.float32)[:, None]   # (ground: rumble only)
             nb = self.win_b[at]
             nd = self.win_d[at]
             c *= rasp[:, None]

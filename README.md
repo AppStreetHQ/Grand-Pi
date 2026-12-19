@@ -53,7 +53,7 @@ beside a slow corner's exit, or give a lap distance in metres) (`formulazero/aud
 every car's engine is synthesised live (no samples), with its own 8-speed gearbox, Doppler shift
 from its speed towards or away from the seat, stereo position, distance loss (far cars are a duller
 hum) and a slap-back echo off the stand roof. Grid idle and throttle blips, revs held for the lights,
-the launch. The Safety Car is a lower flat-six; the Moon buggies whine (electric).
+the launch. The Safety Car is a lower flat-six. On the Moon (no air) only a low ground-borne rumble as buggies pass, felt through the stand, and the spectator dome's faint hum.
 It runs as its own process (like PicoTank's sound) and plays through `aplay` (alsa-utils: HDMI on the
 Pi), or pygame's mixer on a Mac. Needs numpy. `--no-sound` turns it off; `--sound-device` picks an ALSA
 device. `python -m formulazero sound --wav race.wav --track neon-strip --seconds 60` writes what the
