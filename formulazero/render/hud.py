@@ -328,6 +328,8 @@ class Hud:
             c.circle((0, 0, 0), (hx, m), 2.7, 1)
             if r.get("damaged"):
                 c.rect((255, 150, 40), (hx + 4.6, y + 4, 1.5, 5))   # damage marker
+            if r.get("pits"):                                       # pit stops made, in grey
+                c.text("small", str(r["pits"]), (150, 150, 180), (min(hx + 7.4, X + 52.5), y), mid=m)
             if mv and race.t - mv[1] < ARROW_S:
                 ax = X + 57
                 if mv[0] > 0:
