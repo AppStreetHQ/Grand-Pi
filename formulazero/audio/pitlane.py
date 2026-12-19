@@ -24,8 +24,10 @@ from .engine import DIST_EXP, NEAR_M, RATE, SEAT_H
 
 GUN_GAIN = 0.55                  # a gun at the seat's distance from a passing car, against an engine's 1.0
 GUN_HZ = (1050.0, 1350.0)        # the air motor's whine, lowest / highest gun
-HAMMER_HZ = (26.0, 34.0)         # hammer blows per second
-OFF_S, ON_S = 0.30, 0.32         # a gun's burst, nut off / on
+HAMMER_HZ = (40.0, 52.0)         # hammer blows per second (was 26-34: Nige wants it frenetic)
+OFF_S, ON_S = 0.22, 0.24         # a gun's burst, nut off / on (was 0.30 / 0.32)
+TAP_S = 0.07                     # ...then a quick double-tap of the trigger to be sure the nut is home
+WHEEL_GAIN = 0.45                # wheels clattering off and on, between the guns
 RETRY_EVERY_S, RETRY_S = 0.55, 0.40   # a stuck nut: the gun goes at it again this often, this long
 JACK_GAIN = 0.8
 GUN_STAGGER_S = 0.12             # first gun to last, nut off and on again (0.42 was too slow: Nige)
@@ -55,8 +57,15 @@ def plan(key: str, clean: float, total: float, nose: bool = False, wheels: int =
                 k += 1
             off += stuck
             on += stuck
-        out.append((off, OFF_S + 0.08 * _u(key, g + 8), "off", g))
-        out.append((max(on, off + OFF_S + 0.4), ON_S, "on", g))
+        d_off = OFF_S + 0.06 * _u(key, g + 8)
+        on = max(on, off + d_off + 0.4)
+        out.append((off, d_off, "off", g))
+        out.append((off + d_off + 0.08 + 0.06 * _u(key, g + 12), 0.08, "wheel", g))    # old wheel pulled off
+        out.append((on - 0.16 - 0.05 * _u(key, g + 16), 0.08, "wheel", g))            # new one slammed on
+        out.append((on, ON_S, "on", g))
+        out.append((on + ON_S + 0.04, TAP_S, "tap", g))
+        if _u(key, g + 24) < 0.5:
+            out.append((on + ON_S + 0.04 + TAP_S + 0.04, TAP_S, "tap", g))
     out.append((total - 0.12, 0.25, "jack", -1))
     return out
 
@@ -108,6 +117,11 @@ class PitLane:
     def _burst(self, key: str, what: str, g: int, tau: np.ndarray, dur: float, on: np.ndarray) -> np.ndarray:
         tau = np.where(on, tau, 0.0)
         x = tau / dur                                           # 0..1 through the burst
+        if what == "wheel":                                     # a wheel hitting the hub: a short clunk
+            env = np.exp(-tau / 0.025) * on
+            idx = ((tau + 0.21 * g) * RATE).astype(np.int64) % self.noise.size
+            clunk = np.sin(2 * np.pi * (180.0 + 60.0 * _u(key, 50 + g)) * tau) + 0.6 * self.noise[idx]
+            return (WHEEL_GAIN * env * clunk).astype(np.float32)
         if what == "jack":                                      # the car dropped off its jacks: a thump
             env = np.exp(-tau / 0.05) * on
             thump = np.sin(2 * np.pi * 70.0 * tau) + 0.4 * np.sin(2 * np.pi * 140.0 * tau)
@@ -120,6 +134,8 @@ class PitLane:
             glide, blows = 0.35, np.clip(1.4 - 1.6 * x, 0.15, 1.0)
         elif what == "on":           # the motor spins the nut down, then the blows bite
             glide, blows = -0.18, np.clip(0.3 + 1.2 * x, 0.3, 1.0)
+        elif what == "tap":          # a quick re-tap: all blows, the nut already tight
+            glide, blows = 0.0, np.ones_like(x)
         else:                        # stuck: hammering, the motor labouring, nothing gives
             glide, blows = -0.08, np.ones_like(x)
         # the motor: pitch gliding linearly over the burst (phase in closed form, so no state)
