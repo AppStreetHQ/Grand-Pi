@@ -44,7 +44,8 @@ FUEL_PACE_PER_KG = 0.00030     # speed factor lost per kg of fuel
 # would gain more over the laps left than the stop costs.
 TYRE_LIFE_LAPS = 15.0          # laps an average driver gets out of a set before the cliff
 TYRE_DEG = 0.020               # speed factor lost per unit of wear
-TYRE_CLIFF = 0.12              # x (wear - 1)^2 on top, past the set's life (was 0.20: Nige, softer)
+TYRE_CLIFF = 0.20              # x (wear - 1)^2 on top, past the set's life (0.12 for a while: stops did not pay)
+TYRE_GRIP_GAP = 1.0            # x the tyre loss: counted as a corner-speed deficit when following (attacks)
 TYRE_CLIFF_FEAR = 2.5          # the pit wall plans as if the cliff were this much steeper (nobody wants
                                # to find out how hard it drops), so they stop ahead of it
 TYRE_STYLE = (0.88, 1.12)      # wear rate of the gentlest / most aggressive driver...
@@ -414,11 +415,13 @@ class Race:
 
     @staticmethod
     def _corner_factor(c: CarState) -> float:
-        # a typical corner: between the slow- and fast-corner effect of floor damage
-        return 1.0 - WING_SPEED * c.wing - BODY_SPEED[0] * c.body * (1 + BODY_SLOW_CORNER) / 2
+        # a typical corner: between the slow- and fast-corner effect of floor damage, and the
+        # grip the tyres have left (a car on fresh tyres can follow through the turns and attack)
+        return (1.0 - WING_SPEED * c.wing - BODY_SPEED[0] * c.body * (1 + BODY_SLOW_CORNER) / 2
+                - TYRE_GRIP_GAP * tyre_loss(c.tyre))
 
     def _slower(self, a: CarState, c: CarState) -> float:
-        """How much slower through the corners a is than c because of damage (0 = no worse)."""
+        """How much slower through the corners a is than c because of damage or worn tyres (0 = no worse)."""
         return max(0.0, self._corner_factor(c) - self._corner_factor(a))
 
     def _under_pressure(self, c: CarState) -> bool:
