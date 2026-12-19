@@ -42,7 +42,7 @@
         <thead><tr>
           <th class="r">Pos</th><th></th><th>Driver</th><th class="hide-s">Team</th>
           <th class="r" id="gaphead">Gap</th><th class="r hide-s">Last</th><th class="r">Best</th>
-          <th class="c">Sectors</th><th class="r hide-s">Laps</th>
+          <th class="c">Sectors</th><th class="r">Pits</th><th class="r hide-s">Laps</th>
         </tr></thead>
         <tbody id="rows"><tr><td colspan="9" class="empty">No race running. <a href="/race">Start one</a>.</td></tr></tbody>
       </table>
@@ -111,6 +111,7 @@ function render(s) {
       <td class="r num hide-s">${FZ.lap(r.last_lap)}</td>
       <td class="r num ${r.fastest ? "best" : ""}">${FZ.lap(r.best_lap)}</td>
       <td class="c"><span class="secs">${secs}</span></td>
+      <td class="r num">${r.pits || 0}</td>
       <td class="r num hide-s">${r.laps}</td></tr>`;
   }).join("");
 

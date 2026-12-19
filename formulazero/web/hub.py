@@ -46,7 +46,7 @@ def snapshot(race: Race, phase: str, paused: bool = False, speed: float = 1.0, e
             status={RUNNING: "running", FINISHED: "finished", DNF: "out"}.get(r["status"], str(r["status"])),
             laps=r["laps"], gap=r["gap"], interval=r["interval"], laps_down=r["laps_down"],
             last_lap=r["last_lap"], best_lap=r["best_lap"], fastest=r["fastest"],
-            sectors=sector_states(race, c), dnf_reason=r["dnf_reason"], pit=bool(r["pit"]),
+            sectors=sector_states(race, c), dnf_reason=r["dnf_reason"], pit=bool(r["pit"]), pits=c.pits,
             damaged=r["damaged"],
             points=0))
     if race.finished:
