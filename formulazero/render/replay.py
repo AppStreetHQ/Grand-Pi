@@ -21,6 +21,10 @@ BEFORE_S, AFTER_S = 2.5, 1.5    # replay window around the hit (race seconds)
 REPLAY_RATE = 0.4        # replay speed (race seconds per real second): slow motion
 ZOOM = 2.6
 BOX_W, BOX_H = 112, 64   # inset size (world px)
+ACTION_GAP_S = 40.0      # overtakes/spins: at most one replay per this many race seconds
+ACTION_TOP = 5           # passes for these positions (and up) get a replay
+PASS_WINDOW = (4.5, 0.5) # an overtake is confirmed a couple of seconds after the move: replay before
+SPIN_WINDOW = (1.5, 2.5)
 KEEP_S = 10.0            # race seconds of poses kept
 
 
@@ -52,6 +56,8 @@ class Incidents:
         self.frames: deque = deque()          # (race_t, [(key, x, y, heading)])
         self.bursts: list[tuple[float, float, float]] = []   # (race_t, x, y) in world px
         self.pending: list[float] = []        # contact times waiting for a replay
+        self.action: tuple | None = None      # (t0, t1, car numbers): a pass or spin waiting for one
+        self.action_at = -1e9                 # when the last pass/spin replay was taken
         self.replay: dict | None = None
         self.seen = 0
         self.boxes = self._boxes(track_points, avoid)
@@ -84,6 +90,16 @@ class Incidents:
         # new contacts: a burst between the two cars, and a replay to come
         where = {p[0]: (p[1], p[2]) for p in poses}
         for e in events[self.seen:]:
+            if e.kind in ("overtake", "spin") and self.action is None and e.t - self.action_at >= ACTION_GAP_S:
+                if e.kind == "spin":
+                    self.action = (e.t - SPIN_WINDOW[0], e.t + SPIN_WINDOW[1], e.cars)
+                else:
+                    try:
+                        pos = int(e.text.split(" FOR P")[1].split()[0])
+                    except (IndexError, ValueError):
+                        pos = 99
+                    if pos <= ACTION_TOP:
+                        self.action = (e.t - PASS_WINDOW[0], e.t + PASS_WINDOW[1], e.cars)
             if e.kind != "contact":
                 continue
             pts = [where[n] for n in e.cars if n in where]
@@ -102,6 +118,19 @@ class Incidents:
             if b is not None:
                 self.replay = dict(tc=tc, t0=tc - BEFORE_S, t1=tc + AFTER_S, cx=b[1], cy=b[2],
                                    started=None, box=self.boxes[0][:2])
+        a = self.action
+        if a and (self.pending or race_t > a[1] + 3.0):
+            self.action = None                    # a crash comes first; or it's old news
+        elif a and self.replay is None and race_t >= a[1]:
+            # centre on the cars half way through the move
+            f = self.frame_at((a[0] + a[1]) / 2)
+            pts = [(p[1], p[2]) for p in (f[1] if f else []) if p[0] in a[2]]
+            self.action = None
+            if pts:
+                self.action_at = race_t
+                self.replay = dict(tc=-1e9, t0=a[0], t1=a[1], cx=sum(p[0] for p in pts) / len(pts),
+                                   cy=sum(p[1] for p in pts) / len(pts), started=None,
+                                   box=self.boxes[0][:2])
 
     # ------------------------------------------------------------------ playback
     def replay_time(self, now_real: float) -> float | None:
