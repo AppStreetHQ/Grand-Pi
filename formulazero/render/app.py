@@ -27,7 +27,7 @@ from pygame._sdl2 import video
 from ..sim.entities import default_entries
 from ..sim.race import DNF, RUNNING, Race
 from ..sim.track import load_track
-from . import standings
+from . import hotspot, standings
 from .canvas import Canvas, reset as canvas_reset
 from .hud import Fonts, Hud
 from .sprites import buggy_hires_pixel, car_hires_pixel, make_car_hires, sb_hires_pixel, sc_hires_pixel
@@ -431,6 +431,10 @@ class Display:
                         lambda c: standings.draw(c, self.champ, hud.accent, nxt_name), opaque=True)
         elif race.finished:
             self._layer("results", race.seed, hud.results_rect(), hud.results)
+        mon = hotspot.MONITOR
+        if mon is not None and mon.showing():         # friends' night: how to join, until someone does
+            self._layer("hotspot", mon.cfg["url"], hotspot.rect(TRACK_W),
+                        lambda c: hotspot.draw(c, mon, TRACK_W, hud.accent))
 
 
 def _scale_for(size: tuple[int, int]) -> float:
@@ -474,11 +478,13 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
         link = SoundLink(sound_device, sound_workers)
     fps_font = Fonts().small
     hub = web = None
+    hotspot.MONITOR = hotspot.Monitor()
     if web_port:
         from ..web.hub import Hub
         from ..web import server
         hub = Hub()
         hub.season = season or "season-1"
+        hub.visitor = hotspot.MONITOR.web_request
         web = server.start(hub, web_port)
     # Frame pacing: a plain clock cap. present() waits for vblank where there is one (KMS/DRM
     # queues the page flip and blocks on the next frame instead), so finer tricks misfire on the

@@ -80,6 +80,7 @@ class Hub:
         self._last_publish = 0.0
         self.season = "season-1"       # the championship the pages show and "next round" continues
         self.closed = False
+        self.visitor = None            # called with each web visitor's IP (the display's hotspot panel)
 
     # ---- race loop side
     def due(self) -> bool:

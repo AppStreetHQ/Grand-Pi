@@ -99,7 +99,12 @@ def make_handler(hub: Hub):
         def do_HEAD(self):
             self.do_GET()
 
+        def _seen(self):
+            if hub.visitor is not None:
+                hub.visitor(self.client_address[0])
+
         def do_GET(self):
+            self._seen()
             path = self.path.split("?", 1)[0]
             try:
                 if path in PAGES:
@@ -124,6 +129,7 @@ def make_handler(hub: Hub):
                 pass
 
         def do_POST(self):
+            self._seen()
             path = self.path.split("?", 1)[0]
             body = self._body()
             if path == "/api/race":
