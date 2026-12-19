@@ -54,7 +54,9 @@ TYRE_TEAM = (1.03, 0.97)       # ...x the car: least / most mechanical grip (les
 TYRE_DIRTY = 1.15              # x in dirty air (sliding behind another car)
 TYRE_FIGHT = 1.6               # x while attacking or defending (late braking, off line)
 TYRE_SLOW = 0.30               # x behind the Safety Car / under VSC
-TYRE_SC_FACTOR = 0.6           # (control.pit_factor under SC/VSC)
+PIT_V = 22.2                   # pit lane speed limit (m/s, 80 km/h): a stop costs what it costs against
+                               # the field's pace, so under a Safety Car it emerges cheaper
+SC_FIELD_PACE = 0.65           # the pit wall's guess at the field's pace behind the SC (planning only)
 TYRE_MARGIN_S = (0.5, 4.0)     # a team only stops if it gains at least this much (bold ... cautious)
 UNDERCUT_GAP_S = 2.0           # within this of the car ahead (on old tyres too), try to jump it by stopping first...
 SC_WINDOW = 0.45               # under the SC, a car with at least this much wear...
@@ -152,7 +154,8 @@ DAMAGE_DEFEND = 1.5            # x damage: a damaged car can't place itself to c
 WING_PIT = 0.25                # front wing damage at which the team calls the car in for a new nose
 BODY_RETIRE = 0.80             # floor/suspension damage that ends the race on the spot
 BODY_FAIL = 0.20               # x body^2: chance per lap that damage finishes the car later
-PIT_LOSS_S = 20.0              # time lost driving through the pit lane (track.json pit_lane.loss_s)
+PIT_LOSS_S = 20.0              # time lost driving through the pit lane at racing pace (track.json pit_lane.loss_s):
+                               # sets the lane's length
 NOSE_S = (6.0, 10.0)           # stationary time for a nose change (fresh tyres fitted too)
 HAZARD_S = 1.25                 # cars closer than this behind a spin or crash must avoid it
 HAZARD_HIT = 0.45              # chance of hitting it from right behind (less with gap and composure)
@@ -252,6 +255,7 @@ class CarState:
     pits: int = 0
     pit_for: str = ""              # why it is coming in / in: "nose" or "tyres"
     pit_stop: tuple | None = None  # (stationary from, to, clean-stop length) during a stop
+    pit_in: tuple = (0.0, 0.0)     # (distance, race t) it entered the pit lane
     stuck_said: bool = False
     tyre: float = 0.0              # wear on the current set (1.0 = its life)
     tyre_laps: int = 0             # laps on the current set
@@ -338,6 +342,10 @@ class Race:
         self._first_arrival: list[float] = [math.inf] * int((self.laps + 1) * L / GAP_BIN_M + 10)
         self._by_num = {c.number: c for c in self.cars}
         ref = reference_profile(list(profiles.values()))
+        from .physics import lap_time
+        self._v_lap = L / lap_time(ref)                      # average racing speed round the lap
+        loss = (track.pit_lane or {}).get("loss_s", PIT_LOSS_S)
+        self._lane_m = min(0.4 * L, loss / (1.0 / PIT_V - 1.0 / self._v_lap))   # pit lane, entry to exit
         self.zones, self._zmap = find_zones(ref)
         for z in self.zones:                     # name braking zones after the turn they lead into
             z.name = track.corner_at(z.apex_i) or z.name
@@ -803,20 +811,20 @@ class Race:
             if not c.in_pit:
                 continue
             t0, t1, clean = c.pit_stop
-            if self.control.neutralised and not (t0 <= self.t < t1):
-                # driving the pit lane while the field crawls behind the Safety Car: the lane costs
-                # far less against the field, so the car gets through it sooner
-                gain = dt * (1.0 / TYRE_SC_FACTOR - 1.0)
-                c.pit_until -= gain
-                if self.t < t0:
-                    t0, t1 = max(self.t, t0 - gain), t1 - (t0 - max(self.t, t0 - gain))
-                    c.pit_stop = (t0, t1, clean)
+            # driving down the pit lane at the limit, stopped in the box, then out along the lane
+            s_in, t_in = c.pit_in
+            half = self._lane_m / 2
+            s_new = s_in + min(half, PIT_V * (self.t - t_in)) + max(0.0, min(half, PIT_V * (self.t - t1)))
+            c.v = 0.0 if t0 <= self.t < t1 else PIT_V
+            if s_new > c.s:
+                s_old, c.s = c.s, s_new
+                self._cross_lines(c, s_old, s_new, t_prev)       # sector times through the lane
             if not c.stuck_said and t1 - t0 > clean + 0.5 and self.t >= t0 + clean + 0.5:
                 c.stuck_said = True             # the stop has gone long: everyone can see why
                 self.emit("stuck", f"STUCK WHEEL! {c.code} IS STILL IN THE BOX", (c.number,))
             if self.t >= c.pit_until:
                 c.pit_until = c.pit_stop = None
-                c.v = 25.0                      # out of the pit lane
+                c.v = PIT_V                     # out of the pit lane
                 c.lateral = self._line_at(c.s)
                 self.emit("pitout", f"{c.code} REJOINS IN P{self.order().index(c) + 1} AFTER A {t1 - t0:.1f} S STOP",
                           (c.number,))
@@ -1025,8 +1033,9 @@ class Race:
         nose = c.pit_for == "nose"
         clean = c.rng.uniform(*(NOSE_S if nose else TYRE_STOP_S))
         stuck = c.rng.uniform(*STUCK_S) if c.rng.random() < STUCK_P else 0.0
-        lane = pit.get("loss_s", PIT_LOSS_S)          # (cheaper while the field is neutralised: see step)
-        t0 = tc + lane / 2
+        half = self._lane_m / 2 / PIT_V                 # seconds down the lane to the box (and from it to the exit)
+        c.pit_in = (math.floor(c.s / self.track.length + 1e-9) * self.track.length, tc)
+        t0 = tc + half
         # double-stacked: a team-mate already in the box, so this car queues behind until it's away
         mate = max((m.pit_stop[1] for m in self.cars if m is not c and m.in_pit and m.pit_stop
                     and m.entry.team.id == c.entry.team.id and m.pit_stop[1] > t0), default=None)
@@ -1035,12 +1044,12 @@ class Race:
             self.emit("stack", f"DOUBLE STACK! {c.code} QUEUES BEHIND THEIR TEAM-MATE", (c.number,))
         c.pit_stop = (t0, t0 + clean + stuck, clean)
         self._pit_log[c.number] = (tc, self._pos.get(c.number, 0))
-        c.pit_until = t0 + clean + stuck + lane / 2
+        c.pit_until = t0 + clean + stuck + half
         if nose:
             c.wing = 0.0
         c.tyre, c.tyre_laps, c.stuck_said = 0.0, 0, False
         c.pit_due, c.pits = False, c.pits + 1
-        c.v, c.manoeuvre, c.error_until, c.off = 0.0, None, 0.0, False
+        c.v, c.manoeuvre, c.error_until, c.off = PIT_V, None, 0.0, False
         self.emit("pit", f"{c.code} PITS FOR A NEW NOSE AND TYRES" if nose else f"{c.code} PITS FOR FRESH TYRES",
                   (c.number,))
 
@@ -1066,7 +1075,9 @@ class Race:
         # it nears the pit entry), 1 = box at the end of the next lap, ...
         plans = {j: run(w, r, j) + green + run(0.0, r_new, n - j) for j in range(1, n)}
         if self.control.neutralised and c.tyre >= SC_WINDOW:
-            plans[0] = green - (1 - TYRE_SC_FACTOR) * (self.track.pit_lane or {}).get("loss_s", PIT_LOSS_S) + run(0.0, r_new, n)
+            # the lane at the limit against a field crawling behind the SC: the pit wall's estimate
+            sc_lane = self._lane_m * (1.0 / PIT_V - 1.0 / (self._v_lap * SC_FIELD_PACE))
+            plans[0] = green - (self.track.pit_lane or {}).get("loss_s", PIT_LOSS_S) + sc_lane + run(0.0, r_new, n)
         if 0 in plans and plans[0] < stay \
                 and plans[0] <= min(plans[k] for k in plans if k) + SC_EAGER_S:
             return True                               # a cheap stop under the Safety Car: take it

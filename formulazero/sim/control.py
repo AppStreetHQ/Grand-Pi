@@ -157,10 +157,6 @@ class RaceControl:
             return SC_CHASE if c.number in self._chasing else SC_CATCH
         return YELLOW_LIFT if self.race.t < self.yellow_until[self._smap[i]] else 1.0
 
-    def pit_factor(self) -> float:
-        """Pit stops are cheaper when the field is going slowly."""
-        return 0.6 if self.neutralised else 1.0
-
     # ---------------------------------------------------------------- events
     def incident(self, c: "CarState", kind: str) -> None:
         race = self.race
