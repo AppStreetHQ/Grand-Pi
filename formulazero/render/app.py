@@ -43,6 +43,7 @@ PRE_GRID_S = 2.0       # show the grid before the lights
 LIGHT_STEP_S = 1.0     # one red light per second
 RESULTS_S = 30.0       # how long the results stay up in --loop / --season mode
 STANDINGS_S = 30.0     # then the championship standings (season mode)
+SKIP_HZ = 25           # sim rate while a race is skipped (as batch runs; the display races at 50)
 HUD_HZ = 15            # the pixel HUD is redrawn and re-uploaded this often
 HEADING_TAU_S = 0.08   # drawn heading eases towards the path direction (no angle flicker)
 PATH_DS = 3.0          # metres either side of a car used to find its path direction
@@ -241,8 +242,8 @@ class Display:
                 self.champ.record(race)
                 self.recorded = True
             return
-        if self.skipping:                  # "skip": race on flat out, a slice of each frame, so the screen keeps going
-            until = time.perf_counter() + 0.2
+        if self.skipping:                  # "skip": race on flat out, ~1 s at a time (the screen is a still card)
+            until = time.perf_counter() + 1.0
             while not race.finished and time.perf_counter() < until:
                 race.step()
             return
@@ -263,6 +264,7 @@ class Display:
         """Finish the race now (it still counts for the championship), straight to the result."""
         self.phase_t = max(self.phase_t, PRE_GRID_S + 5 * LIGHT_STEP_S + 0.6)
         self.skipping = True
+        self.race.dt = max(self.race.dt, 1.0 / SKIP_HZ)    # half the steps, as the batch runs use
 
     # ------------------------------------------------------------------ drawing
     def draw(self, now_real: float, out_size: tuple[int, int]):
@@ -272,6 +274,12 @@ class Display:
         oy = (out_size[1] - H * k) / 2
         r.draw_color = (0, 0, 0, 255)
         r.clear()
+        if self.skipping and not race.finished:      # nothing to see: only the "simulating" card
+            self.hud_order = []
+            self._layer("skipping", race.leader_lap(), (0, 0, W, H), lambda c: self._skip_screen(c, race), opaque=True)
+            tex = self.layers["skipping"][1]
+            tex.draw(dstrect=pygame.FRect(ox, oy, tex.width, tex.height))
+            return
         self.bg_tex.draw(dstrect=pygame.FRect(ox, oy, W * k, H * k))
 
         def box(x, y, w, h, col):
