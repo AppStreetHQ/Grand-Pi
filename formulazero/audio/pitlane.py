@@ -28,7 +28,7 @@ HAMMER_HZ = (26.0, 34.0)         # hammer blows per second
 OFF_S, ON_S = 0.30, 0.32         # a gun's burst, nut off / on
 RETRY_EVERY_S, RETRY_S = 0.55, 0.40   # a stuck nut: the gun goes at it again this often, this long
 JACK_GAIN = 0.8
-GUN_STAGGER_S = 0.42             # first gun to last, nut off and on again
+GUN_STAGGER_S = 0.12             # first gun to last, nut off and on again (0.42 was too slow: Nige)
 
 
 def _u(key: str, i: int) -> float:
@@ -46,8 +46,8 @@ def plan(key: str, clean: float, total: float, nose: bool = False, wheels: int =
     step = GUN_STAGGER_S / max(1, wheels - 1)
     for g in range(wheels):
         rank = order.index(g)
-        off = 0.08 + rank * step + 0.05 * _u(key, g)
-        on = clean - 0.95 + rank * step * 0.93 + 0.05 * _u(key, g + 4)
+        off = 0.10 + rank * step + 0.03 * _u(key, g)
+        on = clean - 0.75 + rank * step * 0.93 + 0.03 * _u(key, g + 4)
         if g == bad:
             k = 0
             while off + k * RETRY_EVERY_S < off + stuck - 0.2:
