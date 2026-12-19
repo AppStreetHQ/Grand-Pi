@@ -30,7 +30,7 @@ from .hub import Hub
 STATIC = Path(__file__).parent / "static"
 PAGES = {"/": "live.html", "/live": "live.html", "/championship": "championship.html", "/race": "race.html",
          "/setup": "setup.html", "/wifi": "wifi.html"}
-ACTIONS = {"pause", "resume", "faster", "slower", "rewind", "next_round"}
+ACTIONS = {"pause", "resume", "faster", "slower", "rewind", "next_round", "skip"}
 
 _track_cache: dict[str, dict] = {}
 

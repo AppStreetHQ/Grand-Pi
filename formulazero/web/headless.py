@@ -52,6 +52,9 @@ class Runner:
             back = self.rewinder.back(self.race)
             if back is not None:
                 self.race = back
+        elif c == "skip" and self.race is not None:
+            self.wait = 0
+            self.race.run()
         elif c == "faster":
             self.speed = min(64.0, self.speed * 2)
         elif c == "slower":

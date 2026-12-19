@@ -131,6 +131,7 @@ class Display:
         self.layers = {}
         self.hud_at = -1.0
         self.recorded = False
+        self.skipping = False
         self.standings_at = None    # season mode: when the standings screen went up
         self.phase_t = 0.0          # real seconds spent in pre-race
         self.finished_at = None
@@ -240,10 +241,20 @@ class Display:
                 self.champ.record(race)
                 self.recorded = True
             return
+        if self.skipping:                  # "skip": race on flat out, a slice of each frame, so the screen keeps going
+            until = time.perf_counter() + 0.2
+            while not race.finished and time.perf_counter() < until:
+                race.step()
+            return
         target = race.t + real_dt * self.speed
         while race.t < target and not race.finished:
             self.rewinder.note(race)
             race.step()
+
+    def skip(self):
+        """Finish the race now (it still counts for the championship), straight to the result."""
+        self.phase_t = max(self.phase_t, PRE_GRID_S + 5 * LIGHT_STEP_S + 0.6)
+        self.skipping = True
 
     # ------------------------------------------------------------------ drawing
     def draw(self, now_real: float, out_size: tuple[int, int]):
@@ -532,6 +543,9 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                     paused = False
                 elif cmd["cmd"] == "rewind":
                     d.rewind(time.monotonic())
+                elif cmd["cmd"] == "skip":
+                    d.skip()
+                    paused = False
                 elif cmd["cmd"] == "faster":
                     d.speed = min(64.0, d.speed * 2)
                 elif cmd["cmd"] == "slower":

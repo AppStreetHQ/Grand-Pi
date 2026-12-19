@@ -57,8 +57,9 @@ def test_pages_and_api(tmp_path, monkeypatch):
         assert _post(port, "/api/race", {"track": "harbour", "laps": 5, "seed": "7"})[0] == 200
         assert _post(port, "/api/control", {"action": "next_round"})[0] == 200
         assert _post(port, "/api/control", {"action": "explode"})[0] == 400
+        assert _post(port, "/api/control", {"action": "skip"})[0] == 200
         assert hub.commands() == [dict(cmd="start", track="harbour", laps=5, seed=7, grid="quali"),
-                                  dict(cmd="next_round")]
+                                  dict(cmd="next_round"), dict(cmd="skip")]
     finally:
         web.stop()
 
