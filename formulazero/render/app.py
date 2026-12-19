@@ -176,11 +176,13 @@ class Display:
             min(self.bays, key=lambda b: min((b[0] - s) % L, (s - b[0]) % L))
         n = sum(1 for p in self.parked.values() if p[3] == bay[0])
         _, x, y, hd = bay
-        # three slots along the bay (it's 14 px across); a 4th car on stacks on the first ones
-        along = (0, 1, -1)[n % 3] * 5
-        x += math.cos(hd) * along
-        y += math.sin(hd) * along
-        return x, y, hd + 0.5, bay[0]
+        # three slots side by side, like cars parked in echelon (the bay is 14 px across); a 4th
+        # car on stacks on the first ones
+        side = (0, 1, -1)[n % 3] * 4.6
+        ch = hd + 0.5                                # parked angled off the track
+        x -= math.sin(ch) * side
+        y += math.cos(ch) * side
+        return x, y, ch, bay[0]
 
     def _flag_posts(self) -> list[tuple[int, int]]:
         """Screen position of each marshal sector's flag post: at the start of the sector (warning
