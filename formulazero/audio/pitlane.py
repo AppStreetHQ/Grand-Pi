@@ -11,6 +11,7 @@ its length; the sound process smooths that clock (see Grandstand) and asks for a
 
   (key, "guns" | "gunsn", team, lx, ly, elapsed, clean, total)
       gunsn: a nose change (the tyres go on during it, so the on-guns come late)
+      guns6 / gunsn6: the Moon's six-wheeled buggies: six guns
       clean: how long the stop would have been; total: how long it is (longer = a stuck wheel)
 """
 from __future__ import annotations
@@ -33,12 +34,12 @@ def _u(key: str, i: int) -> float:
     return (zlib.crc32(f"{key}/{i}".encode()) % 10007) / 10006.0
 
 
-def plan(key: str, clean: float, total: float, nose: bool = False) -> list[tuple]:
-    """The stop's sounds: (start s, length s, kind, gun 0-3) with kind off / on / stuck / jack."""
+def plan(key: str, clean: float, total: float, nose: bool = False, wheels: int = 4) -> list[tuple]:
+    """The stop's sounds: (start s, length s, kind, gun 0..wheels-1) with kind off / on / stuck / jack."""
     out = []
     stuck = max(0.0, total - clean)
-    bad = int(_u(key, 9) * 4) % 4 if stuck > 0.3 else -1
-    for g in range(4):
+    bad = int(_u(key, 9) * wheels) % wheels if stuck > 0.3 else -1
+    for g in range(wheels):
         off = 0.10 + 0.15 * _u(key, g)
         on = clean - 0.75 + 0.15 * _u(key, g + 4)
         if g == bad:
@@ -76,7 +77,7 @@ class PitLane:
             live.add(pk)
             pl = self.plans.get(pk)
             if pl is None:
-                pl = self.plans[pk] = plan(key, clean, total, kind == "gunsn")
+                pl = self.plans[pk] = plan(key, clean, total, kind.startswith("gunsn"), 6 if kind.endswith("6") else 4)
             t = el + tt                                         # seconds since the car stopped
             sig = np.zeros(n, dtype=np.float32)
             for start, dur, what, g in pl:
