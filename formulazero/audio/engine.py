@@ -45,16 +45,16 @@ RASP_NEAR_M = 120.0                # the exhaust's crackle is heard this close; 
 MASTER = 0.55
 
 # Variation knobs, each 0..1 (or more): 0 = off (every car the same in that respect), 1 = as
-# shipped in 12982d3. Nige liked the sound but wasn't sure about the variation, so each part can be
-# heard on its own. Override without editing, e.g. FZ_SOUND_VARY="lifts=0,wander=0.5" (display or
+# shipped in 12982d3. All 0 by default: Nige compared them and prefers the sound without (Dec 19);
+# kept for experiments. Override without editing, e.g. FZ_SOUND_VARY="lifts=0,wander=0.5" (display or
 # `fz sound`), or `fz sound --vary lifts=0`.
 VARY = {
-    "team_timbre": 1.0,   # each team's engine voice: formants, roughness (half/uneven orders), brightness, rasp, redline
-    "team_ratios": 1.0,   # each team's gearbox ratios (+-5%), so the same speed is a different pitch
-    "shift_points": 1.0,  # each driver's upshift point (94-99% of the redline), varied a little at every shift
-    "wander": 1.0,        # slow random drift of pitch (~1%) and loudness (~5%)
-    "lifts": 1.0,         # short lifts off the throttle now and then (about one every 17 s per car at 1)
-    "lateral": 1.0,       # cars heard where they are across the track (near or far side of the stand)
+    "team_timbre": 0.0,   # each team's engine voice: formants, roughness (half/uneven orders), brightness, rasp, redline
+    "team_ratios": 0.0,   # each team's gearbox ratios (+-5%), so the same speed is a different pitch
+    "shift_points": 0.0,  # each driver's upshift point (94-99% of the redline), varied a little at every shift
+    "wander": 0.0,        # slow random drift of pitch (~1%) and loudness (~5%)
+    "lifts": 0.0,         # short lifts off the throttle now and then (about one every 17 s per car at 1)
+    "lateral": 0.0,       # cars heard where they are across the track (near or far side of the stand)
 }
 
 
