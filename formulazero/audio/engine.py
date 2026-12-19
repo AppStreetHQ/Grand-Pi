@@ -81,6 +81,8 @@ class Voice:
         jit = rng.uniform(0.85, 1.18, 3)
         self.formants = [f * j for f, j in zip(sp["formant"], jit)]
         self.rasp = sp["rasp"] * rng.uniform(0.8, 1.25)
+        stretch = rng.uniform(0.95, 1.06)                               # each team's own gearbox ratios
+        self.gears = [r * stretch * rng.uniform(0.985, 1.015) for r in sp["gears"]]
         own = np.random.default_rng(zlib.crc32(key.encode()))           # ...but each driver is their own
         self.rng = own
         self.phase = float(own.uniform(0, 1))
@@ -98,6 +100,10 @@ class Voice:
         self.blip = 0.0                          # a throttle blip (downshift, or revving on the grid), fading
         self.cut = 0.0                           # an upshift's ignition cut, fading
         self.last = None
+        self.shift_at = own.uniform(0.94, 0.99)  # this driver's upshift point (redline fraction), varied each shift
+        self.rough = 0.0                         # slow random wander of pitch and loudness: no two fly-bys alike
+        self.rough_g = 0.0
+        self.lift = 0.0                          # a short lift off the throttle (traffic, a twitch, saving fuel)
 
     def _engine(self, v: float, accel: float, phase: str, dt: float) -> float:
         """Engine speed for this road speed (m/s) and acceleration, shifting gears as needed."""
@@ -111,13 +117,14 @@ class Voice:
             return sp["idle"] * (1.0 + 0.03 * math.sin(self.t * 5.0) + 0.9 * self.blip)
         if phase == "l":                         # lights on: holding the revs for the launch
             return self.hold * sp["redline"] * (1.0 + 0.05 * math.sin(self.t * self.wobble))
-        g = sp["gears"]
+        g = self.gears
         braking = accel < -2.0
         rpm = v * g[self.gear]
         if not braking:
-            while rpm > sp["redline"] * 0.975 and self.gear < len(g) - 1:
+            while rpm > sp["redline"] * self.shift_at and self.gear < len(g) - 1:
                 self.gear += 1
                 self.cut = 1.0
+                self.shift_at = min(0.995, max(0.92, self.shift_at + self.rng.normal(0, 0.015)))
                 rpm = v * g[self.gear]
         while self.gear > 0 and rpm < sp["redline"] * (0.62 if braking else 0.5):
             self.gear -= 1
@@ -134,9 +141,16 @@ class Voice:
         v = math.hypot(vx, vy)
         accel = 0.0 if self.v_prev is None or dt <= 0 else (v - self.v_prev) / dt
         self.v_prev = v
-        on = 1.0 if (accel > -2.0 or phase in "gl") else 0.0
+        # rough edges: pitch and loudness wander a little, and now and then a short lift
+        self.rough += -self.rough * dt / 0.6 + self.rng.normal(0, 0.012) * math.sqrt(dt / 0.05)
+        self.rough_g += -self.rough_g * dt / 0.4 + self.rng.normal(0, 0.05) * math.sqrt(dt / 0.05)
+        if phase == "r" and self.lift <= 0 and self.rng.random() < dt * 0.06:
+            self.lift = self.rng.uniform(0.15, 0.5)
+        lifting = self.lift > 0
+        self.lift -= dt
+        on = 1.0 if ((accel > -2.0 and not lifting) or phase in "gl") else 0.0
         self.throttle += (on - self.throttle) * 0.5
-        rpm0, rpm1 = self.rpm, self._engine(v, accel, phase, dt)
+        rpm0, rpm1 = self.rpm, self._engine(v, accel, phase, dt) * (1.0 + self.rough) * (0.97 if lifting else 1.0)
         self.rpm = rpm1
         r = math.sqrt(lx * lx + ly * ly + SEAT_H * SEAT_H)
         dop = C_SOUND / (C_SOUND + max(-0.8 * C_SOUND, (lx * vx + ly * vy) / r))
@@ -145,7 +159,7 @@ class Voice:
         sp = self.spec
         thr = self.throttle
         g = sp["gain"] * fade / (1.0 + r / NEAR_M) ** DIST_EXP
-        g *= (OFF_GAIN + (1 - OFF_GAIN) * thr) * (1.0 + 0.4 * self.blip) * (1.0 - 0.5 * self.cut)
+        g *= (OFF_GAIN + (1 - OFF_GAIN) * thr) * (1.0 + 0.4 * self.blip) * (1.0 - 0.5 * self.cut) * (1.0 + self.rough_g)
         if sp["redline"]:
             g *= 0.45 + 0.55 * min(1.0, rpm1 / sp["redline"])              # revving harder = louder
         pan = 0.5 + 0.46 * max(-1.0, min(1.0, lx / r))

@@ -56,6 +56,8 @@ def cars_heard(race, seat: Seat, show_finished_s: float = 4.0) -> list[tuple]:
         if c.status != RUNNING and not (c.status == "FIN" and race.t - (c.finish_time or 0) < show_finished_s):
             continue
         x, y, hd = tr.position(c.s)
+        off = c.lateral * tr.width_m / 2                  # where across the track: near or far side of the stand
+        x, y = x - math.sin(hd) * off, y + math.cos(hd) * off
         out.append((str(c.number), kind, c.entry.team.id) + seat.to_seat(x, y, c.v * math.cos(hd), c.v * math.sin(hd)))
     ctl = race.control
     if ctl.sc_leader is not None:
