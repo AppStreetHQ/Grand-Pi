@@ -54,6 +54,7 @@ WEAVE_DEV, WEAVE_HZ = 0.40, 0.5  # tyre-warming weave under SC/VSC: size, freque
 WEAVE_EVERY_S, WEAVE_FOR_S = 14.0, 6.0   # each car weaves for this long in every so often
 WEAVE_CURV = 1 / 250           # only where the track is fairly straight
 LANE_HOLD_MAX_S = 25.0         # race time by which everyone has left their grid lane
+OFF_SLIDE = 0.35               # sideways metres per metre travelled for a car sliding off
 SLIDE_MAX = 0.20               # sideways metres per metre travelled at most (~11 degrees)
 PASS_INSIDE, PASS_OUTSIDE = 0.55, 0.50   # where the two cars run through a corner pass
 # team orders: a driver stuck right behind a slower team-mate asks to be let by; the one ahead
@@ -186,6 +187,7 @@ class CarState:
     held: tuple | None = None      # (number of the car right ahead, race t since) for team orders
     asked_at: float = -math.inf    # last time this driver asked to be let past a team-mate
     let_by: tuple | None = None    # (team-mate number, until): told to let them through
+    off_to: float = 0.0            # where across the track a car that went off slides to
     form: float = 1.0              # the driver's day (qualifying): a touch quicker or slower
     hang_at: float = -math.inf     # when it last set up a switchback
     hang_to: float = -math.inf     # dropping back until this distance (the apex) for a switchback
@@ -426,7 +428,8 @@ class Race:
             self.emit("error", f"{c.code} RUNS WIDE AT {z.name}", (c.number,))
         elif x < OFF_X:
             c.error_until, c.error_factor, c.off = self.t + rng.uniform(1.5, 3.0), 0.50, True
-            c.lateral = 1.3 if rng.random() < 0.5 else -1.3
+            rng.random()                                    # (keeps the dice stream as it was)
+            c.off_to = -1.3 * self._inside(zi)              # slides off on the outside of the turn
             self.emit("error", f"{c.code} GOES OFF AT {z.name}", (c.number,))
             self.control.incident(c, "off")
         else:
@@ -437,7 +440,7 @@ class Race:
                 self._hazard(c, z.name)
                 return x
             c.error_until, c.error_factor, c.off = self.t + rng.uniform(4.0, 7.0), 0.12, True
-            c.lateral = 1.4 if rng.random() < 0.5 else -1.4
+            c.off_to = 1.4 if rng.random() < 0.5 else -1.4
             self.emit("spin", f"SPIN! {c.code} AT {z.name}", (c.number,))
             self.control.incident(c, "spin")
             self._hazard(c, z.name)
@@ -573,7 +576,7 @@ class Race:
             car.error_factor, car.off = (0.12, True) if spun else (0.6, False)
             car.manoeuvre = None
             if spun:
-                car.lateral = lat
+                car.off_to = lat
 
     def _damage(self, c: CarState, impact: float, hitter: bool) -> None:
         if c.status != RUNNING:
@@ -664,9 +667,15 @@ class Race:
 
     def _move_across(self, c: CarState, s0: float, s1: float) -> None:
         """Follow the racing line, leaving it while passing, defending, avoiding or peeking."""
-        if not c.started or (c.off and self.t < c.error_until):
+        if not c.started:
             c.dev_rate = 0.0
-            return                                    # on the grid, or off the road: stays where it went
+            return                                    # on the grid
+        if c.off and self.t < c.error_until:
+            # off the road: slides across towards where it ends up (never a jump), then stays
+            c.dev_rate = 0.0
+            step = OFF_SLIDE * max(0.0, s1 - s0) / self._hw_m
+            c.lateral += max(-step, min(step, c.off_to - c.lateral))
+            return
         line0 = self._line_at(s0)
         dev = c.lateral - line0
         if self.t >= c.dev_until and c.ahead and (c.ahead[1] < PEEK_S or
