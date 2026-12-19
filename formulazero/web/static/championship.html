@@ -16,6 +16,7 @@
       <div class="sub" id="subtitle">Loading…</div>
     </div>
     <div class="controls">
+      <a class="btn ghost" href="/setup">Start championship</a>
       <button class="btn" id="nextbtn" hidden>Start next round</button>
     </div>
   </div>
@@ -52,6 +53,8 @@ FZ.nav("/championship");
 let data = null, tab = "drivers", shownRound = null;
 const short = name => (name || "").replace(/\s*GP$/i, "").split(/\s+/)[0].slice(0, 3).toUpperCase();
 
+const codeNow = r => ((data.drivers.find(s => s.id === r.driver) || {}).code) || r.code;   // after a rename
+
 function cell(p) {
   if (p == null) return '<span class="res dnf">–</span>';
   const cls = p <= 3 ? `p${p}` : p <= 10 ? "pts" : "";
@@ -76,7 +79,7 @@ function renderTable() {
     return `<tr><td class="pos">${s.pos}</td><td style="width:26px">${mv}</td>
       <td class="bar"><i style="background:${s.colour}"></i></td>
       <td><span class="code">${FZ.esc(s.code)}</span> <span class="hide-s" style="margin-left:4px">${FZ.esc(tab === "drivers" ? s.name : "")}</span>
-        ${tab === "constructors" ? FZ.esc(s.name) : ""}</td>
+        ${tab === "constructors" ? FZ.esc(s.name) + (data.owners && data.owners[s.id] ? ` <span class="muted">· ${FZ.esc(data.owners[s.id])}</span>` : "") : ""}</td>
       ${tab === "drivers" ? `<td class="team hide-s">${FZ.esc(s.team)}</td>` : ""}
       ${per.map(x => `<td class="c hide-s">${x}</td>`).join("")}
       <td class="r num">${s.wins}</td>
@@ -100,7 +103,7 @@ function renderRound(n) {
     const out = r.status === "DNF";
     return `<tr class="${out ? "out" : ""}" title="${FZ.esc(r.dnf_reason || "")}">
       <td class="pos">${out ? "DNF" : r.pos}</td><td class="bar"><i style="background:${t.colour || "#888"}"></i></td>
-      <td><span class="code">${FZ.esc(r.code)}</span> <span class="hide-s" style="margin-left:4px">${FZ.esc(d.name || "")}</span>
+      <td><span class="code">${FZ.esc(d.code || r.code)}</span> <span class="hide-s" style="margin-left:4px">${FZ.esc(d.name || "")}</span>
         ${r.fastest ? '<span class="fl">FL</span>' : ""}</td>
       <td class="team hide-s">${FZ.esc(t.name || r.team)}</td>
       <td class="r num">${r.laps}</td><td class="r num ${r.fastest ? "best" : ""}">${FZ.lap(r.best_lap)}</td>
@@ -125,7 +128,7 @@ function render(d) {
     const next = d.next && d.next.round === r.round;
     return `<div class="rnd ${r.raced ? "raced" : ""} ${next ? "next" : ""}" data-r="${r.round}" style="${r.raced ? "cursor:pointer" : ""}">
       <div class="n">Round ${r.round}${next ? " · next" : ""}</div><b>${FZ.esc(r.name)}</b>
-      <div class="sub">${win ? `🏁 ${FZ.esc(win.code)} won` : "Not raced yet"}</div></div>`;
+      <div class="sub">${win ? `🏁 ${FZ.esc(codeNow(win))} won` : "Not raced yet"}</div></div>`;
   }).join("");
   document.querySelectorAll(".cal .rnd.raced").forEach(el => el.onclick = () => renderRound(Number(el.dataset.r)));
   renderTable();

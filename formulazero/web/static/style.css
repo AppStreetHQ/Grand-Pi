@@ -106,3 +106,16 @@ input, select { background: #0b0d16; color: var(--text); border: 1px solid var(-
 .empty { padding: 30px; text-align: center; color: var(--dim); }
 .tabs { margin: 18px 0 10px; }
 [hidden] { display: none !important; }
+
+/* teams & drivers (championship with friends) */
+.setup { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; margin-top: 10px; }
+.tcard { background: var(--panel); border-radius: 10px; overflow: hidden; padding: 0 12px 12px; }
+.tstripe { height: 6px; margin: 0 -12px 10px; background: linear-gradient(90deg, var(--c) 70%, var(--a) 70%); }
+.trow { display: flex; gap: 8px; align-items: flex-end; margin-top: 8px; }
+.trow .grow { flex: 1; min-width: 0; } .trow .w3 { width: 64px; }
+.trow input { padding: 7px 8px; font-size: 14px; }
+.trow input.mono { text-transform: uppercase; text-align: center; font-family: var(--mono); }
+.trow.drv { align-items: center; }
+.helmet.big { width: 14px; height: 14px; margin: 0 2px; flex: none; }
+.setup-bar { margin-top: 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+  position: sticky; bottom: 10px; box-shadow: 0 4px 20px #000a; }

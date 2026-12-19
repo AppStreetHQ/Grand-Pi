@@ -57,7 +57,54 @@ def test_pages_and_api(tmp_path, monkeypatch):
         assert _post(port, "/api/race", {"track": "harbour", "laps": 5, "seed": "7"})[0] == 200
         assert _post(port, "/api/control", {"action": "next_round"})[0] == 200
         assert _post(port, "/api/control", {"action": "explode"})[0] == 400
-        assert hub.commands() == [dict(cmd="start", track="harbour", laps=5, seed=7, grid="pace"),
+        assert hub.commands() == [dict(cmd="start", track="harbour", laps=5, seed=7, grid="quali"),
                                   dict(cmd="next_round")]
+    finally:
+        web.stop()
+
+
+def test_setup_names_and_new_championship(tmp_path, monkeypatch):
+    monkeypatch.setenv("FZ_DATA", str(tmp_path))
+    from formulazero.sim.championship import Championship
+    hub = Hub()
+    web = WebServer(hub, port=0, host="127.0.0.1").start()
+    try:
+        port = web.port
+        assert _get(port, "/setup")[0] == 200
+        s = json.loads(_get(port, "/api/setup")[2])
+        assert len(s["teams"]) == 11 and not s["customised"]
+        t0 = s["teams"][0]
+        t0.update(name="Nige Racing", short="nig", owner="Nige")
+        t0["drivers"][0].update(name="Speedy Gonzo", code="spg")
+        code, s2 = _post(port, "/api/setup", dict(name="Friends Cup", teams=s["teams"]))
+        assert code == 200 and s2["customised"] and s2["name"] == "Friends Cup"
+        assert s2["teams"][0]["name"] == "Nige Racing" and s2["teams"][0]["short"] == "NIG"
+        # the race and the standings use the new names; ids stay
+        champ = Championship.load("season-1")
+        e = champ.entries()[0]
+        assert (e.team.name, e.team.owner, e.driver.code) == ("Nige Racing", "Nige", "SPG")
+        assert champ.season.name == "Friends Cup"
+        assert default_entries()[0].driver.name == "Speedy Gonzo"
+        assert json.loads(_get(port, "/api/championship")[2])["owners"] == {t0["id"]: "Nige"}
+        # clashing codes and empty names are refused
+        bad = json.loads(json.dumps(s["teams"]))
+        bad[1]["drivers"][0]["code"] = "SPG"
+        assert _post(port, "/api/setup", dict(teams=bad))[0] == 400
+        bad = json.loads(json.dumps(s["teams"]))
+        bad[2]["name"] = "  "
+        assert _post(port, "/api/setup", dict(teams=bad))[0] == 400
+        # a new championship clears the standings (keeping a copy) and starts round 1
+        race = Race(load_track("neon-strip"), champ.entries(), laps=1, seed=2)
+        race.run()
+        champ.record(race)
+        code, r = _post(port, "/api/championship/start", dict(name="Friends Cup", teams=s2["teams"]))
+        assert code == 200 and r["archived"]
+        assert (tmp_path / "seasons" / r["archived"]).exists()
+        assert Championship.load("season-1").done == 0
+        assert hub.commands() == [dict(cmd="next_round")]
+        # reset puts the original names back
+        s3 = _post(port, "/api/setup/reset", {})[1]
+        assert not s3["customised"] and s3["teams"][0]["name"] == t0["default"]["name"]
+        assert Championship.load("season-1").season.name == "Season 1"
     finally:
         web.stop()

@@ -27,9 +27,9 @@ const FZ = {
     return j;
   },
   nav(active) {
-    const items = [["/live", "Live timing"], ["/championship", "Championship"], ["/race", "Start a race"]];
+    const items = [["/live", "Live timing"], ["/championship", "Championship"], ["/race", "Start a race"],
+                   ["/setup", "Teams &amp; drivers"]];
     document.getElementById("nav").innerHTML = items.map(([h, t]) =>
-      `<a href="${h}" class="${h === active ? "on" : ""}">${t}</a>`).join("") +
-      `<span class="soon" title="Coming next: edit teams and drivers">Teams &amp; drivers (soon)</span>`;
+      `<a href="${h}" class="${h === active ? "on" : ""}">${t}</a>`).join("");
   },
 };

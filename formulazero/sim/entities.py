@@ -6,6 +6,7 @@ physical / behavioural parameters here. A season snapshot freezes the ratings it
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -32,6 +33,7 @@ class Team:
     grip: float
     braking: float
     reliability: float
+    owner: str = ""   # who picked this team (championship with friends); set in the custom names
 
     def physics(self) -> CarPhysics:
         return CarPhysics(
@@ -122,11 +124,22 @@ class Library:
     drivers: dict[str, Driver] = field(default_factory=dict)
 
     @classmethod
-    def load(cls, root: str | Path) -> "Library":
+    def load(cls, root: str | Path, custom: bool = True) -> "Library":
+        """The library, with the names chosen on the web page laid over it (custom=False: the
+        defaults as shipped). Only names change: ids, ratings and colours stay as they are, so a
+        championship in progress carries on under the new names."""
         root = Path(root)
-        teams = {t["id"]: Team(**t) for t in json.loads((root / "teams.json").read_text())}
-        drivers = {d["id"]: Driver(**d) for d in json.loads((root / "drivers.json").read_text())}
-        return cls(teams, drivers)
+        teams = [dict(t) for t in json.loads((root / "teams.json").read_text())]
+        drivers = [dict(d) for d in json.loads((root / "drivers.json").read_text())]
+        if custom and root.resolve() == (data_dir() / "library").resolve():
+            names = load_custom()
+            for t in teams:
+                t.update({k: v for k, v in names.get("teams", {}).get(t["id"], {}).items()
+                          if k in ("name", "short", "owner")})
+            for d in drivers:
+                d.update({k: v for k, v in names.get("drivers", {}).get(d["id"], {}).items()
+                          if k in ("name", "code")})
+        return cls({t["id"]: Team(**t) for t in teams}, {d["id"]: Driver(**d) for d in drivers})
 
 
 @dataclass
@@ -153,6 +166,40 @@ class Season:
 
 def data_dir() -> Path:
     return Path(__file__).resolve().parents[2] / "data"
+
+
+def user_data_dir() -> Path:
+    """Where things that must survive a repo update live (FZ_DATA overrides, XDG_DATA_HOME respected)."""
+    if os.environ.get("FZ_DATA"):
+        return Path(os.environ["FZ_DATA"])
+    base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+    return base / "formulazero"
+
+
+def custom_path() -> Path:
+    """Team/driver names and the championship name picked on the web page (deleted = defaults)."""
+    return user_data_dir() / "custom.json"
+
+
+def load_custom() -> dict:
+    """{"season_name": str, "teams": {id: {name, short, owner}}, "drivers": {id: {name, code}}}"""
+    try:
+        data = json.loads(custom_path().read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_custom(data: dict) -> None:
+    p = custom_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False))
+    tmp.replace(p)
+
+
+def reset_custom() -> None:
+    custom_path().unlink(missing_ok=True)
 
 
 def default_entries() -> list[Entry]:

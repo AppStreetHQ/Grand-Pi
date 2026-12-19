@@ -13,20 +13,16 @@ Ties are split F1-style on countback: most wins, then most 2nd places, and so on
 from __future__ import annotations
 
 import json
-import os
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from .entities import Entry, Library, Season, data_dir
+from .entities import Entry, Library, Season, data_dir, load_custom, user_data_dir
 from .race import FINISHED, Race
 
 
 def progress_dir() -> Path:
-    if os.environ.get("FZ_DATA"):
-        return Path(os.environ["FZ_DATA"]) / "seasons"
-    base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
-    return base / "formulazero" / "seasons"
+    return user_data_dir() / "seasons"
 
 
 def season_path(season_id: str) -> Path:
@@ -59,6 +55,9 @@ class Championship:
     @classmethod
     def load(cls, season_id: str = "season-1") -> "Championship":
         season = Season.load(season_path(season_id))
+        custom_name = str(load_custom().get("season_name") or "").strip()
+        if custom_name:
+            season.name = custom_name
         lib = Library.load(data_dir() / "library")
         path = progress_dir() / f"{season_id}.json"
         rounds = []
@@ -80,6 +79,16 @@ class Championship:
     def reset(self) -> None:
         self.rounds = []
         self.save()
+
+    def archive(self) -> Path | None:
+        """Keep a copy of the progress so far (before a new championship wipes it); None if nothing raced."""
+        if self.path is None or not self.rounds:
+            return None
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        out = self.path.with_name(f"{self.season.id}-{time.strftime('%Y%m%d-%H%M%S')}.json")
+        out.write_text(json.dumps({"season": self.season.id, "name": self.season.name,
+                                   "rounds": self.rounds}, indent=1))
+        return out
 
     # ------------------------------------------------------------------ calendar
     @property

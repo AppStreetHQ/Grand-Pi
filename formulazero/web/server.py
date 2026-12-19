@@ -4,9 +4,11 @@
     /live          live timing tower, pushed by Server-Sent Events about twice a second
     /championship  Drivers' and Constructors' standings, calendar and round results
     /race          start a one-off race (any venue, laps, seed) or the next championship round
+    /setup         championship with friends: rename teams and drivers, reset names, start a new championship
 
 JSON: /api/live, /api/live/stream (SSE), /api/championship, /api/tracks;
 POST /api/race {track, laps, seed, grid} and /api/control {action}.
+GET/POST /api/setup (names), POST /api/setup/reset, POST /api/championship/start {name, teams}.
 """
 from __future__ import annotations
 
@@ -19,10 +21,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from ..sim.track import list_tracks, load_track, tracks_dir
+from . import setup
 from .hub import Hub
 
 STATIC = Path(__file__).parent / "static"
-PAGES = {"/": "live.html", "/live": "live.html", "/championship": "championship.html", "/race": "race.html"}
+PAGES = {"/": "live.html", "/live": "live.html", "/championship": "championship.html", "/race": "race.html",
+         "/setup": "setup.html"}
 ACTIONS = {"pause", "resume", "faster", "slower", "rewind", "next_round"}
 
 _track_cache: dict[str, dict] = {}
@@ -49,6 +53,7 @@ def championship(season_id: str) -> dict:
         rnd["name"] = rnd["name"] or names.get(rnd["track"], rnd["track"])
     if s["next"]:
         s["next"]["name"] = names.get(s["next"]["track"], s["next"]["track"])
+    s["owners"] = {t.id: t.owner for t in champ.lib.teams.values() if t.owner}
     return s
 
 
@@ -109,6 +114,8 @@ def make_handler(hub: Hub):
                     return self._json(track_list())
                 if path == "/api/championship":
                     return self._json(championship(hub.season))
+                if path == "/api/setup":
+                    return self._json(setup.current(hub.season))
                 m = re.fullmatch(r"/tracks/([\w-]+)/preview\.png", path)
                 if m and m.group(1) in list_tracks():
                     return self._file(tracks_dir() / m.group(1) / "background.png", cache=True)
@@ -133,6 +140,26 @@ def make_handler(hub: Hub):
                 grid = body.get("grid") if body.get("grid") in ("quali", "pace", "random") else "quali"
                 hub.send(dict(cmd="start", track=track, laps=laps, seed=seed, grid=grid))
                 return self._json({"ok": True})
+            if path == "/api/setup":
+                try:
+                    return self._json(setup.save(hub.season, body))
+                except ValueError as e:
+                    return self._json({"error": str(e)}, 400)
+            if path == "/api/setup/reset":
+                return self._json(setup.reset(hub.season))
+            if path == "/api/championship/start":
+                # a new championship: names as on the page, standings cleared (old ones kept as a copy), round 1 now
+                from ..sim.championship import Championship
+                try:
+                    if body.get("teams") is not None:
+                        setup.save(hub.season, body)
+                except ValueError as e:
+                    return self._json({"error": str(e)}, 400)
+                champ = Championship.load(hub.season)
+                kept = champ.archive()
+                champ.reset()
+                hub.send(dict(cmd="next_round"))
+                return self._json({"ok": True, "archived": kept.name if kept else None})
             if path == "/api/control":
                 action = body.get("action")
                 if action not in ACTIONS:

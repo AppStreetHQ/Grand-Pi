@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teams &amp; drivers · FormulaZero</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/common.js"></script>
+</head>
+<body>
+<header class="top"><a class="logo" href="/">FORMULA<b>ZERO</b></a><nav id="nav"></nav></header>
+<main>
+  <div class="racehead">
+    <div>
+      <h1>Teams &amp; drivers</h1>
+      <div class="sub">Pick a team each, put your name on it, and rename the team and its drivers. Cars and drivers keep their speed; only the names change.</div>
+    </div>
+  </div>
+
+  <div class="form-row" style="max-width:520px">
+    <div><label for="cname">Championship name</label><input id="cname" maxlength="24"></div>
+  </div>
+
+  <div class="setup" id="teams"></div>
+
+  <div class="panel setup-bar">
+    <div id="status" class="muted"></div>
+    <div class="controls">
+      <button class="btn ghost" id="reset">Reset to defaults</button>
+      <button class="btn ghost" id="save">Save names</button>
+      <button class="btn" id="start">Start championship</button>
+    </div>
+  </div>
+  <div id="msg" class="msg" hidden></div>
+</main>
+<script>
+FZ.nav("/setup");
+let data = null, champ = null;
+
+function show(text, err) {
+  const m = document.getElementById("msg");
+  m.hidden = false; m.textContent = text; m.className = "msg" + (err ? " err" : "");
+}
+
+// a code from a name: first three letters of the last word ("Anja Koval" -> KOV)
+const codeOf = name => (name.trim().split(/\s+/).pop() || "").normalize("NFD").replace(/[^A-Za-z0-9]/g, "").slice(0, 3).toUpperCase();
+const shortOf = name => (name.trim().split(/\s+/)[0] || "").normalize("NFD").replace(/[^A-Za-z0-9]/g, "").slice(0, 3).toUpperCase();
+
+function render(d) {
+  data = d;
+  document.getElementById("cname").value = d.name;
+  document.getElementById("cname").placeholder = d.default_name;
+  document.getElementById("teams").innerHTML = d.teams.map(t => `
+    <div class="tcard" data-id="${t.id}" style="--c:${t.primary};--a:${t.accent}">
+      <div class="tstripe"></div>
+      <div class="trow">
+        <div class="grow"><label>Team</label><input class="tname" maxlength="20" value="${FZ.esc(t.name)}" placeholder="${FZ.esc(t.default.name)}"></div>
+        <div class="w3"><label>Short</label><input class="tshort mono" maxlength="3" value="${FZ.esc(t.short)}" placeholder="${FZ.esc(t.default.short)}"></div>
+      </div>
+      <div class="trow">
+        <div class="grow"><label>Player</label><input class="towner" maxlength="16" value="${FZ.esc(t.owner)}" placeholder="Whose team is it?"></div>
+      </div>
+      ${t.drivers.map(dr => `
+      <div class="trow drv" data-id="${dr.id}">
+        <i class="helmet big" style="background:${dr.helmet}"></i>
+        <div class="grow"><input class="dname" maxlength="20" value="${FZ.esc(dr.name)}" placeholder="${FZ.esc(dr.default.name)}" aria-label="Driver"></div>
+        <div class="w3"><input class="dcode mono" maxlength="3" value="${FZ.esc(dr.code)}" placeholder="${FZ.esc(dr.default.code)}" aria-label="Code"></div>
+      </div>`).join("")}
+    </div>`).join("");
+  // typing a name suggests the 3-letter code until the code is typed by hand
+  document.querySelectorAll(".trow").forEach(row => {
+    const pairs = [[".tname", ".tshort", shortOf], [".dname", ".dcode", codeOf]];
+    for (const [n, c, f] of pairs) {
+      const ni = row.querySelector(n), ci = row.querySelector(c);
+      if (!ni || !ci) continue;
+      ni.addEventListener("input", () => { if (ci.dataset.manual !== "1") ci.value = f(ni.value); });
+      ci.addEventListener("input", () => { ci.dataset.manual = "1"; ci.value = ci.value.toUpperCase(); });
+    }
+  });
+}
+
+function collect() {
+  return {
+    name: document.getElementById("cname").value,
+    teams: [...document.querySelectorAll(".tcard")].map(c => ({
+      id: c.dataset.id,
+      name: c.querySelector(".tname").value, short: c.querySelector(".tshort").value,
+      owner: c.querySelector(".towner").value,
+      drivers: [...c.querySelectorAll(".drv")].map(r => ({
+        id: r.dataset.id, name: r.querySelector(".dname").value, code: r.querySelector(".dcode").value })),
+    })),
+  };
+}
+
+function status() {
+  const el = document.getElementById("status");
+  if (!champ) { el.textContent = ""; return; }
+  el.innerHTML = champ.done
+    ? `<b>${FZ.esc(champ.name)}</b>: ${champ.done} of ${champ.rounds} rounds raced. Starting a new championship clears the standings (a copy is kept on the Pi).`
+    : `<b>${FZ.esc(champ.name)}</b>: no rounds raced yet.`;
+}
+
+document.getElementById("save").onclick = async () => {
+  try { render(await FZ.post("/api/setup", collect())); show("Saved. The new names show from the next race."); }
+  catch (e) { show(e.message, true); }
+};
+
+document.getElementById("reset").onclick = async () => {
+  if (!window.confirm("Put back all the original team and driver names?")) return;
+  try { render(await FZ.post("/api/setup/reset", {})); show("Back to the original names."); }
+  catch (e) { show(e.message, true); }
+};
+
+document.getElementById("start").onclick = async () => {
+  const live = await fetch("/api/live").then(r => r.json()).catch(() => ({}));
+  const running = live.phase === "racing" || live.phase === "grid";
+  let q = "Start a new championship with these teams and drivers?";
+  if (champ && champ.done) q += `\n\nThe current standings (${champ.done} of ${champ.rounds} rounds) will be cleared.`;
+  if (running) q += `\n\nThe race running at ${live.track.name} will stop.`;
+  if (!window.confirm(q)) return;
+  try { await FZ.post("/api/championship/start", collect()); location.href = "/live"; }
+  catch (e) { show(e.message, true); }
+};
+
+(async () => {
+  try {
+    const [s, c] = await Promise.all([fetch("/api/setup").then(r => r.json()),
+                                      fetch("/api/championship").then(r => r.json()).catch(() => null)]);
+    champ = c; render(s); status();
+  } catch (e) { show("Couldn't load the teams.", true); }
+})();
+</script>
+</body>
+</html>
