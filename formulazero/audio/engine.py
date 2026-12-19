@@ -78,11 +78,23 @@ class Voice:
         self.spec = sp = KINDS[self.kind]
         rng = np.random.default_rng(zlib.crc32(f"{team}".encode()))     # team-mates share a power unit
         self.phases = np.exp(1j * rng.uniform(0, 2 * np.pi, _K.size)).astype(np.complex64)
-        jit = rng.uniform(0.85, 1.18, 3)
+        # each team's power unit has its own character: where its exhaust resonates (low and
+        # throaty to high and shrill), how rough it is (half orders, uneven orders, exhaust rasp),
+        # how bright (roll-off) and how high it revs
+        jit = rng.uniform(0.72, 1.4) * rng.uniform(0.9, 1.1, 3)
         self.formants = [f * j for f, j in zip(sp["formant"], jit)]
-        self.rasp = sp["rasp"] * rng.uniform(0.8, 1.25)
+        self.rasp = sp["rasp"] * rng.uniform(0.5, 1.7)
+        self.base = _BASE[self.kind].copy()
+        if self.kind != "buggy":
+            k = _K
+            half, uneven, tilt = rng.uniform(0.4, 2.2), rng.uniform(0.3, 2.5), rng.uniform(-0.35, 0.35)
+            w = np.where(k % 6 == 0, 1.0, np.where(k % 3 == 0, half, uneven)).astype(np.float32)
+            w[0] = 0.0
+            self.base = self.base * w * ((k + 1) / 7.0) ** tilt
+        self.redline = sp["redline"] * (rng.uniform(0.94, 1.06) if sp["redline"] else 1.0)
         stretch = rng.uniform(0.95, 1.06)                               # each team's own gearbox ratios
-        self.gears = [r * stretch * rng.uniform(0.985, 1.015) for r in sp["gears"]]
+        self.gears = [r * stretch * rng.uniform(0.985, 1.015) * (self.redline / sp["redline"] if sp["redline"] else 1)
+                      for r in sp["gears"]]
         own = np.random.default_rng(zlib.crc32(key.encode()))           # ...but each driver is their own
         self.rng = own
         self.phase = float(own.uniform(0, 1))
@@ -116,24 +128,24 @@ class Voice:
                 self.blip = 1.0
             return sp["idle"] * (1.0 + 0.03 * math.sin(self.t * 5.0) + 0.9 * self.blip)
         if phase == "l":                         # lights on: holding the revs for the launch
-            return self.hold * sp["redline"] * (1.0 + 0.05 * math.sin(self.t * self.wobble))
+            return self.hold * self.redline * (1.0 + 0.05 * math.sin(self.t * self.wobble))
         g = self.gears
         braking = accel < -2.0
         rpm = v * g[self.gear]
         if not braking:
-            while rpm > sp["redline"] * self.shift_at and self.gear < len(g) - 1:
+            while rpm > self.redline * self.shift_at and self.gear < len(g) - 1:
                 self.gear += 1
                 self.cut = 1.0
                 self.shift_at = min(0.995, max(0.92, self.shift_at + self.rng.normal(0, 0.015)))
                 rpm = v * g[self.gear]
-        while self.gear > 0 and rpm < sp["redline"] * (0.62 if braking else 0.5):
+        while self.gear > 0 and rpm < self.redline * (0.62 if braking else 0.5):
             self.gear -= 1
             rpm = v * g[self.gear]
             if braking:
                 self.blip = 1.0
         if self.gear == 0 and v < 15.0 and accel > 0.5:      # pulling away: the clutch slips
-            rpm = max(rpm, 0.75 * sp["redline"])
-        return min(sp["redline"], max(sp["idle"], rpm))
+            rpm = max(rpm, 0.75 * self.redline)
+        return min(self.redline, max(sp["idle"], rpm))
 
     def step(self, lx, ly, vx, vy, phase, dt, fade=1.0):
         """This chunk's numbers: (pitch at start, at end, gains L0 R0 L1 R1, distance, brightness)."""
@@ -161,7 +173,7 @@ class Voice:
         g = sp["gain"] * fade / (1.0 + r / NEAR_M) ** DIST_EXP
         g *= (OFF_GAIN + (1 - OFF_GAIN) * thr) * (1.0 + 0.4 * self.blip) * (1.0 - 0.5 * self.cut) * (1.0 + self.rough_g)
         if sp["redline"]:
-            g *= 0.45 + 0.55 * min(1.0, rpm1 / sp["redline"])              # revving harder = louder
+            g *= 0.45 + 0.55 * min(1.0, rpm1 / self.redline)              # revving harder = louder
         pan = 0.5 + 0.46 * max(-1.0, min(1.0, lx / r))
         gl0, gr0 = self.gl, self.gr
         self.gl, self.gr = g * math.cos(pan * math.pi / 2), g * math.sin(pan * math.pi / 2)
@@ -235,7 +247,7 @@ class Grandstand:
         shape = (1.0 / (1.0 + ((fk - a1) / (0.9 * a1)) ** 2)
                  + 0.7 / (1.0 + ((fk - a2) / (0.6 * a2)) ** 2)
                  + 0.4 * bright[:, None] / (1.0 + ((fk - a3) / (0.5 * a3)) ** 2))
-        base = np.stack([_BASE[vo.kind] for vo, _ in rows]) * shape
+        base = np.stack([vo.base for vo, _ in rows]) * shape
         amp = base * np.exp(-fk * (dist[:, None] / AIR_HZ_M))
         amp[fk > NYQ_SAFE] = 0.0
         phases = np.stack([vo.phases for vo, _ in rows])
