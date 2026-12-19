@@ -10,7 +10,7 @@ Season mode (--season): races the championship's rounds in calendar order, each 
 its results and then the standings, saving them after every round; a restart carries on at the
 next round. N skips ahead (results -> standings -> next round).
 
-Keys: SPACE pause, UP/DOWN speed x2 / /2, R restart (new random race, or the same race again
+Keys: SPACE pause, LEFT rewind 15 s, UP/DOWN speed x2 / /2, R restart (new random race, or the same race again
 if a --seed was given; not in season mode), N next screen (season mode), F fullscreen, Q/ESC quit.
 """
 from __future__ import annotations
@@ -32,6 +32,7 @@ from .canvas import Canvas, reset as canvas_reset
 from .hud import Fonts, Hud
 from .sprites import buggy_hires_pixel, car_hires_pixel, make_car_hires, sb_hires_pixel, sc_hires_pixel
 from .trackhd import track_layer
+from ..sim.rewind import REWIND_S, Rewind
 from .replay import BOX_H, BOX_W, BURST_PX, BURST_S, ZOOM, Incidents, burst_surface
 from ..sim.line import half_width_m
 from .venue import (TRACK_W, W, H, Projection, background, flag_post_xy, moved_flag_posts,
@@ -141,6 +142,27 @@ class Display:
         self.bays = retirement_bays(self.track)
         self.incidents = Incidents([self.proj.at(i)[:2] for i in range(0, self.track.n, 10)],
                                    avoid=self.hud.radio_rect())
+        self.rewinder = Rewind()
+
+    def rewind(self, now_real: float, secs: float = REWIND_S) -> bool:
+        """Jump back about secs of race time and carry on from there (same race, same result)."""
+        if self.phase_t < PRE_GRID_S + 5 * LIGHT_STEP_S + 0.6:
+            return False
+        back = self.rewinder.back(self.race, secs)
+        if back is None:
+            return False
+        went = self.race.t - back.t
+        self.race = back
+        n = len(back.events)
+        self.hud = Hud(back, self.round_no, self.champ.total if self.champ else 1)
+        self.hud.ticker.seen = self.hud.radio.seen = n      # nothing already said is said again
+        self.hud.ticker.current, self.hud.ticker.shown_at = f"REWIND: BACK {went:.0f} SECONDS", now_real
+        self.layers, self.hud_at = {}, -1.0
+        self.parked = {}
+        self.incidents = Incidents([self.proj.at(i)[:2] for i in range(0, self.track.n, 10)],
+                                   avoid=self.hud.radio_rect())
+        self.incidents.seen = n
+        return True
 
     def _park(self, s: float) -> tuple[float, float, float]:
         """Where a stopped car is put: the next retirement bay it could roll to (or the nearest),
@@ -154,8 +176,9 @@ class Display:
             min(self.bays, key=lambda b: min((b[0] - s) % L, (s - b[0]) % L))
         n = sum(1 for p in self.parked.values() if p[3] == bay[0])
         _, x, y, hd = bay
-        x += math.cos(hd) * (n % 3 - 1) * 5 * (1 if n else 0)
-        y += math.sin(hd) * (n % 3 - 1) * 5 * (1 if n else 0)
+        along = (0, 1, -1, 2, -2, 3, -3)[min(n, 6)] * 5   # each car its own slot along the bay
+        x += math.cos(hd) * along
+        y += math.sin(hd) * along
         return x, y, hd + 0.5, bay[0]
 
     def _flag_posts(self) -> list[tuple[int, int]]:
@@ -196,6 +219,7 @@ class Display:
             return
         target = race.t + real_dt * self.speed
         while race.t < target and not race.finished:
+            self.rewinder.note(race)
             race.step()
 
     # ------------------------------------------------------------------ drawing
@@ -442,6 +466,8 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
             if ev.type == pygame.KEYDOWN:
                 if ev.key == pygame.K_SPACE:
                     paused = not paused
+                elif ev.key == pygame.K_LEFT:
+                    d.rewind(time.monotonic())
                 elif ev.key == pygame.K_UP:
                     d.speed = min(64.0, d.speed * 2)
                 elif ev.key == pygame.K_DOWN:
@@ -465,6 +491,8 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                     paused = True
                 elif cmd["cmd"] == "resume":
                     paused = False
+                elif cmd["cmd"] == "rewind":
+                    d.rewind(time.monotonic())
                 elif cmd["cmd"] == "faster":
                     d.speed = min(64.0, d.speed * 2)
                 elif cmd["cmd"] == "slower":

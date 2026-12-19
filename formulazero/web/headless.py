@@ -9,6 +9,7 @@ import time
 
 from ..sim.entities import default_entries
 from ..sim.race import Race
+from ..sim.rewind import Rewind
 from ..sim.track import load_track
 from . import server
 from .hub import Hub, snapshot
@@ -30,6 +31,7 @@ class Runner:
         entries = champ.entries() if champ else default_entries()
         self.round_no = champ.done + 1 if champ else 1
         self.race = Race(load_track(track), entries, laps=laps, seed=seed, grid=grid)
+        self.rewinder = Rewind()
         self.wait = LIGHTS_S
         self.paused = False
         self.recorded = False
@@ -46,6 +48,10 @@ class Runner:
                 self.start(champ.next_round()[1], None, None, champ=champ)
         elif c in ("pause", "resume"):
             self.paused = c == "pause"
+        elif c == "rewind" and self.race is not None and self.wait <= 0:
+            back = self.rewinder.back(self.race)
+            if back is not None:
+                self.race = back
         elif c == "faster":
             self.speed = min(64.0, self.speed * 2)
         elif c == "slower":
@@ -60,6 +66,7 @@ class Runner:
             return
         target = r.t + dt * self.speed
         while r.t < target and not r.finished:
+            self.rewinder.note(r)
             r.step()
         if r.finished and self.champ is not None and not self.recorded:
             self.champ.record(r)

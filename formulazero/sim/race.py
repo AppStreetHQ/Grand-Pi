@@ -1078,6 +1078,20 @@ class Race:
     def leader_lap(self) -> int:
         return min(self.laps, self.order()[0].laps + 1)
 
+    def snapshot(self) -> "Race":
+        """A full copy of the race state (dice streams included) that can carry on from here.
+        Track, profiles, entries and the precomputed lap data are shared, not copied."""
+        import copy
+        shared = [self.track, self.zones, self._zmap, self._line, self._zone_time,
+                  self.control.sectors, self.control._smap]
+        for c in self.cars:
+            shared += [c.entry, c.profile]
+        memo = {id(x): x for x in shared}
+        # big lists of immutable things: a shallow copy is a full copy (and far quicker)
+        for lst in (self._first_arrival, self.events, self._samples):
+            memo[id(lst)] = lst[:]
+        return copy.deepcopy(self, memo)
+
     def run(self, until: float | None = None) -> None:
         while not self.finished and (until is None or self.t < until):
             self.step()
