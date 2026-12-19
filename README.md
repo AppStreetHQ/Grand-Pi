@@ -56,7 +56,9 @@ the launch. The Safety Car is a lower flat-six; the Moon buggies whine (electric
 It runs as its own process (like PicoTank's sound) and plays through `aplay` (alsa-utils: HDMI on the
 Pi), or pygame's mixer on a Mac. Needs numpy. `--no-sound` turns it off; `--sound-device` picks an ALSA
 device. `python -m formulazero sound --wav race.wav --track neon-strip --seconds 60` writes what the
-seat hears of a headless race to a file, for tuning by ear. The knobs are at the top of `audio/engine.py`.
+seat hears of a headless race to a file, for tuning by ear. The knobs are at the top of `audio/engine.py`;
+the variation ones (`VARY`: team_timbre, team_ratios, shift_points, wander, lifts, lateral; 0 = off, 1 = default)
+can be set without editing: `FZ_SOUND_VARY="lifts=0,wander=0.5"` (display too) or `fz sound --vary ...`.
 
 ### Web pages
 The display also serves web pages on the LAN at port 8080 (on the Pi: http://formulazero.local:8080/):

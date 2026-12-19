@@ -47,6 +47,11 @@ class Seat:
 def cars_heard(race, seat: Seat, show_finished_s: float = 4.0) -> list[tuple]:
     """(key, kind, team, lx, ly, vx, vy) for every car on track (and the Safety Car)."""
     from ..sim.race import RUNNING
+    try:
+        from .engine import VARY
+        lateral = VARY["lateral"]
+    except ImportError:              # (no numpy: no sound anyway)
+        lateral = 1.0
     tr = race.track
     kind = "buggy" if (tr.render or {}).get("cars") == "buggy" else "f1"
     out = []
@@ -56,7 +61,7 @@ def cars_heard(race, seat: Seat, show_finished_s: float = 4.0) -> list[tuple]:
         if c.status != RUNNING and not (c.status == "FIN" and race.t - (c.finish_time or 0) < show_finished_s):
             continue
         x, y, hd = tr.position(c.s)
-        off = c.lateral * tr.width_m / 2                  # where across the track: near or far side of the stand
+        off = c.lateral * tr.width_m / 2 * lateral                 # where across the track: near or far side of the stand
         x, y = x - math.sin(hd) * off, y + math.cos(hd) * off
         out.append((str(c.number), kind, c.entry.team.id) + seat.to_seat(x, y, c.v * math.cos(hd), c.v * math.sin(hd)))
     ctl = race.control

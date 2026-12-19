@@ -276,7 +276,8 @@ def cmd_display(args) -> int:
 
 
 def cmd_sound(args) -> int:
-    from .audio import player
+    from .audio import engine, player
+    engine.set_vary(args.vary)
     player.render_race(args.wav, args.track, args.seconds, args.seed, args.skip, args.laps)
     return 0
 
@@ -372,6 +373,7 @@ def main(argv: list[str] | None = None) -> int:
     snd.add_argument("--seed", type=int, default=1)
     snd.add_argument("--skip", type=float, default=0.0, help="start this many race seconds in (no grid)")
     snd.add_argument("--laps", type=int, default=None)
+    snd.add_argument("--vary", default=None, help='variation knobs, e.g. "lifts=0,wander=0.5" (see audio/engine.py VARY)')
     snd.set_defaults(func=cmd_sound)
 
     wb = sub.add_parser("web", help="the web pages with races run headless (no screen needed)")

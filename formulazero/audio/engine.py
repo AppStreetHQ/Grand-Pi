@@ -23,6 +23,7 @@ about twenty vector operations whatever the number of cars (cheap enough for the
 from __future__ import annotations
 
 import math
+import os
 import zlib
 
 import numpy as np
@@ -40,6 +41,38 @@ OFF_GAIN = 0.45                    # off the throttle (lifting, braking) the eng
 OFF_BRIGHT = 0.55                  # ...and duller
 RASP_NEAR_M = 120.0                # the exhaust's crackle is heard this close; further, only its rumble
 MASTER = 0.55
+
+# Variation knobs, each 0..1 (or more): 0 = off (every car the same in that respect), 1 = as
+# shipped in 12982d3. Nige liked the sound but wasn't sure about the variation, so each part can be
+# heard on its own. Override without editing, e.g. FZ_SOUND_VARY="lifts=0,wander=0.5" (display or
+# `fz sound`), or `fz sound --vary lifts=0`.
+VARY = {
+    "team_timbre": 1.0,   # each team's engine voice: formants, roughness (half/uneven orders), brightness, rasp, redline
+    "team_ratios": 1.0,   # each team's gearbox ratios (+-5%), so the same speed is a different pitch
+    "shift_points": 1.0,  # each driver's upshift point (94-99% of the redline), varied a little at every shift
+    "wander": 1.0,        # slow random drift of pitch (~1%) and loudness (~5%)
+    "lifts": 1.0,         # short lifts off the throttle now and then (about one every 17 s per car at 1)
+    "lateral": 1.0,       # cars heard where they are across the track (near or far side of the stand)
+}
+
+
+def set_vary(spec: str | None) -> None:
+    """Apply "name=value,name=value" to VARY (unknown names are reported and ignored)."""
+    for part in (spec or "").split(","):
+        if "=" in part:
+            name, val = (x.strip() for x in part.split("=", 1))
+            if name in VARY:
+                VARY[name] = float(val)
+            else:
+                print(f"sound: no variation knob {name!r} (have: {', '.join(VARY)})", flush=True)
+
+
+set_vary(os.environ.get("FZ_SOUND_VARY"))
+
+
+def _spread(x: float, knob: str) -> float:
+    """A random factor x (around 1) scaled towards 1 by its knob."""
+    return 1.0 + (x - 1.0) * VARY[knob]
 
 _F1_GEARS = [12500 / v for v in (31, 40, 50, 59, 68, 77, 86, 97)]       # rpm per m/s, 1st to 8th
 KINDS = {
@@ -81,19 +114,22 @@ class Voice:
         # each team's power unit has its own character: where its exhaust resonates (low and
         # throaty to high and shrill), how rough it is (half orders, uneven orders, exhaust rasp),
         # how bright (roll-off) and how high it revs
+        tim = VARY["team_timbre"]
         jit = rng.uniform(0.72, 1.4) * rng.uniform(0.9, 1.1, 3)
-        self.formants = [f * j for f, j in zip(sp["formant"], jit)]
-        self.rasp = sp["rasp"] * rng.uniform(0.5, 1.7)
+        self.formants = [f * (1.0 + (j - 1.0) * tim) for f, j in zip(sp["formant"], jit)]
+        self.rasp = sp["rasp"] * _spread(rng.uniform(0.5, 1.7), "team_timbre")
         self.base = _BASE[self.kind].copy()
         if self.kind != "buggy":
             k = _K
             half, uneven, tilt = rng.uniform(0.4, 2.2), rng.uniform(0.3, 2.5), rng.uniform(-0.35, 0.35)
+            # (at 0: the plain engine of _harmonic_weights: half orders 0.3, the rest 0.1 of the firing orders)
+            half, uneven, tilt = 1.0 + (half - 1.0) * tim, 1.0 + (uneven - 1.0) * tim, tilt * tim
             w = np.where(k % 6 == 0, 1.0, np.where(k % 3 == 0, half, uneven)).astype(np.float32)
             w[0] = 0.0
             self.base = self.base * w * ((k + 1) / 7.0) ** tilt
-        self.redline = sp["redline"] * (rng.uniform(0.94, 1.06) if sp["redline"] else 1.0)
-        stretch = rng.uniform(0.95, 1.06)                               # each team's own gearbox ratios
-        self.gears = [r * stretch * rng.uniform(0.985, 1.015) * (self.redline / sp["redline"] if sp["redline"] else 1)
+        self.redline = sp["redline"] * (_spread(rng.uniform(0.94, 1.06), "team_timbre") if sp["redline"] else 1.0)
+        stretch = _spread(rng.uniform(0.95, 1.06), "team_ratios")      # each team's own gearbox ratios
+        self.gears = [r * stretch * _spread(rng.uniform(0.985, 1.015), "team_ratios") * (self.redline / sp["redline"] if sp["redline"] else 1)
                       for r in sp["gears"]]
         own = np.random.default_rng(zlib.crc32(key.encode()))           # ...but each driver is their own
         self.rng = own
@@ -112,7 +148,7 @@ class Voice:
         self.blip = 0.0                          # a throttle blip (downshift, or revving on the grid), fading
         self.cut = 0.0                           # an upshift's ignition cut, fading
         self.last = None
-        self.shift_at = own.uniform(0.94, 0.99)  # this driver's upshift point (redline fraction), varied each shift
+        self.shift_at = 0.975 + (own.uniform(0.94, 0.99) - 0.975) * VARY["shift_points"]   # upshift point (redline fraction)
         self.rough = 0.0                         # slow random wander of pitch and loudness: no two fly-bys alike
         self.rough_g = 0.0
         self.lift = 0.0                          # a short lift off the throttle (traffic, a twitch, saving fuel)
@@ -136,7 +172,7 @@ class Voice:
             while rpm > self.redline * self.shift_at and self.gear < len(g) - 1:
                 self.gear += 1
                 self.cut = 1.0
-                self.shift_at = min(0.995, max(0.92, self.shift_at + self.rng.normal(0, 0.015)))
+                self.shift_at = min(0.995, max(0.92, self.shift_at + self.rng.normal(0, 0.015) * VARY["shift_points"]))
                 rpm = v * g[self.gear]
         while self.gear > 0 and rpm < self.redline * (0.62 if braking else 0.5):
             self.gear -= 1
@@ -154,9 +190,10 @@ class Voice:
         accel = 0.0 if self.v_prev is None or dt <= 0 else (v - self.v_prev) / dt
         self.v_prev = v
         # rough edges: pitch and loudness wander a little, and now and then a short lift
-        self.rough += -self.rough * dt / 0.6 + self.rng.normal(0, 0.012) * math.sqrt(dt / 0.05)
-        self.rough_g += -self.rough_g * dt / 0.4 + self.rng.normal(0, 0.05) * math.sqrt(dt / 0.05)
-        if phase == "r" and self.lift <= 0 and self.rng.random() < dt * 0.06:
+        wd = VARY["wander"] * math.sqrt(dt / 0.05)
+        self.rough += -self.rough * dt / 0.6 + self.rng.normal(0, 0.012) * wd
+        self.rough_g += -self.rough_g * dt / 0.4 + self.rng.normal(0, 0.05) * wd
+        if phase == "r" and self.lift <= 0 and self.rng.random() < dt * 0.06 * VARY["lifts"]:
             self.lift = self.rng.uniform(0.15, 0.5)
         lifting = self.lift > 0
         self.lift -= dt
