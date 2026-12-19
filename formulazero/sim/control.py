@@ -41,7 +41,7 @@ QUEUE_PX = 14.0            # ...but at least this much on the map (world px), so
 UNLAP_GAP_M = 20.0         # an unlapping car is done when it is this close behind the queue
 WINDOW_S = 8.0             # incidents this close together are judged together
 VSC_AT, SC_AT = 0.7, 1.0   # severity thresholds
-SC_MAX_WAIT_LAPS = 2       # extra laps the Safety Car waits for stragglers, at most
+SC_MAX_WAIT_LAPS = 1       # extra laps the Safety Car waits for stragglers, at most
 NO_SC_LAPS = 2             # no Safety Car this close to the end (VSC/yellows instead)
 
 # incident kind: (local yellow seconds, severity)
@@ -198,7 +198,9 @@ class RaceControl:
 
     def _deploy_sc(self) -> None:
         self._set(SC, 0.0)
-        self.sc_laps_left = self.rng.randint(2, 4) + 1   # the lap it comes out on does not count
+        # laps behind it (the lap it comes out on does not count): short in a sprint-length race
+        # (2 = "in this lap" called at the next line: one more lap behind it, then green)
+        self.sc_laps_left = 2 if self.race.laps <= 30 else self.rng.randint(2, 3) + 1
         self._unlap_called = False
         self._waits = 0
         self._cancel_moves()
