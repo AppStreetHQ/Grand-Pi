@@ -35,7 +35,7 @@ DRIVER_TRAITS = [
     ("composure", "Composure", "red = makes more mistakes"),
     ("pressure", "Nerve", "red = likely to choke under pressure"),
     ("starts", "Starts", "getaway when the lights go out"),
-    ("aggression", "Racey", "blue scale: dark = cautious, bright = goes for every gap"),
+    ("aggression", "Ambition", "blue scale: dark = settles for position, bright = goes for the win"),
 ]
 
 
