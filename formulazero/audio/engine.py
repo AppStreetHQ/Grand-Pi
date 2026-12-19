@@ -43,6 +43,8 @@ OFF_GAIN = 0.45                    # off the throttle (lifting, braking) the eng
 OFF_BRIGHT = 0.55                  # ...and duller
 RASP_NEAR_M = 120.0                # the exhaust's crackle is heard this close; further, only its rumble
 MASTER = 0.55
+SHIFT_CUT = 0.8                    # an upshift's ignition cut: the engine drops this much, for a moment (was 0.5)
+SHIFT_CRACKLE = 3.0                # ...and its exhaust crackles: rasp x (1 + this) as it cuts (was 0)
 
 # Variation knobs, each 0..1 (or more): 0 = off (every car the same in that respect), 1 = as
 # shipped in 12982d3. All 0 by default: Nige compared them and prefers the sound without (Dec 19);
@@ -151,6 +153,7 @@ class Voice:
         self.throttle = 1.0
         self.blip = 0.0                          # a throttle blip (downshift, or revving on the grid), fading
         self.cut = 0.0                           # an upshift's ignition cut, fading
+        self.crack = 0.0                         # ...and this chunk's share of it, for the crackle
         self.last = None
         self.shift_at = 0.975 + (own.uniform(0.94, 0.99) - 0.975) * VARY["shift_points"]   # upshift point (redline fraction)
         self.rough = 0.0                         # slow random wander of pitch and loudness: no two fly-bys alike
@@ -212,12 +215,13 @@ class Voice:
         sp = self.spec
         thr = self.throttle
         g = sp["gain"] * fade / (1.0 + r / NEAR_M) ** DIST_EXP
-        g *= (OFF_GAIN + (1 - OFF_GAIN) * thr) * (1.0 + 0.4 * self.blip) * (1.0 - 0.5 * self.cut) * (1.0 + self.rough_g)
+        g *= (OFF_GAIN + (1 - OFF_GAIN) * thr) * (1.0 + 0.4 * self.blip) * (1.0 - SHIFT_CUT * self.cut) * (1.0 + self.rough_g)
         if sp["redline"]:
             g *= 0.45 + 0.55 * min(1.0, rpm1 / self.redline)              # revving harder = louder
         pan = 0.5 + 0.46 * max(-1.0, min(1.0, lx / r))
         gl0, gr0 = self.gl, self.gr
         self.gl, self.gr = g * math.cos(pan * math.pi / 2), g * math.sin(pan * math.pi / 2)
+        self.crack = self.cut
         self.blip *= math.exp(-dt / 0.12)
         self.cut *= math.exp(-dt / 0.05)
         bright = OFF_BRIGHT + (1 - OFF_BRIGHT) * thr
@@ -309,7 +313,7 @@ class Bank:
         o = o_a + (o_b - o_a) * fr
         sig = o + ((n_a + (n_b - n_a) * fr) - o) * ramp[None, :]
         # exhaust rasp: noise bursts at every firing, crackly close by, a rumble further off
-        rasp = np.array([vo.rasp for vo, _ in rows], dtype=np.float32)
+        rasp = np.array([vo.rasp * (1.0 + SHIFT_CRACKLE * vo.crack) for vo, _ in rows], dtype=np.float32)
         if rasp.any():
             c = _PUFF.take(i)                                           # cos^8: a puff per firing
             at = np.array([vo.noise_at for vo, _ in rows])
