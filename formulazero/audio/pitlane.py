@@ -23,13 +23,12 @@ import numpy as np
 from .engine import DIST_EXP, NEAR_M, RATE, SEAT_H
 
 GUN_GAIN = 0.55                  # a gun at the seat's distance from a passing car, against an engine's 1.0
-GUN_HZ = (1050.0, 1350.0)        # the air motor's whine, lowest / highest gun
-HAMMER_HZ = (40.0, 52.0)         # hammer blows per second (was 26-34: Nige wants it frenetic)
-OFF_S, ON_S = 0.22, 0.24         # a gun's burst, nut off / on (was 0.30 / 0.32)
-WHEEL_GAIN = 0.45                # wheels clattering off and on, between the guns
+GUN_HZ = (1000.0, 1450.0)        # the air motor's whine, lowest / highest gun
+HAMMER_HZ = (26.0, 34.0)         # hammer blows per second
+OFF_S, ON_S = 0.30, 0.32         # a gun's burst, nut off / on
 RETRY_EVERY_S, RETRY_S = 0.55, 0.40   # a stuck nut: the gun goes at it again this often, this long
 JACK_GAIN = 0.8
-GUN_STAGGER_S = 0.06             # first gun to last, nut off and on again (0.42, then 0.12, too slow: Nige)
+WHEEL_PAN = 0.14                 # the guns spread this far either side of the car in the stereo picture
 
 
 def _u(key: str, i: int) -> float:
@@ -41,14 +40,9 @@ def plan(key: str, clean: float, total: float, nose: bool = False, wheels: int =
     out = []
     stuck = max(0.0, total - clean)
     bad = int(_u(key, 9) * wheels) % wheels if stuck > 0.3 else -1
-    # the guns go one after another, each a beat behind (in a different order every stop), so each
-    # is heard on its own instead of fusing into one brief burst (Nige)
-    order = sorted(range(wheels), key=lambda g: _u(key, 40 + g))
-    step = GUN_STAGGER_S / max(1, wheels - 1)
     for g in range(wheels):
-        rank = order.index(g)
-        off = 0.10 + rank * step + 0.03 * _u(key, g)
-        on = clean - 0.75 + rank * step * 0.93 + 0.03 * _u(key, g + 4)
+        off = 0.10 + 0.15 * _u(key, g)
+        on = clean - 0.75 + 0.15 * _u(key, g + 4)
         if g == bad:
             k = 0
             while off + k * RETRY_EVERY_S < off + stuck - 0.2:
@@ -56,12 +50,8 @@ def plan(key: str, clean: float, total: float, nose: bool = False, wheels: int =
                 k += 1
             off += stuck
             on += stuck
-        d_off = OFF_S + 0.06 * _u(key, g + 8)
-        on = max(on, off + d_off + 0.4)
-        out.append((off, d_off, "off", g))
-        out.append((off + d_off - 0.05 + 0.04 * _u(key, g + 12), 0.08, "wheel", g))    # old wheel pulled off, as the gun lets go
-        out.append((on - 0.07 - 0.03 * _u(key, g + 16), 0.08, "wheel", g))            # new one slammed on, the gun already at it
-        out.append((on, ON_S, "on", g))
+        out.append((off, OFF_S + 0.08 * _u(key, g + 8), "off", g))
+        out.append((max(on, off + OFF_S + 0.4), ON_S, "on", g))
     out.append((total - 0.12, 0.25, "jack", -1))
     return out
 
@@ -90,7 +80,10 @@ class PitLane:
             if pl is None:
                 pl = self.plans[pk] = plan(key, clean, total, kind.startswith("gunsn"), 6 if kind.endswith("6") else 4)
             t = el + tt                                         # seconds since the car stopped
-            sig = np.zeros(n, dtype=np.float32)
+            r = (lx * lx + ly * ly + SEAT_H * SEAT_H) ** 0.5
+            gain = GUN_GAIN / (1.0 + r / NEAR_M) ** DIST_EXP
+            centre = 0.5 + 0.46 * max(-1.0, min(1.0, lx / r))
+            wheels = 6 if kind.endswith("6") else 4
             for start, dur, what, g in pl:
                 if start + dur < t[0] or start > t[-1]:
                     continue
@@ -98,14 +91,13 @@ class PitLane:
                 on = (tau >= 0) & (tau < dur)
                 if not on.any():
                     continue
-                sig += self._burst(key, what, g, tau, dur, on)
-            if not sig.any():
-                continue
-            r = (lx * lx + ly * ly + SEAT_H * SEAT_H) ** 0.5
-            gain = GUN_GAIN / (1.0 + r / NEAR_M) ** DIST_EXP
-            pan = 0.5 + 0.46 * max(-1.0, min(1.0, lx / r))
-            out[0] += sig * (gain * np.cos(pan * np.pi / 2))
-            out[1] += sig * (gain * np.sin(pan * np.pi / 2))
+                sig = self._burst(key, what, g, tau, dur, on)
+                # each wheel's gun a little to its own side, so four (six) at once are heard as
+                # four, not one (Nige)
+                spread = 0.0 if g < 0 else (g / max(1, wheels - 1) - 0.5) * 2 * WHEEL_PAN
+                pan = min(1.0, max(0.0, centre + spread))
+                out[0] += sig * (gain * np.cos(pan * np.pi / 2))
+                out[1] += sig * (gain * np.sin(pan * np.pi / 2))
         for pk in [k for k in self.plans if k not in live]:
             del self.plans[pk]
         return out
@@ -113,11 +105,6 @@ class PitLane:
     def _burst(self, key: str, what: str, g: int, tau: np.ndarray, dur: float, on: np.ndarray) -> np.ndarray:
         tau = np.where(on, tau, 0.0)
         x = tau / dur                                           # 0..1 through the burst
-        if what == "wheel":                                     # a wheel hitting the hub: a short clunk
-            env = np.exp(-tau / 0.025) * on
-            idx = ((tau + 0.21 * g) * RATE).astype(np.int64) % self.noise.size
-            clunk = np.sin(2 * np.pi * (180.0 + 60.0 * _u(key, 50 + g)) * tau) + 0.6 * self.noise[idx]
-            return (WHEEL_GAIN * env * clunk).astype(np.float32)
         if what == "jack":                                      # the car dropped off its jacks: a thump
             env = np.exp(-tau / 0.05) * on
             thump = np.sin(2 * np.pi * 70.0 * tau) + 0.4 * np.sin(2 * np.pi * 140.0 * tau)
