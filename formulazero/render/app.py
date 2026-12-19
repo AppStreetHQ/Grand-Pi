@@ -217,7 +217,7 @@ class Display:
     def sound_phase(self) -> str:
         """For the grandstand sound: g (on the grid), l (red lights: revs up), r (racing), e (race over:
         fade out), q (quiet)."""
-        if self.standings_at is not None:
+        if self.standings_at is not None or (self.skipping and not self.race.finished):
             return "q"
         if self.race.finished:
             return "e"                          # the cars stop moving: fade the sound away
@@ -250,6 +250,14 @@ class Display:
         while race.t < target and not race.finished:
             self.rewinder.note(race)
             race.step()
+
+    def _skip_screen(self, c, race):
+        c.fill((10, 11, 24))
+        c.text("big", race.track.name.upper(), self.hud.accent, (W / 2 - c.size("big", race.track.name.upper()) / 2, 100))
+        msg = "SIMULATING THE REST OF THE RACE"
+        c.text("code", msg, (240, 240, 250), (W / 2 - c.size("code", msg) / 2, 125))
+        lap = f"Lap {min(race.leader_lap(), race.laps)} of {race.laps}"
+        c.text("small", lap, (150, 152, 175), (W / 2 - c.size("small", lap) / 2, 140))
 
     def skip(self):
         """Finish the race now (it still counts for the championship), straight to the result."""
@@ -442,6 +450,8 @@ class Display:
                         lambda c: standings.draw(c, self.champ, hud.accent, nxt_name), opaque=True)
         elif race.finished:
             self._layer("results", race.seed, hud.results_rect(), hud.results)
+        if self.skipping and not race.finished:      # skip: hide the race while it is simulated
+            self._layer("skipping", race.leader_lap(), (0, 0, W, H), lambda c: self._skip_screen(c, race), opaque=True)
         mon = hotspot.MONITOR
         if mon is not None and mon.showing():         # friends' night: how to join, until someone does
             self._layer("hotspot", mon.cfg["url"], hotspot.rect(TRACK_W),
