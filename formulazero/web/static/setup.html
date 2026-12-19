@@ -13,7 +13,7 @@
   <div class="racehead">
     <div>
       <h1>Teams &amp; drivers</h1>
-      <div class="sub">Pick a team each, put your name on it, and rename the team and its drivers. Cars and drivers keep their speed; only the names change.</div>
+      <div class="sub">Pick a team each, put your name on it, and rename the team and its drivers. Cars and drivers keep their strengths; only the names change. When you're done, restart the championship.</div>
     </div>
   </div>
 
@@ -21,14 +21,24 @@
     <div><label for="cname">Championship name</label><input id="cname" maxlength="24"></div>
   </div>
 
-  <div class="setup" id="teams"></div>
+  <div class="legend" id="legend"></div>
+
+  <h2>Teams</h2>
+  <div class="panel" style="padding:6px 6px 10px;overflow-x:auto">
+    <table class="edit"><thead id="thead"></thead><tbody id="teams"></tbody></table>
+  </div>
+
+  <h2>Drivers</h2>
+  <div class="panel" style="padding:6px 6px 10px;overflow-x:auto">
+    <table class="edit"><thead id="dhead"></thead><tbody id="drivers"></tbody></table>
+  </div>
 
   <div class="panel setup-bar">
     <div id="status" class="muted"></div>
     <div class="controls">
       <button class="btn ghost" id="reset">Reset to defaults</button>
       <button class="btn ghost" id="save">Save names</button>
-      <button class="btn" id="start">Start championship</button>
+      <button class="btn" id="start">Restart championship</button>
     </div>
   </div>
   <div id="msg" class="msg" hidden></div>
@@ -46,48 +56,65 @@ function show(text, err) {
 const codeOf = name => (name.trim().split(/\s+/).pop() || "").normalize("NFD").replace(/[^A-Za-z0-9]/g, "").slice(0, 3).toUpperCase();
 const shortOf = name => (name.trim().split(/\s+/)[0] || "").normalize("NFD").replace(/[^A-Za-z0-9]/g, "").slice(0, 3).toUpperCase();
 
+const WORD = ["", "very weak", "weak", "average", "strong", "very strong"];
+const RACY = ["", "very cautious", "cautious", "balanced", "racy", "very racy"];
+function chips(levels, traits) {
+  return `<div class="chips">${traits.map(t => {
+    const lv = levels[t.key], racy = t.key === "aggression";
+    return `<span class="chip ${racy ? "b" : "g"}${lv}" title="${FZ.esc(t.label)}: ${racy ? RACY[lv] : WORD[lv]} (${FZ.esc(t.about)})">${FZ.esc(t.label)}</span>`;
+  }).join("")}</div>`;
+}
+
 function render(d) {
   data = d;
   document.getElementById("cname").value = d.name;
   document.getElementById("cname").placeholder = d.default_name;
+  document.getElementById("legend").innerHTML = `<span class="muted">Colours compare this season's field:</span>
+    ${[1, 2, 3, 4, 5].map(l => `<span class="chip g${l}">${WORD[l]}</span>`).join("")}
+    <span class="muted" style="margin-left:8px">Racy:</span>
+    ${[1, 3, 5].map(l => `<span class="chip b${l}">${RACY[l]}</span>`).join("")}
+    <span class="muted" style="margin-left:8px">Hover or tap a colour for what it means.</span>`;
+  document.getElementById("thead").innerHTML = `<tr><th></th><th>Team</th><th>Short</th><th>Player</th><th>Car</th></tr>`;
+  document.getElementById("dhead").innerHTML = `<tr><th></th><th>Driver</th><th>Code</th><th>Team</th><th>Strengths</th></tr>`;
   document.getElementById("teams").innerHTML = d.teams.map(t => `
-    <div class="tcard" data-id="${t.id}" style="--c:${t.primary};--a:${t.accent}">
-      <div class="tstripe"></div>
-      <div class="trow">
-        <div class="grow"><label>Team</label><input class="tname" maxlength="20" value="${FZ.esc(t.name)}" placeholder="${FZ.esc(t.default.name)}"></div>
-        <div class="w3"><label>Short</label><input class="tshort mono" maxlength="3" value="${FZ.esc(t.short)}" placeholder="${FZ.esc(t.default.short)}"></div>
-      </div>
-      <div class="trow">
-        <div class="grow"><label>Player</label><input class="towner" maxlength="16" value="${FZ.esc(t.owner)}" placeholder="Whose team is it?"></div>
-      </div>
-      ${t.drivers.map(dr => `
-      <div class="trow drv" data-id="${dr.id}">
-        <i class="helmet big" style="background:${dr.helmet}"></i>
-        <div class="grow"><input class="dname" maxlength="20" value="${FZ.esc(dr.name)}" placeholder="${FZ.esc(dr.default.name)}" aria-label="Driver"></div>
-        <div class="w3"><input class="dcode mono" maxlength="3" value="${FZ.esc(dr.code)}" placeholder="${FZ.esc(dr.default.code)}" aria-label="Code"></div>
-      </div>`).join("")}
-    </div>`).join("");
+    <tr class="trow" data-id="${t.id}">
+      <td class="bar"><i style="background:linear-gradient(${t.primary} 65%, ${t.accent} 65%)"></i></td>
+      <td><input class="tname" maxlength="20" value="${FZ.esc(t.name)}" placeholder="${FZ.esc(t.default.name)}"></td>
+      <td class="w3"><input class="tshort mono" maxlength="3" value="${FZ.esc(t.short)}" placeholder="${FZ.esc(t.default.short)}"></td>
+      <td><input class="towner" maxlength="16" value="${FZ.esc(t.owner)}" placeholder="Whose team?"></td>
+      <td>${chips(t.traits, d.traits.team)}</td>
+    </tr>`).join("");
+  document.getElementById("drivers").innerHTML = d.teams.map(t => t.drivers.map(dr => `
+    <tr class="trow drv" data-id="${dr.id}" data-team="${t.id}">
+      <td class="bar"><i style="background:${t.primary}"></i></td>
+      <td><span class="dcell"><i class="helmet big" style="background:${dr.helmet}"></i><input class="dname" maxlength="20" value="${FZ.esc(dr.name)}" placeholder="${FZ.esc(dr.default.name)}"></span></td>
+      <td class="w3"><input class="dcode mono" maxlength="3" value="${FZ.esc(dr.code)}" placeholder="${FZ.esc(dr.default.code)}"></td>
+      <td class="team tlabel" data-team="${t.id}">${FZ.esc(t.name)}</td>
+      <td>${chips(dr.traits, d.traits.driver)}</td>
+    </tr>`).join("")).join("");
   // typing a name suggests the 3-letter code until the code is typed by hand
   document.querySelectorAll(".trow").forEach(row => {
-    const pairs = [[".tname", ".tshort", shortOf], [".dname", ".dcode", codeOf]];
-    for (const [n, c, f] of pairs) {
+    for (const [n, c, f] of [[".tname", ".tshort", shortOf], [".dname", ".dcode", codeOf]]) {
       const ni = row.querySelector(n), ci = row.querySelector(c);
       if (!ni || !ci) continue;
       ni.addEventListener("input", () => { if (ci.dataset.manual !== "1") ci.value = f(ni.value); });
       ci.addEventListener("input", () => { ci.dataset.manual = "1"; ci.value = ci.value.toUpperCase(); });
     }
+    const tn = row.querySelector(".tname");     // keep the drivers table's team names in step
+    if (tn) tn.addEventListener("input", () => document.querySelectorAll(`.tlabel[data-team="${row.dataset.id}"]`)
+      .forEach(el => el.textContent = tn.value || tn.placeholder));
   });
 }
 
 function collect() {
   return {
     name: document.getElementById("cname").value,
-    teams: [...document.querySelectorAll(".tcard")].map(c => ({
-      id: c.dataset.id,
-      name: c.querySelector(".tname").value, short: c.querySelector(".tshort").value,
-      owner: c.querySelector(".towner").value,
-      drivers: [...c.querySelectorAll(".drv")].map(r => ({
-        id: r.dataset.id, name: r.querySelector(".dname").value, code: r.querySelector(".dcode").value })),
+    teams: [...document.querySelectorAll("#teams .trow")].map(r => ({
+      id: r.dataset.id,
+      name: r.querySelector(".tname").value, short: r.querySelector(".tshort").value,
+      owner: r.querySelector(".towner").value,
+      drivers: [...document.querySelectorAll(`#drivers .drv[data-team="${r.dataset.id}"]`)].map(x => ({
+        id: x.dataset.id, name: x.querySelector(".dname").value, code: x.querySelector(".dcode").value })),
     })),
   };
 }
@@ -114,7 +141,7 @@ document.getElementById("reset").onclick = async () => {
 document.getElementById("start").onclick = async () => {
   const live = await fetch("/api/live").then(r => r.json()).catch(() => ({}));
   const running = live.phase === "racing" || live.phase === "grid";
-  let q = "Start a new championship with these teams and drivers?";
+  let q = "Restart the championship with these teams and drivers?";
   if (champ && champ.done) q += `\n\nThe current standings (${champ.done} of ${champ.rounds} rounds) will be cleared.`;
   if (running) q += `\n\nThe race running at ${live.track.name} will stop.`;
   if (!window.confirm(q)) return;
@@ -127,6 +154,7 @@ document.getElementById("start").onclick = async () => {
     const [s, c] = await Promise.all([fetch("/api/setup").then(r => r.json()),
                                       fetch("/api/championship").then(r => r.json()).catch(() => null)]);
     champ = c; render(s); status();
+    if (c && !c.done) document.getElementById("start").textContent = "Start championship";
   } catch (e) { show("Couldn't load the teams.", true); }
 })();
 </script>

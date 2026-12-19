@@ -73,6 +73,8 @@ def test_setup_names_and_new_championship(tmp_path, monkeypatch):
         assert _get(port, "/setup")[0] == 200
         s = json.loads(_get(port, "/api/setup")[2])
         assert len(s["teams"]) == 11 and not s["customised"]
+        lv = [t["traits"]["power"] for t in s["teams"]]
+        assert min(lv) == 1 and max(lv) == 5 and len(s["traits"]["driver"]) == len(s["teams"][0]["drivers"][0]["traits"])
         t0 = s["teams"][0]
         t0.update(name="Nige Racing", short="nig", owner="Nige")
         t0["drivers"][0].update(name="Speedy Gonzo", code="spg")

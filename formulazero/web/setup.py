@@ -15,23 +15,69 @@ from ..sim.championship import season_path
 TEAM_MAX, DRIVER_MAX, OWNER_MAX, SEASON_MAX = 20, 20, 16, 24
 CODE = re.compile(r"[A-Z0-9]{3}")
 
+# What the page shows as colour chips: (key, label, what it means). Levels 1-5 are relative to
+# this season's field (1 = worst of them, 5 = best), so the colours always spread out.
+TEAM_TRAITS = [
+    ("power", "Power", "engine power: top speed on the straights"),
+    ("aero_efficiency", "Aero", "low drag: speed on the straights"),
+    ("downforce", "Downforce", "grip in fast corners"),
+    ("grip", "Grip", "mechanical grip in slow corners"),
+    ("braking", "Brakes", "stopping power"),
+    ("reliability", "Reliability", "red = more likely to break down"),
+]
+DRIVER_TRAITS = [
+    ("pace", "Pace", "raw speed"),
+    ("corners", "Corners", "speed through slow, medium and fast corners"),
+    ("braking", "Braking", "late braking"),
+    ("consistency", "Consistency", "steady lap times"),
+    ("overtaking", "Overtaking", "making a move stick"),
+    ("defending", "Defending", "holding a place"),
+    ("composure", "Composure", "red = makes more mistakes"),
+    ("pressure", "Nerve", "red = likely to choke under pressure"),
+    ("starts", "Starts", "getaway when the lights go out"),
+    ("aggression", "Racy", "blue scale: dark = cautious, bright = goes for every gap"),
+]
+
+
+def _value(obj, key: str) -> float:
+    if key == "corners":
+        return (obj.slow + obj.medium + obj.fast) / 3
+    return getattr(obj, key)
+
+
+def _levels(objs: list, traits: list) -> dict[str, dict[str, int]]:
+    """Per object id, per trait: 1-5 by rank within the field (ties share a level)."""
+    out = {o.id: {} for o in objs}
+    for key, _, _ in traits:
+        vals = [_value(o, key) for o in objs]
+        n = len(vals)
+        for o, v in zip(objs, vals):
+            below = sum(x < v for x in vals) + 0.5 * (sum(x == v for x in vals) - 1)
+            frac = below / (n - 1) if n > 1 else 0.5
+            out[o.id][key] = 1 + min(4, int(frac * 5))
+    return out
+
 
 def current(season_id: str) -> dict:
     """The line-up as the setup page shows it: each team with its two drivers, current names and defaults."""
     season = Season.load(season_path(season_id))
     lib, base = Library.load(data_dir() / "library"), Library.load(data_dir() / "library", custom=False)
     custom = load_custom()
+    team_lv = _levels([lib.teams[t] for t, _ in season.lineup], TEAM_TRAITS)
+    drv_lv = _levels([lib.drivers[d] for _, ds in season.lineup for d in ds], DRIVER_TRAITS)
     teams = []
     for team_id, driver_ids in season.lineup:
         t, t0 = lib.teams[team_id], base.teams[team_id]
         teams.append(dict(
             id=t.id, name=t.name, short=t.short, owner=t.owner, primary=t.primary, accent=t.accent,
-            default=dict(name=t0.name, short=t0.short),
+            default=dict(name=t0.name, short=t0.short), traits=team_lv[team_id],
             drivers=[dict(id=d, name=lib.drivers[d].name, code=lib.drivers[d].code, helmet=lib.drivers[d].helmet,
-                          default=dict(name=base.drivers[d].name, code=base.drivers[d].code))
+                          default=dict(name=base.drivers[d].name, code=base.drivers[d].code), traits=drv_lv[d])
                      for d in driver_ids]))
     return dict(season=season.id, name=str(custom.get("season_name") or "").strip() or season.name,
-                default_name=season.name, customised=bool(custom), teams=teams)
+                default_name=season.name, customised=bool(custom), teams=teams,
+                traits=dict(team=[dict(key=k, label=l, about=a) for k, l, a in TEAM_TRAITS],
+                            driver=[dict(key=k, label=l, about=a) for k, l, a in DRIVER_TRAITS]))
 
 
 def _text(v, limit: int, what: str, allow_empty: bool = False) -> str:

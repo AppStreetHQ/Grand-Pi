@@ -108,14 +108,18 @@ input, select { background: #0b0d16; color: var(--text); border: 1px solid var(-
 [hidden] { display: none !important; }
 
 /* teams & drivers (championship with friends) */
-.setup { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; margin-top: 10px; }
-.tcard { background: var(--panel); border-radius: 10px; overflow: hidden; padding: 0 12px 12px; }
-.tstripe { height: 6px; margin: 0 -12px 10px; background: linear-gradient(90deg, var(--c) 70%, var(--a) 70%); }
-.trow { display: flex; gap: 8px; align-items: flex-end; margin-top: 8px; }
-.trow .grow { flex: 1; min-width: 0; } .trow .w3 { width: 64px; }
-.trow input { padding: 7px 8px; font-size: 14px; }
-.trow input.mono { text-transform: uppercase; text-align: center; font-family: var(--mono); }
-.trow.drv { align-items: center; }
+table.edit td { padding: 4px 6px; }
+table.edit input { padding: 6px 8px; font-size: 14px; min-width: 120px; }
+table.edit td.w3 input { width: 58px; min-width: 0; text-transform: uppercase; text-align: center; font-family: var(--mono); }
+table.edit td.bar i { height: 30px; }
+.dcell { display: flex; align-items: center; gap: 6px; }
+.chips { display: flex; gap: 3px; flex-wrap: nowrap; }
+.chip { font-size: 10.5px; font-weight: 800; padding: 3px 6px; border-radius: 4px; color: #111; letter-spacing: .02em; cursor: help; white-space: nowrap; }
+.chip.g1 { background: #e5484d; } .chip.g2 { background: #f2902e; } .chip.g3 { background: #e9cf4c; }
+.chip.g4 { background: #9ad66f; } .chip.g5 { background: #2fc274; }
+.chip.b1 { background: #2a3566; color: #c8d0f0; } .chip.b2 { background: #34509a; color: #e6ebff; } .chip.b3 { background: #4a76d0; color: #fff; }
+.chip.b4 { background: #5fa0f0; } .chip.b5 { background: #8fd0ff; }
+.legend { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 13px; margin-top: 6px; }
 .helmet.big { width: 14px; height: 14px; margin: 0 2px; flex: none; }
 .setup-bar { margin-top: 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
   position: sticky; bottom: 10px; box-shadow: 0 4px 20px #000a; }
