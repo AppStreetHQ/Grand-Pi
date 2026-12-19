@@ -45,6 +45,9 @@ FUEL_PACE_PER_KG = 0.00030     # speed factor lost per kg of fuel
 TYRE_LIFE_LAPS = 15.0          # laps an average driver gets out of a set before the cliff
 TYRE_DEG = 0.020               # speed factor lost per unit of wear
 TYRE_CLIFF = 0.20              # x (wear - 1)^2 on top, past the set's life (0.12 for a while: stops did not pay)
+PACE_GAP = 3.0                 # x how much quicker the follower is (car + driver, this lap): counted
+                               # like a corner-speed deficit of the car ahead, so a clearly faster
+                               # car that keeps getting thwarted makes a move stick a bit more often
 TYRE_GRIP_GAP = 1.0            # x the tyre loss: counted as a corner-speed deficit when following (attacks)
 TYRE_CLIFF_FEAR = 2.5          # the pit wall plans as if the cliff were this much steeper (nobody wants
                                # to find out how hard it drops), so they stop ahead of it
@@ -344,6 +347,7 @@ class Race:
         ref = reference_profile(list(profiles.values()))
         from .physics import lap_time
         self._v_lap = L / lap_time(ref)                      # average racing speed round the lap
+        self._raw = {e.number: lap_time(ref) / lap_time(profiles[e.number]) for e in entries}
         loss = (track.pit_lane or {}).get("loss_s", PIT_LOSS_S)
         self._lane_m = min(0.4 * L, loss / (1.0 / PIT_V - 1.0 / self._v_lap))   # pit lane, entry to exit
         self.zones, self._zmap = find_zones(ref)
@@ -440,7 +444,8 @@ class Race:
 
     def _slower(self, a: CarState, c: CarState) -> float:
         """How much slower through the corners a is than c because of damage or worn tyres (0 = no worse)."""
-        return max(0.0, self._corner_factor(c) - self._corner_factor(a))
+        pace = PACE_GAP * max(0.0, self._raw[c.number] * c.pace * c.form - self._raw[a.number] * a.pace * a.form)
+        return max(0.0, self._corner_factor(c) - self._corner_factor(a)) + pace
 
     def _under_pressure(self, c: CarState) -> bool:
         """Someone within a second behind, or fighting for the podium in the closing laps."""
