@@ -176,7 +176,8 @@ class Display:
             min(self.bays, key=lambda b: min((b[0] - s) % L, (s - b[0]) % L))
         n = sum(1 for p in self.parked.values() if p[3] == bay[0])
         _, x, y, hd = bay
-        along = (0, 1, -1, 2, -2, 3, -3)[min(n, 6)] * 5   # each car its own slot along the bay
+        # three slots along the bay (it's 14 px across); a 4th car on stacks on the first ones
+        along = (0, 1, -1)[n % 3] * 5
         x += math.cos(hd) * along
         y += math.sin(hd) * along
         return x, y, hd + 0.5, bay[0]
