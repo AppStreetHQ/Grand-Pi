@@ -79,6 +79,8 @@ PASS_SIDE = 0.95               # attacker pulls this far alongside the defender
 PEEK_DEV, PEEK_S = 0.35, 0.25  # a car stuck close behind pulls out to look for a way by
 PEEK_HOLD_S = 1.5
 STAGGER = 0.90                 # sideways offset from the car ahead when nose to tail
+STAGGER_BEND, BEND_HOLD_S = 0.25, 0.4   # ...in a bend (radius under BEND_R): stay near the line
+BEND_R = 150.0
 LAT_GAIN, LAT_ACC = 3.0, 5.0   # steering: 1/s towards the target, half-widths/s^2
 WEAVE_DEV, WEAVE_HZ = 0.40, 0.5  # tyre-warming weave under SC/VSC: size, frequency
 WEAVE_EVERY_S, WEAVE_FOR_S = 14.0, 6.0   # each car weaves for this long in every so often
@@ -108,7 +110,7 @@ DRAG_PAST_V = 2.5             # a run this much quicker (m/s) on the straight pu
 DRAG_COVER = 0.95             # x defending: chance the car ahead moves across in time to stop it
 HANG_EVERY_S = 60.0           # a driver sets one up at most this often
 INSIDE_YIELD = 0.20           # an uncovered attacker this close to winning the duel gets through
-LAT_MAX = 0.9                  # furthest across a car drives on purpose (half-widths)
+LAT_MAX = 0.95                 # furthest across a car drives on purpose (half-widths)
 AVOID_DEV = 0.7                # swerve round a car spinning in front
 PASS_TIME_S = 2.0              # window for a committed move (cars alongside)
 PASS_BOOST = 0.025             # attacker gain / defender loss while alongside
@@ -800,11 +802,19 @@ class Race:
             side = -1.0 if self._line_at(s1 + 80.0) >= 0 else 1.0
             if (a.lateral - line0) * side > 0.15:
                 side = -side
-            want = max(-LAT_MAX, min(LAT_MAX, a.lateral + side * STAGGER))
+            # ...but through a bend keep to the racing line, only a little off it, and not for
+            # long: a wide held offset ran followers away from the apex and then had them
+            # steer back late
+            tr = self.track
+            bend = max(abs(tr.curvature[tr.idx((s1 + d) % tr.length)]) for d in (0.0, 30.0, 60.0))
+            in_bend = bend > 1.0 / BEND_R
+            want = max(-LAT_MAX, min(LAT_MAX, a.lateral + side * (STAGGER_BEND if in_bend else STAGGER)))
             c.dev_target = want - line0
-            if abs(c.dev_target) < PEEK_DEV:
+            if in_bend:
+                c.dev_target = max(-STAGGER_BEND, min(STAGGER_BEND, c.dev_target))
+            elif abs(c.dev_target) < PEEK_DEV:
                 c.dev_target = PEEK_DEV * side
-            c.dev_until, c.dev_abs = self.t + PEEK_HOLD_S, False
+            c.dev_until, c.dev_abs = self.t + (BEND_HOLD_S if in_bend else PEEK_HOLD_S), False
         target = c.dev_target if self.t < c.dev_until else 0.0
         if c.dev_abs and self.t < c.dev_until:
             target = c.dev_target - self._line_at(s1)
