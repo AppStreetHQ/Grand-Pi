@@ -355,6 +355,7 @@ class Display:
                 if c.status != RUNNING and not (c.status == "FIN" and race.t - (c.finish_time or 0) < 4):
                     continue
                 if c.in_pit:
+                    self.heading.pop(c.number, None)   # rejoins facing the track, not swivelling round
                     continue   # no pit lane drawn in v1: the car is simply away from the track
                 if self.deck_tex and under(c.s) != below:
                     continue
