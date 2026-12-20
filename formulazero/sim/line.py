@@ -16,7 +16,6 @@ from .track import Track
 
 STEPS = (120, 60, 30, 15, 8)   # metres between line points, coarse to fine
 ITERS = 300
-SHORT = 0.3        # share of shortest path in the line (the rest: minimum curvature)
 LIMIT = 0.8       # stay this far across (in half-widths) so the car body stays off the kerbs
 
 
@@ -57,11 +56,6 @@ def _solve(track: Track) -> list[float]:
                       - (cx[a] + nx[a] * w[a] + cx[d] + nx[d] * w[d])) / 6
                 ty = (4 * (cy[b] + ny[b] * w[b] + cy[c] + ny[c] * w[c])
                       - (cy[a] + ny[a] * w[a] + cy[d] + ny[d] * w[d])) / 6
-                # blended with where it sits on the shortest path (straight between neighbours):
-                # pure minimum curvature runs wide and stays mid-road through a run of short
-                # corners; a share of shortest-path pulls it onto each apex and links the turns
-                tx = (1 - SHORT) * tx + SHORT * (cx[b] + nx[b] * w[b] + cx[c] + nx[c] * w[c]) / 2
-                ty = (1 - SHORT) * ty + SHORT * (cy[b] + ny[b] * w[b] + cy[c] + ny[c] * w[c]) / 2
                 target = (tx - cx[j]) * nx[j] + (ty - cy[j]) * ny[j]
                 w[j] = max(-lim, min(lim, w[j] + 0.6 * (target - w[j])))
         prev = w
