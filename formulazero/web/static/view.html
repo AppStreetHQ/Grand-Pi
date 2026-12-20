@@ -210,8 +210,11 @@ function draw() {
     if (rp.burst) burst(X(rp.burst[0]), Y(rp.burst[1]), rp.burst[2], z * 0.8);
     ctx.restore();
     ctx.font = `800 ${7 * s}px Inter, system-ui, sans-serif`; ctx.textBaseline = "middle";
-    const parts = rp.why.split(" ^ ");                  // "MAR ^ OKA": the tower's green up-arrow
-    const gap = 8 * s, tw = (parts.reduce((w, t) => w + ctx.measureText(t).width, 0) + gap * (parts.length - 1)) / s;
+    // tokens as on the TV: "^" is the tower's green up-arrow, a driver code gets its team's
+    // colour bar in front (like the tower), anything else is plain text
+    const toks = rp.why.split(" ").filter(Boolean), sp = 3 * s, bar = 2.5 * s, arrow = 6 * s;
+    const widthOf = t => t === "^" ? arrow : ctx.measureText(t).width + (teamColour[t] ? bar : 0);
+    const tw = (toks.reduce((w, t) => w + widthOf(t), 0) + sp * (toks.length - 1)) / s;
     ctx.fillStyle = "#0e0e1c"; ctx.fillRect((bx + 2) * s, (by + 2) * s, (17 + tw) * s, 11 * s);
     if (rp.flash) {
       ctx.fillStyle = "#dc1e28"; ctx.fillRect((bx + 3) * s, (by + 3) * s, 9 * s, 9 * s);
@@ -219,22 +222,26 @@ function draw() {
     }
     ctx.textAlign = "left";
     let tx = (bx + 15) * s;
-    parts.forEach((t, i) => {
-      if (i) {
+    toks.forEach(t => {
+      if (t === "^") {
         ctx.fillStyle = "#3ce678"; ctx.beginPath();
-        ctx.moveTo(tx + 1.5 * s, (by + 10) * s); ctx.lineTo(tx + 6.5 * s, (by + 10) * s); ctx.lineTo(tx + 4 * s, (by + 5) * s); ctx.fill();
-        tx += gap;
+        ctx.moveTo(tx + 0.5 * s, (by + 10) * s); ctx.lineTo(tx + 5.5 * s, (by + 10) * s); ctx.lineTo(tx + 3 * s, (by + 5) * s); ctx.fill();
+      } else {
+        let x = tx;
+        if (teamColour[t]) { ctx.fillStyle = teamColour[t]; ctx.fillRect(x, (by + 4) * s, 1.5 * s, 7.5 * s); x += bar; }
+        ctx.fillStyle = "#fff"; ctx.fillText(t, x, (by + 7.7) * s);
       }
-      ctx.fillStyle = "#fff"; ctx.fillText(t, tx, (by + 7.7) * s);
-      tx += ctx.measureText(t).width;
+      tx += widthOf(t) + sp;
     });
   }
 }
 requestAnimationFrame(draw);
 
 // ---------------------------------------------------------------- tower (live timing, 2 a second)
+const teamColour = {};   // driver code -> team colour, for the replay label
 function onLive(s) {
   if (!s.rows) return;
+  for (const r of s.rows) teamColour[r.code] = r.colour;
   document.getElementById("title").textContent = s.track.name;
   const mode = s.mode || {};
   document.getElementById("subtitle").textContent = mode.kind === "season" ? `${mode.season}, round ${mode.round} of ${mode.rounds}` : "One-off race";
