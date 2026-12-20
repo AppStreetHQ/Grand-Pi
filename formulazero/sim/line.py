@@ -14,10 +14,10 @@ import math
 
 from .track import Track
 
-STEPS = (120, 60, 30, 15)   # metres between line points, coarse to fine
+STEPS = (120, 60, 30, 15, 8)   # metres between line points, coarse to fine
 ITERS = 300
-APEX_EASE_M = 90.0  # a turn is laid out from at least this far before its apex (turn-in) to as far after
-LIMIT = 0.72       # stay this far across (in half-widths) so the car body stays off the kerbs
+SHORT = 0.3        # share of shortest path in the line (the rest: minimum curvature)
+LIMIT = 0.8       # stay this far across (in half-widths) so the car body stays off the kerbs
 
 
 
@@ -57,42 +57,18 @@ def _solve(track: Track) -> list[float]:
                       - (cx[a] + nx[a] * w[a] + cx[d] + nx[d] * w[d])) / 6
                 ty = (4 * (cy[b] + ny[b] * w[b] + cy[c] + ny[c] * w[c])
                       - (cy[a] + ny[a] * w[a] + cy[d] + ny[d] * w[d])) / 6
+                # blended with where it sits on the shortest path (straight between neighbours):
+                # pure minimum curvature runs wide and stays mid-road through a run of short
+                # corners; a share of shortest-path pulls it onto each apex and links the turns
+                tx = (1 - SHORT) * tx + SHORT * (cx[b] + nx[b] * w[b] + cx[c] + nx[c] * w[c]) / 2
+                ty = (1 - SHORT) * ty + SHORT * (cy[b] + ny[b] * w[b] + cy[c] + ny[c] * w[c]) / 2
                 target = (tx - cx[j]) * nx[j] + (ty - cy[j]) * ny[j]
                 w[j] = max(-lim, min(lim, w[j] + 0.6 * (target - w[j])))
         prev = w
-    line = _clip_apexes(track, [_sample(prev, i / n) / hw for i in range(n)])
+    line = [_sample(prev, i / n) / hw for i in range(n)]
     for _ in range(2):          # round off the corners of the piecewise-linear fit: the drawn
         line = _smooth(line, 8)  # heading follows the line's slope, so it must change smoothly
     return line
-
-
-def _clip_apexes(track: Track, line: list[float]) -> list[float]:
-    """Min-curvature alone keeps to the middle through a run of short alternating street
-    corners (90-degree blocks), which reads as cars driving round the corner. Lay each turn out
-    as a driver would: wide on the approach, a long smooth arc to the inside at the apex, and
-    unwind to the outside on exit. Turns close together share the road and blend (a chicane
-    ends up nearer the middle); away from turns the min-curvature line stands."""
-    n = track.n
-    step = track.length / n
-    num, den = [0.0] * n, [0.0] * n
-    for _name, a, b, apex in track.corners():
-        turn = sum((track.heading[(i + 1) % n] - track.heading[i % n] + math.pi) % (2 * math.pi) - math.pi
-                   for i in range(a, b))
-        side = 1.0 if turn > 0 else -1.0            # + heading turns right: inside is + lateral
-        half = max(APEX_EASE_M, (b - a) * step) / step       # apex to turn-in point
-        reach = int(half * 2)
-        for d in range(-reach, reach + 1):
-            i = (apex + d) % n
-            u = abs(d) / half
-            want = side * LIMIT * math.cos(math.pi * min(u, 1.0))   # inside at the apex, outside at turn-in/exit
-            w = 1.0 if u <= 1.0 else 0.5 * (1 + math.cos(math.pi * (u - 1.0)))
-            num[i] += w * want
-            den[i] += w
-    out = []
-    for i in range(n):
-        w0 = max(0.0, 1.0 - den[i])                 # the min-curvature line fills in between turns
-        out.append((num[i] + w0 * line[i]) / (den[i] + w0) if den[i] + w0 > 0 else line[i])
-    return [max(-LIMIT, min(LIMIT, v)) for v in out]
 
 
 def _smooth(v: list[float], w: int) -> list[float]:
