@@ -16,6 +16,7 @@ from .track import Track
 
 STEPS = (120, 60, 30, 15, 8)   # metres between line points, coarse to fine
 ITERS = 300
+SWEEP_JOIN_M = 350.0   # same-way turns with apexes closer than this share one apex between them
 PIN_FROM_M = 30     # apexes are pinned from this grid step down (coarser grids can't place them)
 LIMIT = 0.95      # how far across (in half-widths) the line may go: to the kerb at an apex
 
@@ -45,6 +46,16 @@ def _solve(track: Track) -> list[float]:
         turn = sum((track.heading[(i + 1) % n] - track.heading[i % n] + math.pi) % (2 * math.pi) - math.pi
                    for i in range(a, b))
         apexes.append((apex, 1.0 if turn > 0 else -1.0))   # + heading turns right: inside is +
+    # two turns the same way close together (Moneyco T1-T2, Blaze Bay T3-T4) are one sweeping
+    # arc: it touches the inside once, between them, instead of hugging the kerb from apex to apex
+    merged = []
+    for apex, side in apexes:
+        if merged and merged[-1][1] == side and (apex - merged[-1][2]) % n * (track.length / n) < SWEEP_JOIN_M:
+            first = merged[-1][2]
+            merged[-1] = ((first + ((apex - first) % n) // 2) % n, side, first)
+        else:
+            merged.append((apex, side, apex))
+    apexes = [(a, sd) for a, sd, _ in merged]
     prev: list[float] | None = None
     for step in STEPS:
         m = max(8, n // step)
