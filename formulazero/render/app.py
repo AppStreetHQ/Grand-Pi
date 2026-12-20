@@ -57,11 +57,13 @@ ROOM_SEP = 1.3         # centre-to-centre across the track when alongside (half-
 TOUCH_SEP = 0.9        # cars in a real contact are drawn this close across (they touch)
 ROOM_ALONG = (9.0, 12.5)   # fully alongside closer than this along the track (world px), free once nose-to-tail (car 12.5)
 ROOM_MAX = 0.9         # never pushed out wider than this (half-widths), unless already there
-ROOM_RATE = 1.0        # fastest a car moves over to make room (half-widths per second)
-ROOM_OMEGA = 3.5       # how briskly it eases over (spring rate, 1/s)
+ROOM_RATE = 0.6        # fastest a car moves over to make room (half-widths per second)
+ROOM_OMEGA = 2.5       # how briskly it eases over (spring rate, 1/s)
 ROOM_SWAP = 0.6        # a pair only swaps sides when the sim has them this far the other way round (half-widths)
 ROOM_FORGET_S = 3.0    # ...and remembers which side each held this long after they part
 ROOM_CONTACT_S = 3.0   # pairs in contact are left to touch for this long (the picture meets ~1 s after the sim)
+DEV_TAU_S = 1.0        # drawn moves off the racing line are smoothed over this long (s)
+DEV_RATE = 0.8         # ...and never faster than this across the track (half-widths per second)
 PATH_DS = 3.0          # metres either side of a car used to find its path direction
 WINDOW_SCALE = 3       # windowed size: 480x270 x this
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "formulazero" / "cars"
@@ -168,6 +170,7 @@ class Display:
         self.heading: dict[int, float] = {}      # smoothed drawn heading per car
         self.room: dict[int, float] = {}         # eased sideways offset making room (_make_room)
         self.room_v: dict[int, float] = {}       # ...and how fast it's changing
+        self.dev_drawn: dict = {}                # smoothed drawn offset from the racing line (_calm)
         self.room_side: dict[tuple, tuple] = {}  # (side, last seen) each alongside pair holds
         self.max_slope = 0.25 / half_width_m(self.track)
         self.drawn_at = None
@@ -313,6 +316,20 @@ class Display:
             return s2, ln
         return s2, ln + self.drawn_lateral(s2, ln + dev) - self.drawn_lateral(s2, ln)
 
+    def _calm(self, key, dev: float, dt: float) -> float:
+        """The car's drawn move off the racing line, smoothed: the sim's small, quick lateral
+        adjustments (peeks, stagger, tow, a twitch of defence) would read on screen as cars
+        sliding side to side. A steady move (a pass, a defensive line) still comes through."""
+        cur = self.dev_drawn.get(key)
+        if cur is None or dt <= 0.0:
+            cur = dev
+        else:
+            want = cur + (dev - cur) * (1.0 - math.exp(-dt / DEV_TAU_S))
+            step = DEV_RATE * dt
+            cur = cur + max(-step, min(step, want - cur))
+        self.dev_drawn[key] = cur
+        return cur
+
     def _make_room(self, race, dt: float):
         """Ease each car's drawn sideways offset (self.room) so cars alongside each other on
         screen keep a car's width apart. The map squeezes the inside of bends and draws cars
@@ -323,7 +340,7 @@ class Display:
         cars = [c for c in race.cars if (c.status == RUNNING or c.status == "FIN") and not c.in_pit]
         base = {}
         for c in cars:
-            s2, lat = self.place(c.s, c.lateral - race.line_at(c.s))
+            s2, lat = self.place(c.s, self.dev_drawn.get(c.number, c.lateral - race.line_at(c.s)))
             base[c.number] = (s2, None, lat)
         touched = set()
         for e in reversed(race.events):
@@ -439,7 +456,7 @@ class Display:
         def pose(key, s, lateral, dev_rate, v):
             """Position, and heading along the car's actual path: the racing line's curve plus
             any move across the track, eased a little so it flows and never flickers."""
-            dev = lateral - race.line_at(s)
+            dev = self._calm(key, lateral - race.line_at(s), dt)
             slope = dev_rate / max(v, 8.0)          # half-widths per metre, but never crabbing
             slope = max(-self.max_slope, min(self.max_slope, slope))   # more than ~20 degrees
             # heading: the centreline's direction turned by the move across the track, measured
@@ -500,6 +517,7 @@ class Display:
                     continue
                 if c.in_pit:
                     self.heading.pop(c.number, None)   # rejoins facing the track, not swivelling round
+                    self.dev_drawn.pop(c.number, None)
                     continue   # no pit lane drawn in v1: the car is simply away from the track
                 if self.deck_tex and under(c.s) != below:
                     continue
@@ -520,7 +538,7 @@ class Display:
         lead = order[0]
         vlead = None
         if lead.status == RUNNING:
-            s2, lat = self.place(lead.s, lead.lateral - race.line_at(lead.s))
+            s2, lat = self.place(lead.s, self.dev_drawn.get(lead.number, lead.lateral - race.line_at(lead.s)))
             x, y, _ = self.proj.at(s2, lat + self.room.get(lead.number, 0.0))
             self.lead_tex.draw(dstrect=pygame.FRect(ox + (x - 2.5) * k, oy + (y - 13) * k, 5 * k, 3 * k))
             vlead = lead.number

@@ -117,6 +117,7 @@ class RaceControl:
         self._chasing: set[int] = set()
         self._unlap_called = False
         self._waits = 0
+        self._late_call = False
         ppm = (tr.render or {}).get("px_per_m")
         self.queue_m = max(QUEUE_M, QUEUE_PX / ppm) if ppm else QUEUE_M
         self.rng = random.Random(race.seed * 7 + 12345)
@@ -199,6 +200,7 @@ class RaceControl:
         self.sc_laps_left = 2 if self.race.laps <= 30 else self.rng.randint(2, 3) + 1
         self._unlap_called = False
         self._waits = 0
+        self._late_call = False
         self._cancel_moves()
         self.race.emit("sc", "SAFETY CAR DEPLOYED")
 
@@ -252,6 +254,17 @@ class RaceControl:
                         self.unlapping.discard(n)
                 if not self.unlapping:
                     race.emit("sc", "LAPPED CARS HAVE CAUGHT UP")
+            # waiting at the line for the queue to form up: if it does before the leader is
+            # through sector 2, the Safety Car can still come in at the end of this lap (as in F1)
+            if self.mode == SC and self._late_call and lead:
+                if (lead.s % race.track.length) >= race.track.sector_starts[2]:
+                    self._late_call = False
+                elif not (self.unlapping or self._chasing):
+                    self._late_call = False
+                    self.sc_laps_left -= 1
+                    if self.sc_laps_left <= 1:
+                        self._set(SC_IN, 0.0)
+                        race.emit("sc", "SAFETY CAR IN THIS LAP")
         else:
             self.sc_leader = None
             self.unlapping.clear()
@@ -260,9 +273,11 @@ class RaceControl:
     def leader_line(self) -> None:
         """The race leader has crossed the line."""
         race = self.race
+        self._late_call = False
         if self.mode == SC:
             if self._unlap_called and (self.unlapping or self._chasing) and self._waits < SC_MAX_WAIT_LAPS:
                 self._waits += 1
+                self._late_call = True      # ...but it can still decide to come in up to the end of S2
                 return                      # wait for the field to form up behind the Safety Car
             self.sc_laps_left -= 1
             if not self._unlap_called:
