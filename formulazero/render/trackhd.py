@@ -73,6 +73,11 @@ def track_layer(track: Track, scale: float, deck: bool = False) -> pygame.Surfac
     return surf
 
 
+def track_window(track: Track, scale: float, clip, deck: bool = False) -> pygame.Surface:
+    """Just the (x, y, w, h) world-px window of the circuit at `scale` (for a zoomed replay)."""
+    return _draw(track, scale, deck_only=deck, clip=clip)
+
+
 def bake_shipped(track: Track, scale: float) -> Path:
     """Write the cached layer(s) into the track folder (to ship them with the repo)."""
     for deck in ((False, True) if track.bridge else (False,)):
@@ -82,10 +87,15 @@ def bake_shipped(track: Track, scale: float) -> Path:
     return _cache_path(track, scale)[0]
 
 
-def _draw(track: Track, scale: float, deck_only: bool = False) -> pygame.Surface:
+def _draw(track: Track, scale: float, deck_only: bool = False, clip=None) -> pygame.Surface:
     proj = Projection(track)
     k = scale * SS
-    w, h = int(round(TRACK_W * scale)) * SS, int(round(H * scale)) * SS
+    if clip is None:
+        ox = oy = 0.0
+        w, h = int(round(TRACK_W * scale)) * SS, int(round(H * scale)) * SS
+    else:                                   # just this (x, y, w, h) world-px window
+        ox, oy = clip[0] * k, clip[1] * k
+        w, h = int(round(clip[2] * scale)) * SS, int(round(clip[3] * scale)) * SS
     s = pygame.Surface((w, h), pygame.SRCALPHA)
     style = _style(track)
     hw = proj.half_w
@@ -94,7 +104,14 @@ def _draw(track: Track, scale: float, deck_only: bool = False) -> pygame.Surface
     pts = []
     for i in range(0, n, step):
         x, y, hd = proj.at(i)
-        pts.append((x * k, y * k, hd, i))
+        pts.append((x * k - ox, y * k - oy, hd, i))
+
+    if clip is not None:                      # only the stretch near the window
+        m = (hw + COVER + 2) * k
+        near = [p for p in pts if -m < p[0] < w + m and -m < p[1] < h + m]
+        keep = {p[3] for p in near}
+        pts = [p for j, p in enumerate(pts) if p[3] in keep or pts[(j + 1) % len(pts)][3] in keep
+               or pts[j - 1][3] in keep]
 
     def ring(radius, colour, where=None):
         r = radius * k
@@ -106,7 +123,7 @@ def _draw(track: Track, scale: float, deck_only: bool = False) -> pygame.Surface
         """Bands either side of the centreline between offsets r0 and r1 (world px)."""
         for a, b in zip(pts[::every], pts[every::every] + pts[:1]):
             col = colour_at(a[3])
-            if col is None:
+            if col is None or (b[3] - a[3]) % n > 3 * step * every:   # culled gap (a window)
                 continue
             for side in (-1, 1):
                 q = []
@@ -168,8 +185,8 @@ def _draw(track: Track, scale: float, deck_only: bool = False) -> pygame.Surface
     side_quads(hw + KERB_IN, hw + KERB_OUT,
                lambda i: kerb_cols[int(i / kerb_m) % len(kerb_cols)] if kerbed[i] else None)
 
-    _start_finish(s, track, proj, k, hw)
-    _grid(s, track, proj, k)
+    _start_finish(s, track, proj, k, hw, ox, oy)
+    _grid(s, track, proj, k, ox, oy)
     if track.bridge:
         _deck(s, track, pts, k, hw, style, ring, side_quads)
     out = pygame.transform.smoothscale(s, (w // SS, h // SS))
@@ -190,7 +207,7 @@ def _deck(s, track, pts, k, hw, style, ring, side_quads):
     shadow = pygame.Surface(s.get_size(), pygame.SRCALPHA)
     sw = edge + 1.2
     for p0, p1 in zip(pts, pts[1:]):                 # one band, offset a little down-right
-        if mid(p0[3]) and mid(p1[3]):
+        if mid(p0[3]) and mid(p1[3]) and p1[3] - p0[3] < 8:
             q = []
             for (x, y, hd, _), side in ((p0, -1), (p0, 1), (p1, 1), (p1, -1)):
                 q.append((x - math.sin(hd) * sw * side * k + 1.2 * k, y + math.cos(hd) * sw * side * k + 2.0 * k))
@@ -209,13 +226,13 @@ def _mix(a, b, t):
     return tuple(int(x + (y - x) * t) for x, y in zip(a, b))
 
 
-def _start_finish(s, track, proj, k, hw):
+def _start_finish(s, track, proj, k, hw, ox=0.0, oy=0.0):
     x, y, hd = proj.at(0.0)
     tx, ty = math.cos(hd), math.sin(hd)
     nx, ny = -math.sin(hd), math.cos(hd)
 
     def P(across, along):
-        return ((x + nx * across + tx * along) * k, (y + ny * across + ty * along) * k)
+        return ((x + nx * across + tx * along) * k - ox, (y + ny * across + ty * along) * k - oy)
 
     # chequered band: 2 rows deep across the track
     cells = 8
@@ -241,7 +258,7 @@ def _start_finish(s, track, proj, k, hw):
         pygame.draw.circle(s, (40, 10, 14), (cx, cy), 0.28 * k)
 
 
-def _grid(s, track, proj, k):
+def _grid(s, track, proj, k, ox=0.0, oy=0.0):
     g = track.grid
     first, spacing = g.get("first_slot_m", 6.0), g.get("spacing_m", 8.0)
     for slot in range(22):
@@ -254,7 +271,7 @@ def _grid(s, track, proj, k):
         lw = 0.22
 
         def P(across, along):
-            return ((gx + nx * across + tx * along) * k, (gy + ny * across + ty * along) * k)
+            return ((gx + nx * across + tx * along) * k - ox, (gy + ny * across + ty * along) * k - oy)
         col = (220, 222, 232)
         # a bracket: line across in front of the car, short legs back along each side
         pygame.draw.polygon(s, col, [P(-half, 3.2), P(half, 3.2), P(half, 3.2 - lw), P(-half, 3.2 - lw)])

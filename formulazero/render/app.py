@@ -31,7 +31,7 @@ from . import hotspot, standings
 from .canvas import Canvas, reset as canvas_reset
 from .hud import Fonts, Hud
 from .sprites import buggy_hires_pixel, car_hires_pixel, make_car_hires, sb_hires_pixel, sc_hires_pixel
-from .trackhd import track_layer
+from .trackhd import track_layer, track_window
 from ..sim.rewind import REWIND_S, Rewind
 from .replay import BOX_H, BOX_W, BURST_PX, BURST_S, REPLAY_CAR, ZOOM, Incidents, burst_surface
 from ..sim.line import half_width_m
@@ -111,9 +111,12 @@ class Display:
         # Pixel-art venue scaled up (nearest) with the hi-res track surface on top, baked into
         # one opaque screen-size texture: no extra draw or blending per frame on the Pi's GPU.
         size = (round(W * scale), round(H * scale))
-        world = pygame.transform.scale(background(self.track), size)
+        self.bg_small = background(self.track)
+        self.labels_small = turn_labels(self.track, self.flag_posts)
+        self.replay_bg = None             # (replay, texture): the replay's window drawn hi-res
+        world = pygame.transform.scale(self.bg_small, size)
         world.blit(track_layer(self.track, scale), (0, 0))
-        world.blit(pygame.transform.scale(turn_labels(self.track, self.flag_posts), size), (0, 0))
+        world.blit(pygame.transform.scale(self.labels_small, size), (0, 0))
         self.bg_tex = _texture(renderer, world, smooth=False)
         self.bg_tex.blend_mode = 0   # opaque
         # a figure-eight's bridge deck, drawn again over the cars passing underneath it
@@ -469,7 +472,10 @@ class Display:
         sw, sh = dst.w / ZOOM, dst.h / ZOOM
         sx = min(max(rp["cx"] * k - sw / 2, 0), TRACK_W * k - sw)
         sy = min(max(rp["cy"] * k - sh / 2, 0), H * k - sh)
-        self.bg_tex.draw(srcrect=pygame.FRect(sx, sy, sw, sh), dstrect=dst)
+        if self.replay_bg is None or self.replay_bg[0] is not rp:
+            self.replay_bg = (rp, _texture(r, self._replay_window(sx / k, sy / k, sw / k, sh / k, dst.size),
+                                           smooth=False))
+        self.replay_bg[1].draw(dstrect=dst)
         r.set_viewport(dst)
         f = inc.frame_at(rt)
         if f is not None:
@@ -501,6 +507,22 @@ class Display:
                     car=REPLAY_CAR, cars=cars, rt=round(rt, 3), why=rp.get("why", "") or "REPLAY",
                     flash=int(now_real * 2.5) % 2 == 0,
                     burst=[rp["cx"], rp["cy"], round(age, 2)] if 0.0 <= age < 1.0 else None)
+
+    def _replay_window(self, wx: float, wy: float, ww: float, wh: float, size) -> pygame.Surface:
+        """The replay's (wx, wy, ww, wh) world-px window at the inset's size: pixel venue zoomed,
+        with the circuit (kerbs, lines) drawn afresh at that zoom so it stays crisp."""
+        S = size[0] / ww
+        x0, y0 = int(wx), int(wy)
+        x1, y1 = min(math.ceil(wx + ww), W), min(math.ceil(wy + wh), H)
+        out = pygame.Surface(size)
+        for small in (self.bg_small, None, self.labels_small):
+            if small is None:
+                out.blit(track_window(self.track, S, (wx, wy, ww, wh)), (0, 0))
+                continue
+            big = pygame.transform.scale(small.subsurface((x0, y0, x1 - x0, y1 - y0)),
+                                         (round((x1 - x0) * S), round((y1 - y0) * S)))
+            out.blit(big, (round((x0 - wx) * S), round((y0 - wy) * S)))
+        return out
 
     def _layer(self, name: str, key, rect, draw, opaque: bool = False):
         """Keep HUD piece `name` (world rect) up to date: redraw it hi-res only if key changed."""
