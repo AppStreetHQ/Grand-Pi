@@ -66,7 +66,8 @@ class Championship:
                 rounds = json.loads(path.read_text()).get("rounds", [])
             except (OSError, ValueError):
                 rounds = []
-        return cls(season, lib, rounds, path)
+        # a finished championship is frozen: races run after it (once a bug let them count) are dropped
+        return cls(season, lib, rounds[:len(season.calendar)], path)
 
     def save(self) -> None:
         if self.path is None:
@@ -113,9 +114,12 @@ class Championship:
         return self.season.entries(self.lib)
 
     # ------------------------------------------------------------------ results
-    def record(self, race: Race, round_no: int | None = None) -> dict:
-        """Store a finished race as the next round (or replace round_no if given)."""
+    def record(self, race: Race, round_no: int | None = None) -> dict | None:
+        """Store a finished race as the next round (or replace round_no if given). A complete
+        championship stays frozen until it is restarted: nothing more is stored (None)."""
         assert race.finished, "only finished races count"
+        if round_no is None and self.complete:
+            return None
         by_number = {c.number: c.entry for c in race.cars}
         rows = []
         for r in race.results():

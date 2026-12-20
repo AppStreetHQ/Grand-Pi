@@ -96,7 +96,7 @@ class Display:
         self.laps, self.seed, self.speed, self.grid = laps, seed, speed, grid
         self.fixed_seed = seed is not None      # back-to-back testing: replay the same race
         self.champ = champ                      # season mode: the championship this round counts for
-        self.round_no = champ.done + 1 if champ else 1
+        self.round_no = min(champ.done + 1, champ.total) if champ else 1
         self.entries = champ.entries() if champ else default_entries()
         self.proj = Projection(self.track)
         self.bend = _bend_table(self.track, self.proj)

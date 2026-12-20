@@ -29,7 +29,7 @@ class Runner:
     def start(self, track: str, laps, seed, grid: str = "quali", champ=None):
         self.champ = champ
         entries = champ.entries() if champ else default_entries()
-        self.round_no = champ.done + 1 if champ else 1
+        self.round_no = min(champ.done + 1, champ.total) if champ else 1
         self.race = Race(load_track(track), entries, laps=laps, seed=seed, grid=grid)
         self.rewinder = Rewind()
         self.wait = LIGHTS_S

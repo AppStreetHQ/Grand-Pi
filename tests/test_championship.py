@@ -64,3 +64,20 @@ class ChampionshipTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_complete_championship_is_frozen(tmp_path, monkeypatch):
+    import json
+    monkeypatch.setenv("FZ_DATA", str(tmp_path))
+    from formulazero.sim.championship import Championship
+    from formulazero.sim.race import Race
+    from formulazero.sim.track import load_track
+    champ = Championship.load("season-1")
+    race = Race(load_track("neon-strip"), champ.entries(), laps=1, seed=3)
+    race.run()
+    for _ in range(champ.total + 2):              # two races too many (as the Pi did: round 10/8)
+        champ.rounds.append(champ.rounds[-1] if champ.rounds else champ.record(race))
+    champ.save()
+    champ = Championship.load("season-1")
+    assert champ.done == champ.total and champ.complete
+    assert champ.record(race) is None and champ.done == champ.total
