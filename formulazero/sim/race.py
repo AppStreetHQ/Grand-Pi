@@ -43,13 +43,13 @@ FUEL_PACE_PER_KG = 0.00030     # speed factor lost per kg of fuel
 # once a set is past its life (wear 1.0). Teams watch it and call a driver in when fresh tyres
 # would gain more over the laps left than the stop costs.
 TYRE_LIFE_LAPS = 15.0          # laps an average driver gets out of a set before the cliff
-TYRE_DEG = 0.020               # speed factor lost per unit of wear
+TYRE_DEG = 0.045               # speed factor lost per unit of wear (0.020 until Dec 20: not stopping won too easily)
 TYRE_CLIFF = 0.20              # x (wear - 1)^2 on top, past the set's life (0.12 for a while: stops did not pay)
 PACE_GAP = 3.0                 # x how much quicker the follower is (car + driver, this lap): counted
                                # like a corner-speed deficit of the car ahead, so a clearly faster
                                # car that keeps getting thwarted makes a move stick a bit more often
 TYRE_GRIP_GAP = 1.0            # x the tyre loss: counted as a corner-speed deficit when following (attacks)
-TYRE_CLIFF_FEAR = 2.5          # the pit wall plans as if the cliff were this much steeper (nobody wants
+TYRE_CLIFF_FEAR = 1.2          # the pit wall plans as if the cliff were this much steeper (nobody wants
                                # to find out how hard it drops), so they stop ahead of it
 TYRE_STYLE = (0.88, 1.12)      # wear rate of the gentlest / most aggressive driver...
 TYRE_SMOOTH = (1.04, 0.96)     # ...x least / most consistent (smooth hands)
