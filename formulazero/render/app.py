@@ -48,7 +48,8 @@ SKIP_HZ = 25           # sim rate while a race is skipped (as batch runs; the di
 HUD_HZ = 15            # the pixel HUD is redrawn and re-uploaded this often
 HEADING_TAU_S = 0.08   # drawn heading eases towards the path direction (no angle flicker)
 INSIDE_MIN = 0.7       # the drawn inside lane of a bend is at least this much of the centreline
-BEND_SMOOTH_M = 20.0   # the bend table is averaged over this much track either side
+BEND_LEAD_M = 40.0     # the inside squeeze starts this far before a bend (and ends as far after)
+BEND_SMOOTH_M = 30.0   # then is averaged over this much track either side
 PATH_DS = 3.0          # metres either side of a car used to find its path direction
 WINDOW_SCALE = 3       # windowed size: 480x270 x this
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "formulazero" / "cars"
@@ -279,13 +280,14 @@ class Display:
         tr = self.track
         f = s % tr.length / tr.length * tr.n
         i = int(f)
-        k0, k1 = self.bend[i % tr.n], self.bend[(i + 1) % tr.n]
-        k = k0 + (k1 - k0) * (f - i)                                  # +: bends right
-        x = lateral * k                                               # >0: inside the bend
+        table = self.bend[0] if lateral > 0 else self.bend[1]        # right- / left-hander's inside
+        k0, k1 = table[i % tr.n], table[(i + 1) % tr.n]
+        k = k0 + (k1 - k0) * (f - i)
+        x = abs(lateral) * k
         if x <= 0.0:
             return lateral
         cap = 1.0 - INSIDE_MIN
-        return math.tanh(x / cap) * cap / k
+        return math.copysign(math.tanh(x / cap) * cap / k, lateral)
 
     def skip(self):
         """Finish the race now (it still counts for the championship), straight to the result."""
@@ -518,17 +520,28 @@ class Display:
                         lambda c: hotspot.draw(c, mon, TRACK_W, hud.accent))
 
 
-def _bend_table(track, proj) -> list[float]:
-    """Per track sample: the drawn bend's curvature times the drawn half-width (1 = the inner edge
-    folds to a point), signed + for a right-hander (inside = + lateral)."""
+def _bend_table(track, proj) -> tuple[list[float], list[float]]:
+    """Per track sample, for right- and left-handers: the drawn bend's curvature times the drawn
+    half-width (1 = the inner edge folds to a point)."""
     out, n, ds = [], track.n, 6.0
     for i in range(n):
         s = i * track.length / n
         d = (proj.at(s + ds)[2] - proj.at(s - ds)[2] + math.pi) % (2 * math.pi) - math.pi
         out.append(d / (2 * ds * proj.ppm) * proj.half_w)
-    # smoothed over ~BEND_SMOOTH_M so the squeeze eases in and out (no flicks in drawn heading)
-    w = max(1, round(BEND_SMOOTH_M / (track.length / n)))
-    return [sum(out[(i + j) % n] for j in range(-w, w + 1)) / (2 * w + 1) for i in range(n)]
+    # Each side's bend is spread to BEND_LEAD_M either way (the strongest nearby) and then
+    # smoothed: a car holding the inside eases out well before the bend and back after it,
+    # instead of being pushed out at the bend itself and diving back in (Moneyco's corners).
+    step = track.length / n
+    lead, w = max(1, round(BEND_LEAD_M / step)), max(1, round(BEND_SMOOTH_M / step))
+
+    def spread(vals):
+        top = [max(vals[(i + j) % n] for j in range(-lead, lead + 1)) for i in range(n)]
+        acc = [0.0]
+        for j in range(-w, n + w + 1):
+            acc.append(acc[-1] + top[j % n])
+        return [(acc[i + 2 * w + 1] - acc[i]) / (2 * w + 1) for i in range(n)]
+
+    return spread([max(k, 0.0) for k in out]), spread([max(-k, 0.0) for k in out])
 
 
 def _scale_for(size: tuple[int, int]) -> float:
