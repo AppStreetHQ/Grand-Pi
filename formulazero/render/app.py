@@ -35,6 +35,7 @@ from .trackhd import track_layer
 from ..sim.rewind import REWIND_S, Rewind
 from .replay import BOX_H, BOX_W, BURST_PX, BURST_S, ZOOM, Incidents, burst_surface
 from ..sim.line import half_width_m
+from ..web.hub import ViewAssets
 from .venue import (TRACK_W, W, H, Projection, background, flag_post_xy, moved_flag_posts,
                     retirement_bays, turn_labels)
 
@@ -84,6 +85,9 @@ def _car_surface(body: str, accent: str, helmet: str, scale: float, kind: str = 
 
 
 class Display:
+    _view_n = 0
+    want_view = False      # set by the loop when the web race view is due a frame
+
     def __init__(self, track_id: str, laps: int | None, seed: int, speed: float, grid: str = "quali",
                  champ=None):
         self.track = load_track(track_id)
@@ -108,19 +112,22 @@ class Display:
         self.bg_tex = _texture(renderer, world, smooth=False)
         self.bg_tex.blend_mode = 0   # opaque
         # a figure-eight's bridge deck, drawn again over the cars passing underneath it
-        self.deck_tex = _texture(renderer, track_layer(self.track, scale, deck=True), smooth=False) \
-            if self.track.bridge else None
-        self.car_tex = {e.number: _texture(renderer, _car_surface(e.team.primary, e.team.accent, e.driver.helmet, scale,
-                                                                       kind=self.track.render.get("cars", "f1")), True)
-                        for e in self.entries}
+        deck = track_layer(self.track, scale, deck=True) if self.track.bridge else None
+        self.deck_tex = _texture(renderer, deck, smooth=False) if deck is not None else None
+        cars = {e.number: _car_surface(e.team.primary, e.team.accent, e.driver.helmet, scale,
+                                       kind=self.track.render.get("cars", "f1")) for e in self.entries}
+        self.car_tex = {n: _texture(renderer, surf, True) for n, surf in cars.items()}
         # two frames of the Safety Car, its light bar flashing between them
-        self.sc_tex = [_texture(renderer, _car_surface("#d8dce2", a, a, scale,
-                                                         kind="sb" if self.track.render.get("cars") == "buggy" else "sc"), True)
-                       for a in ("#ff7a00", "#ffc428")]
+        sc = [_car_surface("#d8dce2", a, a, scale, kind="sb" if self.track.render.get("cars") == "buggy" else "sc")
+              for a in ("#ff7a00", "#ffc428")]
+        self.sc_tex = [_texture(renderer, surf, True) for surf in sc]
         tri = pygame.Surface((5, 3), pygame.SRCALPHA)
         pygame.draw.polygon(tri, (255, 230, 90), [(0, 0), (4, 0), (2, 2)])
         self.lead_tex = _texture(renderer, tri, smooth=False)
         self.burst_tex = _texture(renderer, burst_surface(max(8, round(BURST_PX * scale))), True)
+        # the same pictures for the web race view (the browser draws its own copy)
+        Display._view_n += 1
+        self.view_assets = ViewAssets(f"{os.getpid():x}x{Display._view_n}", scale, world, deck, cars, sc)
         self.layers: dict = {}       # hi-res HUD pieces: name -> [key, texture, world rect]
         self.hud_at = -1.0
 
@@ -279,6 +286,7 @@ class Display:
             self._layer("skipping", race.leader_lap(), (0, 0, W, H), lambda c: self._skip_screen(c, race), opaque=True)
             tex = self.layers["skipping"][1]
             tex.draw(dstrect=pygame.FRect(ox, oy, tex.width, tex.height))
+            self.view_frame = dict(skipping=True)
             return
         self.bg_tex.draw(dstrect=pygame.FRect(ox, oy, W * k, H * k))
 
@@ -313,8 +321,12 @@ class Display:
             tex.draw(dstrect=pygame.FRect(ox + x * k - w / 2, oy + y * k - h / 2, w, h),
                      angle=math.degrees(heading), origin=(w / 2, h / 2))
 
+        view = self.want_view
+        vcars, vparked, vflags = [], [], []
         # marshal posts: a green or yellow square per section
         for (x, y), fl in zip(self.flag_posts, race.control.flags()):
+            if view:
+                vflags.append([round(x, 1), round(y, 1), fl == "Y"])
             box(x - 3, y - 3, 6, 6, (15, 15, 20, 255))
             box(x - 2, y - 2, 4, 4, (255, 220, 0, 255) if fl == "Y" else (40, 200, 80, 255))
         # retired cars parked off the circuit, with a marshal's yellow flag
@@ -324,6 +336,8 @@ class Display:
                     self.parked[c.number] = self._park(c.s % self.track.length)
                 x, y, hd = self.parked[c.number][:3]
                 car(self.car_tex[c.number], x, y, hd)
+                if view:
+                    vparked.append([c.number, round(x, 2), round(y, 2), round(hd, 3)])
                 box(x + 6, y - 7, 0.5, 5, (200, 200, 200, 255))
                 box(x + 6.5, y - 7, 3, 2.5, (255, 220, 0, 255))
         # cars on track, back of the field first so leaders draw on top; on a figure-eight, the
@@ -345,22 +359,33 @@ class Display:
                 x, y, hd = pose(c.number, c.s, c.lateral, c.dev_rate, c.v)
                 car(self.car_tex[c.number], x, y, hd)
                 poses.append((c.number, x, y, hd))
+                if view:
+                    vcars.append([c.number, round(x, 2), round(y, 2), round(hd, 3), int(below)])
             if s_sc is not None and (not self.deck_tex or under(s_sc) == below):
                 x, y, hd = pose("sc", s_sc, race.line_at(s_sc), 0.0, 30.0)
                 sc_frame = int(race.t * 4) % 2
                 car(self.sc_tex[sc_frame], x, y, hd)
                 poses.append((("sc", sc_frame), x, y, hd))
+                if view:
+                    vcars.append([f"sc{sc_frame}", round(x, 2), round(y, 2), round(hd, 3), int(below)])
             if below:
                 self.deck_tex.draw(dstrect=pygame.FRect(ox, oy, self.deck_tex.width, self.deck_tex.height))
         lead = order[0]
+        vlead = None
         if lead.status == RUNNING:
             x, y, _ = self.proj.at(lead.s, lead.lateral)
             self.lead_tex.draw(dstrect=pygame.FRect(ox + (x - 2.5) * k, oy + (y - 13) * k, 5 * k, 3 * k))
+            vlead = lead.number
         # incidents: an impact burst where cars touched, and the slow-motion replay inset
         inc = self.incidents
         inc.record(race.t, poses, race.events)
+        vbursts = []
         for bt, bx, by in inc.live_bursts(race.t):
             self._burst(ox + bx * k, oy + by * k, (race.t - bt) / BURST_S)
+            vbursts.append([round(bx, 1), round(by, 1), round((race.t - bt) / BURST_S, 2)])
+        if view:
+            self.view_frame = dict(t=round(now_real, 3), cars=vcars, parked=vparked, flags=vflags,
+                                   lead=vlead, bursts=vbursts, track=TRACK_W, w=W, h=H)
         rt = inc.replay_time(now_real)
         if rt is not None:
             self._draw_replay(rt, ox, oy)
@@ -585,6 +610,7 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                         paused = False
             if hub.due():
                 hub.publish(d.web_snapshot(paused))
+            d.want_view = hub.view_due()
         if window.size != size:                      # resized / fullscreen toggled: new car sprites
             size = window.size
             d.prepare(renderer, _scale_for(size))
@@ -603,6 +629,9 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
         if link is not None:
             link.update(d.race, "q" if (paused or muted) else d.sound_phase(), d.speed)
         d.draw(time.monotonic(), size)
+        if d.want_view:
+            hub.publish_view(d.view_assets, d.view_frame)
+            d.want_view = False
         if show_fps:
             img = fps_font.render(f"{clock.get_fps():4.1f}fps x{d.speed:g}", False, (0, 255, 0), (0, 0, 0))
             tex = _texture(renderer, img, smooth=False)

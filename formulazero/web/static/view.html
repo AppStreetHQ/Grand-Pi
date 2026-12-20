@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Race view · FormulaZero</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/common.js"></script>
+<style>
+main.wide { max-width: 1500px; }
+#stage { display: flex; gap: 10px; align-items: flex-start; }
+#stage:fullscreen { background: #000; align-items: center; justify-content: center; height: 100vh; }
+#stage:fullscreen #canvasbox { max-width: calc(100vh * 340 / 270); }
+#canvasbox { flex: 1 1 auto; min-width: 0; max-width: calc((100vh - 150px) * 340 / 270); position: relative; }
+#stage { justify-content: center; }
+#cv { display: block; width: 100%; aspect-ratio: 340 / 270; background: #0b0c14; }
+#msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+       color: var(--dim); font-weight: 700; text-align: center; padding: 20px; }
+#tower { flex: 0 0 210px; font-size: 13px; }
+#tower td { padding: 3px 5px; }
+#tower td.bar i { height: 15px; }
+#ticker { margin-top: 8px; min-height: 20px; font-size: 14px; }
+@media (max-width: 760px) { #stage { flex-direction: column; align-items: stretch; } #tower { flex: none; } }
+</style>
+</head>
+<body>
+<header class="top"><a class="logo" href="/">FORMULA<b>ZERO</b></a><nav id="nav"></nav></header>
+<main class="wide">
+  <div class="racehead">
+    <div><h1 id="title">Race view</h1><div class="sub" id="subtitle">Waiting for the race…</div></div>
+    <div class="controls">
+      <span id="flag" class="pill dim">-</span>
+      <span id="paused" class="pill paused" hidden>Paused</span>
+      <div class="lapbox"><small>LAP</small> <span id="lap">-</span></div>
+      <button class="btn ghost" id="fsbtn" title="Full screen">⛶</button>
+    </div>
+  </div>
+  <div id="stage">
+    <div id="canvasbox"><canvas id="cv"></canvas><div id="msg">Connecting…</div></div>
+    <div id="tower" class="panel" style="padding:4px"><table><tbody id="rows"></tbody></table></div>
+  </div>
+  <div id="ticker" class="muted"></div>
+</main>
+<script>
+FZ.nav("/view");
+const DELAY = 0.2;                 // s behind the newest frame, so there's always a pair to blend
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+const msg = document.getElementById("msg");
+let assets = null, loadingKey = null;
+let frames = [], offset = null;
+
+// ---------------------------------------------------------------- pictures
+async function loadAssets(key) {
+  if (loadingKey === key) return;
+  loadingKey = key;
+  frames = [];
+  const meta = await (await fetch("/api/view")).json();
+  if (meta.key !== key) { loadingKey = null; return; }
+  const imgs = {};
+  await Promise.all(Object.keys(meta.sizes).map(name => new Promise(ok => {
+    const im = new Image();
+    im.onload = () => { imgs[name] = im; ok(); };
+    im.onerror = ok;
+    im.src = `/api/view/${key}/${name}.png`;
+  })));
+  if (loadingKey === key) assets = { key, k: meta.k, sizes: meta.sizes, imgs };
+}
+
+// ---------------------------------------------------------------- frames (10 a second)
+function onFrame(f) {
+  if (f.key == null) { msg.textContent = "The race view needs the HDMI display running (not fz web)."; msg.hidden = false; return; }
+  if (!assets || assets.key !== f.key) { loadAssets(f.key); }
+  if (f.skipping) { msg.textContent = "Simulating the rest of the race…"; msg.hidden = false; frames = []; return; }
+  const now = performance.now() / 1000;
+  const off = now - f.t;
+  if (offset === null || off < offset || off - offset > 1.0) offset = off;   // track the fastest arrival
+  else offset += (off - offset) * 0.01;
+  frames.push(f);
+  while (frames.length > 2 && frames[1].t < f.t - 2) frames.shift();
+}
+
+function lerpAngle(a, b, u) { return a + ((b - a + Math.PI * 3) % (Math.PI * 2) - Math.PI) * u; }
+
+function poses(rt) {
+  let a = frames[0], b = frames[frames.length - 1];
+  for (let i = 0; i < frames.length - 1; i++)
+    if (frames[i].t <= rt && frames[i + 1].t >= rt) { a = frames[i]; b = frames[i + 1]; break; }
+  const u = b.t > a.t ? Math.max(0, Math.min(1, (rt - a.t) / (b.t - a.t))) : 1;
+  const prev = {};
+  for (const c of a.cars) prev[String(c[0]).startsWith("sc") ? "sc" : c[0]] = c;
+  const out = b.cars.map(c => {
+    const p = prev[String(c[0]).startsWith("sc") ? "sc" : c[0]];
+    if (!p || Math.hypot(p[1] - c[1], p[2] - c[2]) > 40) return c;     // new, or rewound: no blend
+    return [c[0], p[1] + (c[1] - p[1]) * u, p[2] + (c[2] - p[2]) * u, lerpAngle(p[3], c[3], u), c[4]];
+  });
+  return { f: b, cars: out };
+}
+
+// ---------------------------------------------------------------- drawing
+function resize() {
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+}
+
+function draw() {
+  requestAnimationFrame(draw);
+  resize();
+  if (!assets || !frames.length || assets.key !== frames[frames.length - 1].key) return;
+  msg.hidden = true;
+  const A = assets, f0 = frames[frames.length - 1];
+  const s = cv.width / f0.track;             // canvas px per world px
+  const track = A.imgs.track;
+  if (track) ctx.drawImage(track, 0, 0, f0.track * A.k, f0.h * A.k, 0, 0, cv.width, cv.height);
+  const { f, cars } = poses(performance.now() / 1000 - offset - DELAY);
+  const box = (x, y, w, h, col) => { ctx.fillStyle = col; ctx.fillRect(x * s, y * s, w * s, h * s); };
+  const sprite = (name, x, y, hd) => {
+    const im = A.imgs[name], sz = A.sizes[name];
+    if (!im) return;
+    const w = sz[0] / A.k * s, h = sz[1] / A.k * s;
+    ctx.save(); ctx.translate(x * s, y * s); ctx.rotate(hd); ctx.drawImage(im, -w / 2, -h / 2, w, h); ctx.restore();
+  };
+  for (const [x, y, yellow] of f.flags) { box(x - 3, y - 3, 6, 6, "#0f0f14"); box(x - 2, y - 2, 4, 4, yellow ? "#ffdc00" : "#28c850"); }
+  for (const [n, x, y, hd] of f.parked) {
+    sprite(`car${n}`, x, y, hd);
+    box(x + 6, y - 7, 0.5, 5, "#c8c8c8"); box(x + 6.5, y - 7, 3, 2.5, "#ffdc00");
+  }
+  const named = c => String(c[0]).startsWith("sc") ? c[0] : `car${c[0]}`;
+  for (const c of cars) if (c[4]) sprite(named(c), c[1], c[2], c[3]);     // under a figure-eight's bridge
+  if (A.imgs.deck) ctx.drawImage(A.imgs.deck, 0, 0, f0.track * A.k, f0.h * A.k, 0, 0, cv.width, cv.height);
+  for (const c of cars) if (!c[4]) sprite(named(c), c[1], c[2], c[3]);
+  const lead = cars.find(c => c[0] === f.lead);
+  if (lead) {
+    ctx.fillStyle = "#ffe65a"; ctx.beginPath();
+    ctx.moveTo((lead[1] - 2) * s, (lead[2] - 13) * s); ctx.lineTo((lead[1] + 2) * s, (lead[2] - 13) * s);
+    ctx.lineTo(lead[1] * s, (lead[2] - 11) * s); ctx.fill();
+  }
+  for (const [x, y, age] of f.bursts) {
+    const r = (3 + 6 * Math.min(1, age * 4)) * s;
+    ctx.globalAlpha = Math.max(0, 1 - Math.max(0, age - 0.5) * 2);
+    ctx.fillStyle = "#ff8a1e"; ctx.beginPath(); ctx.arc(x * s, y * s, r, 0, 7); ctx.fill();
+    ctx.fillStyle = "#fff3b0"; ctx.beginPath(); ctx.arc(x * s, y * s, r * 0.5, 0, 7); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+}
+requestAnimationFrame(draw);
+
+// ---------------------------------------------------------------- tower (live timing, 2 a second)
+function onLive(s) {
+  if (!s.rows) return;
+  document.getElementById("title").textContent = s.track.name;
+  const mode = s.mode || {};
+  document.getElementById("subtitle").textContent = mode.kind === "season" ? `${mode.season}, round ${mode.round} of ${mode.rounds}` : "One-off race";
+  document.getElementById("lap").textContent = s.phase === "grid" ? `0/${s.laps}` : `${s.lap}/${s.laps}`;
+  const flag = document.getElementById("flag");
+  const fl = s.phase === "grid" ? ["grid", "On the grid"] : s.flag === "chequered" ? ["chequered", "Chequered flag"]
+    : s.flag === "sc" ? ["sc", s.track.safety || "Safety car"] : s.flag === "vsc" ? ["sc", "Virtual " + (s.track.safety || "Safety car").toLowerCase()]
+    : ["green", "Green flag"];
+  flag.className = `pill ${fl[0]}`; flag.textContent = fl[1];
+  document.getElementById("paused").hidden = !s.paused;
+  const iv = Math.floor(s.t / 60) % 2 === 1;      // gap / interval every 60 s, like the TV tower
+  document.getElementById("rows").innerHTML = s.rows.map(r => `<tr class="${r.status === "out" ? "out" : ""}">
+    <td class="pos">${r.pos}</td><td class="bar"><i style="background:${r.colour}"></i></td>
+    <td><span class="code">${FZ.esc(r.code)}</span><span class="helmet" style="background:${r.helmet}"></span>${r.fastest ? '<span class="fl">FL</span>' : ""}</td>
+    <td class="r num">${FZ.gap(r, iv)}</td></tr>`).join("");
+  const e = s.events[0];
+  document.getElementById("ticker").textContent = e ? `${FZ.clock(e.t)}  ${e.text}` : "";
+}
+
+function stream(url, fn) {
+  const es = new EventSource(url);
+  es.onmessage = ev => fn(JSON.parse(ev.data));
+  es.onerror = () => { es.close(); setTimeout(() => stream(url, fn), 3000); };
+}
+stream("/api/view/stream", onFrame);
+stream("/api/live/stream", onLive);
+
+document.getElementById("fsbtn").onclick = () => {
+  const st = document.getElementById("stage");
+  document.fullscreenElement ? document.exitFullscreen() : st.requestFullscreen && st.requestFullscreen();
+};
+</script>
+</body>
+</html>

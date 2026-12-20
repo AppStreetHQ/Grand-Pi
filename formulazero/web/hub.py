@@ -14,6 +14,7 @@ from ..sim.control import SC, SC_IN, VSC, VSC_ENDING
 from ..sim.race import DNF, FINISHED, RUNNING, Race
 
 PUBLISH_S = 0.5     # live timing refresh (about 2 Hz)
+VIEW_S = 0.1        # race view (car positions) refresh: 10 Hz, the browser interpolates between
 
 
 def sector_states(race: Race, c) -> list[str]:
@@ -74,6 +75,67 @@ def snapshot(race: Race, phase: str, paused: bool = False, speed: float = 1.0, e
     return snap
 
 
+class Channel:
+    """One JSON message, replaced as it changes; any number of viewers wait on it (SSE)."""
+
+    def __init__(self, first: str):
+        self._cond = threading.Condition()
+        self._json = first
+        self._version = 0
+        self.closed = False
+
+    def publish(self, data: str) -> None:
+        with self._cond:
+            self._json = data
+            self._version += 1
+            self._cond.notify_all()
+
+    def close(self) -> None:
+        with self._cond:
+            self.closed = True
+            self._version += 1
+            self._cond.notify_all()
+
+    def latest(self) -> tuple[int, str]:
+        with self._cond:
+            return self._version, self._json
+
+    def wait(self, after: int, timeout: float = 15.0) -> tuple[int, str]:
+        with self._cond:
+            self._cond.wait_for(lambda: self._version != after, timeout=timeout)
+            return self._version, self._json
+
+
+class ViewAssets:
+    """The race view's pictures, as the display made them: the baked track (venue + hi-res
+    track surface + turn labels), a figure-eight's bridge deck, and the car sprites, all at the
+    display's scale k (screen px per world px). PNG-encoded lazily, once, by the first viewer."""
+
+    def __init__(self, key: str, k: float, world, deck, cars: dict, sc: list):
+        self.key, self.k = key, k
+        self._surfs = {"track": world, **({"deck": deck} if deck is not None else {}),
+                       **{f"car{n}": s for n, s in cars.items()}, **{f"sc{i}": s for i, s in enumerate(sc)}}
+        self._png: dict[str, bytes] = {}
+        self._lock = threading.Lock()
+        self.sizes = {name: list(s.get_size()) for name, s in self._surfs.items()}
+
+    def meta(self) -> dict:
+        return dict(key=self.key, k=self.k, sizes=self.sizes)
+
+    def png(self, name: str) -> bytes | None:
+        with self._lock:
+            if name not in self._png:
+                surf = self._surfs.get(name)
+                if surf is None:
+                    return None
+                import io
+                import pygame
+                buf = io.BytesIO()
+                pygame.image.save(surf, buf, "x.png")
+                self._png[name] = buf.getvalue()
+            return self._png[name]
+
+
 class Hub:
     def __init__(self):
         self._cond = threading.Condition()
@@ -84,6 +146,9 @@ class Hub:
         self.season = "season-1"       # the championship the pages show and "next round" continues
         self.closed = False
         self.visitor = None            # called with each web visitor's IP (the display's hotspot panel)
+        self.view = Channel(json.dumps({"key": None}))   # race view frames (display only, not headless)
+        self.view_assets: ViewAssets | None = None
+        self._last_view = 0.0
 
     # ---- race loop side
     def due(self) -> bool:
@@ -110,6 +175,16 @@ class Hub:
             self.closed = True
             self._version += 1
             self._cond.notify_all()
+        self.view.close()
+
+    def view_due(self) -> bool:
+        return time.monotonic() - self._last_view >= VIEW_S
+
+    def publish_view(self, assets: ViewAssets, frame: dict) -> None:
+        self._last_view = time.monotonic()
+        self.view_assets = assets
+        frame = dict(frame, key=assets.key)
+        self.view.publish(json.dumps(frame, separators=(",", ":")))
 
     # ---- web side
     def send(self, cmd: dict) -> None:

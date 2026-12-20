@@ -29,7 +29,7 @@ from .hub import Hub
 
 STATIC = Path(__file__).parent / "static"
 PAGES = {"/": "live.html", "/live": "live.html", "/championship": "championship.html", "/race": "race.html",
-         "/setup": "setup.html", "/wifi": "wifi.html"}
+         "/setup": "setup.html", "/wifi": "wifi.html", "/view": "view.html"}
 ACTIONS = {"pause", "resume", "faster", "slower", "rewind", "next_round", "skip"}
 
 _track_cache: dict[str, dict] = {}
@@ -119,7 +119,19 @@ def make_handler(hub: Hub):
                 if path == "/api/live":
                     return self._send(200, hub.latest()[1].encode(), "application/json")
                 if path == "/api/live/stream":
-                    return self._stream()
+                    return self._stream(hub)
+                if path == "/api/view/stream":
+                    return self._stream(hub.view)
+                if path == "/api/view":
+                    a = hub.view_assets
+                    return self._json(a.meta() if a else {"key": None})
+                m = re.fullmatch(r"/api/view/(\w+)/(\w+)\.png", path)
+                if m:
+                    a = hub.view_assets
+                    data = a.png(m.group(2)) if a is not None and a.key == m.group(1) else None
+                    if data is None:
+                        return self._json({"error": "not found"}, 404)
+                    return self._send(200, data, "image/png", cache=True)
                 if path == "/api/tracks":
                     return self._json(track_list())
                 if path == "/api/championship":
@@ -219,21 +231,21 @@ def make_handler(hub: Hub):
             except wifi.WifiError as e:
                 return self._json({"error": str(e), "fix": wifi.FIX if e.code == 403 else None}, e.code)
 
-        def _stream(self):
+        def _stream(self, src):
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Connection", "close")
             self.end_headers()
-            version, data = hub.latest()
-            while not hub.closed:
+            version, data = src.latest()
+            while not src.closed:
                 self.wfile.write(b"data: " + data.encode() + b"\n\n")
                 self.wfile.flush()
-                new_version, data = hub.wait(version, timeout=15.0)
+                new_version, data = src.wait(version, timeout=15.0)
                 if new_version == version:          # nothing new: keep the connection alive
                     self.wfile.write(b": ping\n\n")
                     self.wfile.flush()
-                    new_version, data = hub.wait(version, timeout=15.0)
+                    new_version, data = src.wait(version, timeout=15.0)
                     if new_version == version:
                         continue
                 version = new_version
