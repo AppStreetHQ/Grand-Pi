@@ -47,6 +47,8 @@ STANDINGS_S = 30.0     # then the championship standings (season mode)
 SKIP_HZ = 25           # sim rate while a race is skipped (as batch runs; the display races at 50)
 HUD_HZ = 15            # the pixel HUD is redrawn and re-uploaded this often
 HEADING_TAU_S = 0.08   # drawn heading eases towards the path direction (no angle flicker)
+INSIDE_MIN = 0.7       # the drawn inside lane of a bend is at least this much of the centreline
+BEND_SMOOTH_M = 20.0   # the bend table is averaged over this much track either side
 PATH_DS = 3.0          # metres either side of a car used to find its path direction
 WINDOW_SCALE = 3       # windowed size: 480x270 x this
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "formulazero" / "cars"
@@ -97,6 +99,7 @@ class Display:
         self.round_no = champ.done + 1 if champ else 1
         self.entries = champ.entries() if champ else default_entries()
         self.proj = Projection(self.track)
+        self.bend = _bend_table(self.track, self.proj)
         self.new_race(seed)
 
     def prepare(self, renderer, scale: float):
@@ -267,6 +270,23 @@ class Display:
         lap = f"Lap {min(race.leader_lap(), race.laps)} of {race.laps}"
         c.text("small", lap, (150, 152, 175), (W / 2 - c.size("small", lap) / 2, 140))
 
+    def drawn_lateral(self, s: float, lateral: float) -> float:
+        """Where across the drawn track a car at `lateral` (half-widths) is shown. The map's track
+        is drawn far wider than a real one, so on the inside of a bend the drawn lane is much
+        shorter than the centreline the sim measures: a car hugging the apex would crawl round
+        it and the cars behind pile up and twist. Inside offsets are squeezed (smoothly) so the
+        drawn inside lane is never shorter than INSIDE_MIN of the centreline."""
+        tr = self.track
+        f = s % tr.length / tr.length * tr.n
+        i = int(f)
+        k0, k1 = self.bend[i % tr.n], self.bend[(i + 1) % tr.n]
+        k = k0 + (k1 - k0) * (f - i)                                  # +: bends right
+        x = lateral * k                                               # >0: inside the bend
+        if x <= 0.0:
+            return lateral
+        cap = 1.0 - INSIDE_MIN
+        return math.tanh(x / cap) * cap / k
+
     def skip(self):
         """Finish the race now (it still counts for the championship), straight to the result."""
         self.phase_t = max(self.phase_t, PRE_GRID_S + 5 * LIGHT_STEP_S + 0.6)
@@ -307,8 +327,9 @@ class Display:
             # centreline direction, turned by the car's move across the track. Measured against the
             # centreline, not along the car's own lane: on the inside of a tight bend that lane is
             # very short and its direction swings wildly (cars spun in place at Fulmine T8).
-            x, y, hd_c = self.proj.at(s, lateral)
-            across = (race.line_at(s + PATH_DS) - race.line_at(s - PATH_DS) + 2 * slope * PATH_DS) * self.proj.half_w
+            x, y, hd_c = self.proj.at(s, self.drawn_lateral(s, lateral))
+            across = (self.drawn_lateral(s + PATH_DS, race.line_at(s + PATH_DS) + dev + slope * PATH_DS)
+                      - self.drawn_lateral(s - PATH_DS, race.line_at(s - PATH_DS) + dev - slope * PATH_DS)) * self.proj.half_w
             want = hd_c + math.atan2(across, 2 * PATH_DS * self.proj.ppm)
             prev = self.heading.get(key)
             if prev is None or ease >= 1.0:
@@ -376,7 +397,7 @@ class Display:
         lead = order[0]
         vlead = None
         if lead.status == RUNNING:
-            x, y, _ = self.proj.at(lead.s, lead.lateral)
+            x, y, _ = self.proj.at(lead.s, self.drawn_lateral(lead.s, lead.lateral))
             self.lead_tex.draw(dstrect=pygame.FRect(ox + (x - 2.5) * k, oy + (y - 13) * k, 5 * k, 3 * k))
             vlead = lead.number
         # incidents: an impact burst where cars touched, and the slow-motion replay inset
@@ -492,6 +513,19 @@ class Display:
         if mon is not None and mon.showing():         # friends' night: how to join, until someone does
             self._layer("hotspot", mon.cfg["url"], hotspot.rect(TRACK_W),
                         lambda c: hotspot.draw(c, mon, TRACK_W, hud.accent))
+
+
+def _bend_table(track, proj) -> list[float]:
+    """Per track sample: the drawn bend's curvature times the drawn half-width (1 = the inner edge
+    folds to a point), signed + for a right-hander (inside = + lateral)."""
+    out, n, ds = [], track.n, 6.0
+    for i in range(n):
+        s = i * track.length / n
+        d = (proj.at(s + ds)[2] - proj.at(s - ds)[2] + math.pi) % (2 * math.pi) - math.pi
+        out.append(d / (2 * ds * proj.ppm) * proj.half_w)
+    # smoothed over ~BEND_SMOOTH_M so the squeeze eases in and out (no flicks in drawn heading)
+    w = max(1, round(BEND_SMOOTH_M / (track.length / n)))
+    return [sum(out[(i + j) % n] for j in range(-w, w + 1)) / (2 * w + 1) for i in range(n)]
 
 
 def _scale_for(size: tuple[int, int]) -> float:
