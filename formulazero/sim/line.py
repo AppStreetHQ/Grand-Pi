@@ -16,7 +16,7 @@ from .track import Track
 
 STEPS = (120, 60, 30, 15, 8)   # metres between line points, coarse to fine
 ITERS = 300
-SHORT = 0.12       # share of shortest path in the line (the rest: minimum curvature)
+PIN_FROM_M = 30     # apexes are pinned from this grid step down (coarser grids can't place them)
 LIMIT = 0.95      # how far across (in half-widths) the line may go: to the kerb at an apex
 
 
@@ -40,6 +40,11 @@ def _solve(track: Track) -> list[float]:
     n = track.n
     hw = half_width_m(track)
     lim = LIMIT * hw
+    apexes = []
+    for _name, a, b, apex in track.corners():
+        turn = sum((track.heading[(i + 1) % n] - track.heading[i % n] + math.pi) % (2 * math.pi) - math.pi
+                   for i in range(a, b))
+        apexes.append((apex, 1.0 if turn > 0 else -1.0))   # + heading turns right: inside is +
     prev: list[float] | None = None
     for step in STEPS:
         m = max(8, n // step)
@@ -49,6 +54,11 @@ def _solve(track: Track) -> list[float]:
         nx = [-math.sin(track.heading[i]) for i in idx]
         ny = [math.cos(track.heading[i]) for i in idx]
         w = [0.0] * m if prev is None else [_sample(prev, j / m) for j in range(m)]
+        # each turn's apex is pinned to the inside kerb: minimum curvature alone sweeps wide
+        # past the apexes of linked turns (Blaze Bay T1/T2); pinned, the sweep bows out between
+        # them and touches each one, rather than hugging the kerb from one to the next
+        pins = {round(apex * m / n) % m: side for apex, side in apexes} if step <= PIN_FROM_M else {}
+        pins = list(pins.items())
         for _ in range(ITERS):
             for j in range(m):
                 a, b, c, d = (j - 2) % m, (j - 1) % m, (j + 1) % m, (j + 2) % m
@@ -57,12 +67,10 @@ def _solve(track: Track) -> list[float]:
                       - (cx[a] + nx[a] * w[a] + cx[d] + nx[d] * w[d])) / 6
                 ty = (4 * (cy[b] + ny[b] * w[b] + cy[c] + ny[c] * w[c])
                       - (cy[a] + ny[a] * w[a] + cy[d] + ny[d] * w[d])) / 6
-                # a small share of the shortest path (straight between neighbours): minimum
-                # curvature alone sweeps wide past the apexes of linked turns (Blaze Bay T1/T2)
-                tx = (1 - SHORT) * tx + SHORT * (cx[b] + nx[b] * w[b] + cx[c] + nx[c] * w[c]) / 2
-                ty = (1 - SHORT) * ty + SHORT * (cy[b] + ny[b] * w[b] + cy[c] + ny[c] * w[c]) / 2
                 target = (tx - cx[j]) * nx[j] + (ty - cy[j]) * ny[j]
                 w[j] = max(-lim, min(lim, w[j] + 0.6 * (target - w[j])))
+            for j, side in pins:
+                w[j] = side * lim
         prev = w
     line = [_sample(prev, i / n) / hw for i in range(n)]
     for _ in range(2):          # round off the corners of the piecewise-linear fit: the drawn
