@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import math
 import os
+import threading
 import time
 from pathlib import Path
 
@@ -114,6 +115,7 @@ class Display:
         self.bg_small = background(self.track)
         self.labels_small = turn_labels(self.track, self.flag_posts)
         self.replay_bg = None             # (replay, texture): the replay's window drawn hi-res
+        self.replay_job = None            # (replay, [surface]): that window being drawn in the background
         world = pygame.transform.scale(self.bg_small, size)
         world.blit(track_layer(self.track, scale), (0, 0))
         world.blit(pygame.transform.scale(self.labels_small, size), (0, 0))
@@ -441,7 +443,7 @@ class Display:
             self.view_frame = dict(t=round(now_real, 3), cars=vcars, parked=vparked, flags=vflags,
                                    lead=vlead, bursts=vbursts, track=TRACK_W, w=W, h=H,
                                    **getattr(self, "view_text", {}))
-        rt = inc.replay_time(now_real)
+        rt = inc.replay_time(now_real) if self._replay_ready() else None
         if rt is not None:
             self._draw_replay(rt, ox, oy)
             if view:
@@ -469,15 +471,7 @@ class Display:
         rp = inc.replay
         bx, by = rp["box"]
         dst = pygame.Rect(round(ox + bx * k), round(oy + by * k), round(BOX_W * k), round(BOX_H * k))
-        sw, sh = dst.w / ZOOM, dst.h / ZOOM
-        sx = min(max(rp["cx"] * k - sw / 2, 0), TRACK_W * k - sw)
-        sy = min(max(rp["cy"] * k - sh / 2, 0), H * k - sh)
-        if self.replay_bg is None or self.replay_bg[0] is not rp:
-            win = self._replay_window(sx / k, sy / k, sw / k, sh / k, dst.size)
-            self.replay_bg = (rp, _texture(r, win, smooth=False))
-            Display._view_n += 1
-            self.replay_img = f"rp{Display._view_n}"
-            self.view_assets.add(self.replay_img, win)          # the web race view's copy
+        sx, sy, sw, sh = self._replay_src(rp)
         self.replay_bg[1].draw(dstrect=dst)
         r.set_viewport(dst)
         f = inc.frame_at(rt)
@@ -511,6 +505,41 @@ class Display:
                     img=getattr(self, "replay_img", None),
                     flash=int(now_real * 2.5) % 2 == 0,
                     burst=[rp["cx"], rp["cy"], round(age, 2)] if 0.0 <= age < 1.0 else None)
+
+    def _replay_src(self, rp):
+        """The replay's source window, in screen px of the full-size map."""
+        k = self.scale
+        sw, sh = round(BOX_W * k) / ZOOM, round(BOX_H * k) / ZOOM
+        sx = min(max(rp["cx"] * k - sw / 2, 0), TRACK_W * k - sw)
+        sy = min(max(rp["cy"] * k - sh / 2, 0), H * k - sh)
+        return sx, sy, sw, sh
+
+    def _replay_ready(self) -> bool:
+        """Is the replay waiting to show ready to play? Its hi-res window is drawn in a background
+        thread first, so the race carries on smoothly; the replay starts once it's done."""
+        rp = self.incidents.replay
+        if rp is None:
+            return False
+        if self.replay_bg is not None and self.replay_bg[0] is rp:
+            return True
+        job = self.replay_job
+        if job is None or job[0] is not rp:
+            k = self.scale
+            sx, sy, sw, sh = self._replay_src(rp)
+            size = (round(BOX_W * k), round(BOX_H * k))
+            box = []
+            threading.Thread(target=lambda: box.append(self._replay_window(sx / k, sy / k, sw / k, sh / k, size)),
+                             daemon=True).start()
+            self.replay_job = job = (rp, box)
+        if not job[1]:
+            return False
+        win = job[1][0]
+        self.replay_bg = (rp, _texture(self.renderer, win, smooth=False))   # upload on this thread
+        Display._view_n += 1
+        self.replay_img = f"rp{Display._view_n}"
+        self.view_assets.add(self.replay_img, win)          # the web race view's copy
+        self.replay_job = None
+        return True
 
     def _replay_window(self, wx: float, wy: float, ww: float, wh: float, size) -> pygame.Surface:
         """The replay's (wx, wy, ww, wh) world-px window at the inset's size: pixel venue zoomed,
@@ -567,7 +596,7 @@ class Display:
                               radio_xy=list(hud.radio_xy) if msg else None)
         if msg:
             self._layer("radio", msg, hud.radio_rect(), lambda c: hud.radio_line(c, msg))
-        if rp is not None:
+        if rp is not None and rp.get("started") is not None:     # once it's playing
             flash = int(now_real * 2.5) % 2 == 0
             why = rp.get("why", "")
             self._layer("replay", (tuple(rp["box"]), flash, why), hud.replay_rect(rp["box"], (BOX_W, BOX_H)),
