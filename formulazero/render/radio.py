@@ -29,6 +29,7 @@ LINES = {
     "wing": ["FRONT WING'S BROKEN, I'VE GOT UNDERSTEER", "I'VE LOST PART OF THE WING"],
     "floor": ["SOMETHING'S BROKEN, THE CAR FEELS STRANGE", "I THINK THE FLOOR'S DAMAGED"],
     "box": ["BOX! BOX! BOX!", "BOX THIS LAP. WE'LL CHANGE THE NOSE", "BOX, BOX. NEW NOSE READY"],
+    "boxnow": ["BOX! BOX! BOX!"],
     "boxtyres": ["BOX THIS LAP FOR TYRES", "BOX, BOX. FRESH TYRES READY", "BOX THIS LAP. TYRES ARE READY"],
     "stuck": ["COME ON GUYS! WHAT HAPPENED?", "WHAT WAS THAT?! I SAT THERE FOREVER",
               "THE WHEEL WOULDN'T COME OFF? UNBELIEVABLE"],
@@ -53,9 +54,9 @@ LINES = {
     "failure": ["I'VE LOST POWER! STOPPING THE CAR", "ENGINE'S GONE. I'M STOPPING"],
     "win": ["GET IN THERE! WHAT A RACE!", "YES! YES! WE DID IT!", "THANK YOU EVERYONE, WHAT A CAR!"],
 }
-URGENT = {"hit", "wing", "floor", "box", "boxtyres", "stuck", "stucksorry", "crash", "failure", "win", "teammate", "teamorder", "lastlap",
+URGENT = {"hit", "wing", "floor", "box", "boxnow", "boxtyres", "stuck", "stucksorry", "crash", "failure", "win", "teammate", "teamorder", "lastlap",
           "sc", "manage"}
-TEAM = {"box", "boxtyres", "stucksorry", "teamorder", "push", "defend", "fastest", "lastlap", "sc", "manage"}   # pit wall speaking
+TEAM = {"box", "boxnow", "boxtyres", "stucksorry", "teamorder", "push", "defend", "fastest", "lastlap", "sc", "manage"}   # pit wall speaking
 PUSH_GAIN_S = 0.3         # catching: the gap to the car ahead shrank by this much...
 PUSH_OVER_S = 20.0        # ...over this many race seconds
 DEFEND_S = 15.0           # race seconds with a car under DEFEND_GAP_S behind before warning
@@ -125,13 +126,16 @@ class Radio:
     def _state(self):
         race = self.race
         t = race.t
+        for c in race.cars:                 # the Team Principal's Pit now: on air at once, SC or not
+            if c.status == RUNNING and not c.in_pit and c.pit_due and getattr(c, "pit_now", False):
+                self._add("boxnow", c, every_s=30)
         if race.control.neutralised:
             self.held_since.clear()
             return
         for c in race.cars:
             if c.status != RUNNING or c.in_pit:
                 continue
-            if c.pit_due:
+            if c.pit_due and not getattr(c, "pit_now", False):
                 self._add("boxtyres" if getattr(c, "pit_for", "nose") == "tyres" else "box", c, every_s=600)
             ah = c.ahead
             if ah and ah[1] < HELD_GAP_S and ah[0].status == RUNNING:
@@ -195,7 +199,7 @@ class Radio:
     def _still_true(kind, car, other) -> bool:
         """Being-held-up moans only make sense while the car is still right behind `other`:
         a queued one that is no longer true is dropped, an aired one is taken down."""
-        if kind in ("box", "boxtyres"):     # the call stands until the car comes in
+        if kind in ("box", "boxnow", "boxtyres"):     # the call stands until the car comes in
             return car.status == RUNNING and car.pit_due and not car.in_pit
         if kind not in ("teammate", "held"):
             return True
@@ -209,7 +213,7 @@ class Radio:
         self._state()
         self._catching()
         race = self.race
-        keep = [q for q in self.queue if (race.t - q[0] <= STALE_S or q[1] in ("win", "box", "boxtyres"))
+        keep = [q for q in self.queue if (race.t - q[0] <= STALE_S or q[1] in ("win", "box", "boxnow", "boxtyres"))
                 and self._still_true(*q[1:4])]
         for q in self.queue:
             if q not in keep and q[1] == "teammate":
@@ -218,9 +222,10 @@ class Radio:
         if (self.current and self.airing and now_real - self.shown_at >= 2.0
                 and not self._still_true(*self.airing)):
             self.current = self.airing = None
-        busy = self.current is not None and now_real - self.shown_at < RADIO_MIN_S
+        busy = self.current is not None and now_real - self.shown_at < RADIO_MIN_S \
+            and not any(q[1] == "boxnow" for q in self.queue)     # Pit now cuts in straight away
         if self.queue and not busy:
-            urgent = [q for q in self.queue if q[1] in URGENT]
+            urgent = sorted((q for q in self.queue if q[1] in URGENT), key=lambda q: q[1] != "boxnow")
             if urgent or now_real - self.shown_at >= RADIO_GAP_S:
                 q = (urgent or self.queue)[0]
                 self.queue.remove(q)

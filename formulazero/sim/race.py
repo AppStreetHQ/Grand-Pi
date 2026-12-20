@@ -272,6 +272,7 @@ class CarState:
     next_compound: str = "slick"   # tyres to fit at the next stop
     plan_lap: int | None = None    # come in at the end of this lap (None = the team's strategists decide)
     stop_laps: list = field(default_factory=list)   # (lap, compound fitted) of each stop made
+    pit_now: bool = False          # this stop was the Team Principal's Pit now (radio: BOX! BOX! BOX!)
 
     @property
     def in_pit(self) -> bool:
@@ -407,10 +408,10 @@ class Race:
         if plan_lap != "keep":
             c.plan_lap = None if plan_lap is None else max(1, min(self.laps - 1, int(plan_lap)))
         if pit_now is True and not c.pit_due and not c.in_pit:
-            c.pit_due, c.pit_for = True, "tyres"
+            c.pit_due, c.pit_for, c.pit_now = True, "tyres", True
             self.emit("box", f"{c.entry.team.short.upper()} PIT WALL: {c.code} BOX, BOX THIS LAP", (c.number,))
         elif pit_now is False and c.pit_due and c.pit_for == "tyres":
-            c.pit_due = False
+            c.pit_due = c.pit_now = False
 
     def emit(self, kind: str, text: str, cars: tuple = ()) -> None:
         self.events.append(Event(round(self.t, 3), kind, self.track.venue_text(text), cars))
@@ -1082,7 +1083,7 @@ class Race:
         if nose:
             c.wing = 0.0
         c.tyre, c.tyre_laps, c.stuck_said = 0.0, 0, False
-        c.pit_due, c.pits = False, c.pits + 1
+        c.pit_due, c.pit_now, c.pits = False, False, c.pits + 1
         c.compound = c.next_compound
         c.stop_laps.append((c.laps, c.compound))
         if c.plan_lap is not None and c.plan_lap <= c.laps + 1:
