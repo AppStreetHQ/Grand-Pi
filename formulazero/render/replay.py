@@ -92,14 +92,17 @@ class Incidents:
         for e in events[self.seen:]:
             if e.kind in ("overtake", "spin") and self.action is None and e.t - self.action_at >= ACTION_GAP_S:
                 if e.kind == "spin":
-                    self.action = (e.t - SPIN_WINDOW[0], e.t + SPIN_WINDOW[1], e.cars)
+                    who = e.text.split("SPIN! ")[-1].split()[0]
+                    self.action = (e.t - SPIN_WINDOW[0], e.t + SPIN_WINDOW[1], e.cars, f"{who} SPIN")
                 else:
                     try:
                         pos = int(e.text.split(" FOR P")[1].split()[0])
                     except (IndexError, ValueError):
                         pos = 99
                     if pos <= ACTION_TOP:
-                        self.action = (e.t - PASS_WINDOW[0], e.t + PASS_WINDOW[1], e.cars)
+                        w = e.text.split("OVERTAKE! ")[-1].split()
+                        why = f"{w[0]} ^ {w[2]}" if len(w) > 2 else "OVERTAKE"
+                        self.action = (e.t - PASS_WINDOW[0], e.t + PASS_WINDOW[1], e.cars, why)
             if e.kind != "contact":
                 continue
             pts = [where[n] for n in e.cars if n in where]
@@ -117,7 +120,7 @@ class Incidents:
             b = next((b for b in self.bursts if b[0] == tc), None)
             if b is not None:
                 self.replay = dict(tc=tc, t0=tc - BEFORE_S, t1=tc + AFTER_S, cx=b[1], cy=b[2],
-                                   started=None, box=self.boxes[0][:2])
+                                   started=None, box=self.boxes[0][:2], why="CONTACT")
         a = self.action
         if a and (self.pending or race_t > a[1] + 3.0):
             self.action = None                    # a crash comes first; or it's old news
@@ -130,7 +133,7 @@ class Incidents:
                 self.action_at = race_t
                 self.replay = dict(tc=-1e9, t0=a[0], t1=a[1], cx=sum(p[0] for p in pts) / len(pts),
                                    cy=sum(p[1] for p in pts) / len(pts), started=None,
-                                   box=self.boxes[0][:2])
+                                   box=self.boxes[0][:2], why=a[3])
 
     # ------------------------------------------------------------------ playback
     def replay_time(self, now_real: float) -> float | None:

@@ -499,8 +499,9 @@ class Display:
             self._layer("radio", msg, hud.radio_rect(), lambda c: hud.radio_line(c, msg))
         if rp is not None:
             flash = int(now_real * 2.5) % 2 == 0
-            self._layer("replay", (tuple(rp["box"]), flash), hud.replay_rect(rp["box"], (BOX_W, BOX_H)),
-                        lambda c: hud.replay_frame(c, rp["box"], (BOX_W, BOX_H), flash))
+            why = rp.get("why", "")
+            self._layer("replay", (tuple(rp["box"]), flash, why), hud.replay_rect(rp["box"], (BOX_W, BOX_H)),
+                        lambda c: hud.replay_frame(c, rp["box"], (BOX_W, BOX_H), flash, why))
         if self.phase_t < PRE_GRID_S + 5 * LIGHT_STEP_S + 0.6:
             lit = max(0, min(5, int((self.phase_t - PRE_GRID_S) / LIGHT_STEP_S) + 1)) if self.phase_t >= PRE_GRID_S else 0
             out = self.phase_t >= PRE_GRID_S + 5 * LIGHT_STEP_S

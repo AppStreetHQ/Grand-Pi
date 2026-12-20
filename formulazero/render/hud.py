@@ -247,17 +247,18 @@ class Hud:
         x, y = round(pos[0]), round(pos[1])
         return (x - 3, y - 3, size[0] + 6, size[1] + 6)
 
-    def replay_frame(self, c, pos, size, flash: bool):
-        """Border and label for the replay inset, with a flashing R."""
+    def replay_frame(self, c, pos, size, flash: bool, why: str = ""):
+        """Border and label for the replay inset, with a flashing R and what it's showing."""
         x, y = round(pos[0]), round(pos[1])
         w, h = size
         c.rect((14, 14, 28), (x - 2, y - 2, w + 4, h + 4), 2)
         c.rect(self.accent, (x - 1, y - 1, w + 2, h + 2), 1)
-        c.rect((14, 14, 28), (x + 2, y + 2, 46, 11))
+        label = why or "REPLAY"                      # what it's showing: "FIO ^ TAN", "CONTACT"...
+        c.rect((14, 14, 28), (x + 2, y + 2, 17 + c.size("bold", label), 11))
         if flash:
             c.rect((220, 30, 40), (x + 3, y + 3, 9, 9), radius=1)
             c.text("bold", "R", (255, 255, 255), (x + 7.5 - c.size("bold", "R") / 2, y), mid=y + 7.5)
-        c.text("bold", "REPLAY", (255, 255, 255), (x + 15, y), mid=y + 7.5)
+        c.text("bold", label, (255, 255, 255), (x + 15, y), mid=y + 7.5)
 
     # ------------------------------------------------------------------ tower
     def _track_moves(self, rows):
