@@ -55,10 +55,12 @@ BEND_SMOOTH_M = 30.0   # then is averaged over this much track either side
 # right after real contact. Drawn offsets only; the sim (and the results) are untouched.
 ROOM_SEP = 1.3         # centre-to-centre across the track when alongside (half-widths; car 7.5 px = 1.07)
 TOUCH_SEP = 0.9        # cars in a real contact are drawn this close across (they touch)
-ROOM_ALONG = (12.0, 15.0)  # fully alongside closer than this along the track (world px; car 12.5), free beyond
+ROOM_ALONG = (9.0, 12.5)   # fully alongside closer than this along the track (world px), free once nose-to-tail (car 12.5)
 ROOM_MAX = 0.9         # never pushed out wider than this (half-widths), unless already there
-ROOM_RATE = 2.0        # fastest a car moves over to make room (half-widths per second)
-ROOM_OMEGA = 7.0       # how briskly it eases over (spring rate, 1/s)
+ROOM_RATE = 1.0        # fastest a car moves over to make room (half-widths per second)
+ROOM_OMEGA = 3.5       # how briskly it eases over (spring rate, 1/s)
+ROOM_SWAP = 0.6        # a pair only swaps sides when the sim has them this far the other way round (half-widths)
+ROOM_FORGET_S = 3.0    # ...and remembers which side each held this long after they part
 ROOM_CONTACT_S = 3.0   # pairs in contact are left to touch for this long (the picture meets ~1 s after the sim)
 PATH_DS = 3.0          # metres either side of a car used to find its path direction
 WINDOW_SCALE = 3       # windowed size: 480x270 x this
@@ -166,7 +168,7 @@ class Display:
         self.heading: dict[int, float] = {}      # smoothed drawn heading per car
         self.room: dict[int, float] = {}         # eased sideways offset making room (_make_room)
         self.room_v: dict[int, float] = {}       # ...and how fast it's changing
-        self.room_side: dict[tuple, float] = {}  # which side of each other an alongside pair holds
+        self.room_side: dict[tuple, tuple] = {}  # (side, last seen) each alongside pair holds
         self.max_slope = 0.25 / half_width_m(self.track)
         self.drawn_at = None
         self.flag_posts = self._flag_posts()
@@ -339,15 +341,28 @@ class Display:
                     break
                 f = min(1.0, (ROOM_ALONG[1] - gap * self.proj.ppm) / (ROOM_ALONG[1] - ROOM_ALONG[0]))
                 pairs.append((a, b, f, frozenset((a, b)) in touched))
+        # which side of each other a pair runs: kept (sticky) unless the sim really has them the
+        # other way round, so columns of cars don't swap over and back
+        sides = {}
+        for a, b, f, hit in pairs:
+            key = (a, b) if a < b else (b, a)
+            sgn = 1.0 if key == (a, b) else -1.0             # stored as seen from the lower number
+            bd = (base[b][2] - base[a][2]) * sgn
+            old = self.room_side.get(key)
+            if old is None:
+                shown = bd + (self.room.get(key[1], 0.0) - self.room.get(key[0], 0.0))
+                side = 1.0 if shown >= 0 else -1.0
+            else:
+                side = old[0]
+                if bd * side < -ROOM_SWAP:
+                    side = -side
+            self.room_side[key] = (side, race.t)
+            sides[(a, b)] = side * sgn
         for _ in range(6):
             for a, b, f, hit in pairs:
                 la, lb = base[a][2] + target[a], base[b][2] + target[b]
                 d = lb - la
-                key = (a, b) if a < b else (b, a)
-                side = self.room_side.get(key)
-                if side is None or abs(d) > 0.3:            # which side each holds: sticks while they're level
-                    side = 1.0 if d >= 0 else -1.0
-                    self.room_side[key] = side
+                side = sides[(a, b)]
                 if hit:                                      # a real contact: drawn together, touching
                     need = min(0.0, TOUCH_SEP - d * side)
                 else:
@@ -369,8 +384,8 @@ class Display:
                 v = max(-ROOM_RATE, min(ROOM_RATE, v))
                 x += v * h
             self.room[n], self.room_v[n] = x, v
-        live = {k for k in self.room_side if k[0] in base and k[1] in base}
-        self.room_side = {k: v for k, v in self.room_side.items() if k in live}
+        self.room_side = {k: v for k, v in self.room_side.items() if race.t - v[1] < ROOM_FORGET_S
+                          and k[0] in base and k[1] in base}
 
     def drawn_lateral(self, s: float, lateral: float) -> float:
         """Where across the drawn track a car at `lateral` (half-widths) is shown. The map's track
