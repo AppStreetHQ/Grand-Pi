@@ -52,6 +52,8 @@ class Runner:
             back = self.rewinder.back(self.race)
             if back is not None:
                 self.race = back
+        elif c == "strategy" and self.race is not None:
+            self.race.set_strategy(cmd["number"], cmd.get("tyre"), cmd.get("plan_lap", "keep"), cmd.get("pit_now"))
         elif c == "skip" and self.race is not None:
             self.wait = 0
             self.race.run()

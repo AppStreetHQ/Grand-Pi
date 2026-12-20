@@ -110,6 +110,8 @@ def make_handler(hub: Hub):
             self._seen()
             path = self.path.split("?", 1)[0]
             try:
+                if re.fullmatch(r"/team(/[\w-]+)?", path):
+                    return self._file(STATIC / "team.html")
                 if path in PAGES:
                     return self._file(STATIC / PAGES[path])
                 if path.startswith("/static/") and re.fullmatch(r"/static/[\w.-]+", path):
@@ -180,6 +182,22 @@ def make_handler(hub: Hub):
                 return self._wifi(lambda: wifi.connect(str(body.get("name") or "")))
             if path == "/api/wifi/forget":
                 return self._wifi(lambda: wifi.forget(str(body.get("name") or "")))
+            if path == "/api/strategy":
+                # a Team Principal's call for one car: tyre, planned stop lap (null = team decides), pit now
+                try:
+                    cmd = dict(cmd="strategy", number=int(body["number"]))
+                    if body.get("tyre") is not None:
+                        if body["tyre"] not in ("slick", "inter", "wet"):
+                            raise ValueError
+                        cmd["tyre"] = body["tyre"]
+                    if "plan_lap" in body:
+                        cmd["plan_lap"] = None if body["plan_lap"] is None else int(body["plan_lap"])
+                    if "pit_now" in body:
+                        cmd["pit_now"] = bool(body["pit_now"])
+                except (KeyError, TypeError, ValueError):
+                    return self._json({"error": "bad strategy call"}, 400)
+                hub.send(cmd)
+                return self._json({"ok": True})
             if path == "/api/control":
                 action = body.get("action")
                 if action not in ACTIONS:

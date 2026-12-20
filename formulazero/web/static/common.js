@@ -27,9 +27,9 @@ const FZ = {
     return j;
   },
   nav(active) {
-    const items = [["/live", "Live timing"], ["/championship", "Championship"], ["/race", "Start a race"],
+    const items = [["/live", "Live timing"], ["/championship", "Championship"], ["/race", "Start a race"], ["/team", "Pit wall"],
                    ["/setup", "Teams &amp; drivers"], ["/wifi", "Wi-Fi"]];
     document.getElementById("nav").innerHTML = items.map(([h, t]) =>
-      `<a href="${h}" class="${h === active ? "on" : ""}">${t}</a>`).join("");
+      `<a href="${h}" class="${h === active || (h === "/team" && active.startsWith("/team")) ? "on" : ""}">${t}</a>`).join("");
   },
 };

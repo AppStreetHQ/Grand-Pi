@@ -170,6 +170,10 @@ QUALI_NOISE = 0.0025             # std-dev of the 'qualifying' pace grid
 
 RUNNING, FINISHED, DNF = "RUN", "FIN", "DNF"
 
+# tyre compounds on a DRY track (no weather yet): (speed lost, wear x). Intermediates and wets are
+# soft, grooved rubber: slower and they overheat and wear away fast; with rain they will pay.
+COMPOUNDS = {"slick": (0.0, 1.0), "inter": (0.03, 1.8), "wet": (0.06, 2.6)}
+
 
 def tyre_loss(wear: float) -> float:
     """Speed factor lost on a set this worn (1.0 = the end of its life, where the cliff starts)."""
@@ -263,6 +267,11 @@ class CarState:
     tyre: float = 0.0              # wear on the current set (1.0 = its life)
     tyre_laps: int = 0             # laps on the current set
     tyre_rate: float = 1.0         # this driver's own wear rate (x the average)
+    # the Team Principal's pit wall (web page per team); none of it is touched unless they use it
+    compound: str = "slick"        # tyres on the car
+    next_compound: str = "slick"   # tyres to fit at the next stop
+    plan_lap: int | None = None    # come in at the end of this lap (None = the team's strategists decide)
+    stop_laps: list = field(default_factory=list)   # (lap, compound fitted) of each stop made
 
     @property
     def in_pit(self) -> bool:
@@ -383,6 +392,26 @@ class Race:
         self.rng.shuffle(nums)
         return nums
 
+    def set_strategy(self, number: int, tyre: str | None = None, plan_lap: int | None | str = "keep",
+                     pit_now: bool | None = None) -> None:
+        """The Team Principal's calls from the web: next tyres (fitted now if still on the grid), the
+        lap to stop on (None hands it back to the strategists) and Pit now (in at the end of this lap:
+        before any plan). Damage stops stay the team's own call."""
+        c = self._by_num.get(number)
+        if c is None or c.status != RUNNING:
+            return
+        if tyre in COMPOUNDS:
+            c.next_compound = tyre
+            if not c.started:
+                c.compound = tyre
+        if plan_lap != "keep":
+            c.plan_lap = None if plan_lap is None else max(1, min(self.laps - 1, int(plan_lap)))
+        if pit_now is True and not c.pit_due and not c.in_pit:
+            c.pit_due, c.pit_for = True, "tyres"
+            self.emit("box", f"{c.entry.team.short.upper()} PIT WALL: {c.code} BOX, BOX THIS LAP", (c.number,))
+        elif pit_now is False and c.pit_due and c.pit_for == "tyres":
+            c.pit_due = False
+
     def emit(self, kind: str, text: str, cars: tuple = ()) -> None:
         self.events.append(Event(round(self.t, 3), kind, self.track.venue_text(text), cars))
 
@@ -400,7 +429,7 @@ class Race:
         v = c.profile[i] * c.pace * c.form
         fuel = max(0.0, FUEL_START_KG * (1 - c.laps / self.laps))
         v *= 1.0 - FUEL_PACE_PER_KG * (fuel - FUEL_START_KG / 2)
-        v *= 1.0 - tyre_loss(c.tyre)
+        v *= 1.0 - tyre_loss(c.tyre) - COMPOUNDS[c.compound][0]
         if abs(self.track.curvature[i]) > 0.004:
             floor = BODY_SPEED[0] * c.body
             if floor:
@@ -953,7 +982,7 @@ class Race:
             if s1 <= s0:
                 continue
             if s1 > 0:
-                wear = c.tyre_rate / TYRE_LIFE_LAPS
+                wear = c.tyre_rate / TYRE_LIFE_LAPS * COMPOUNDS[c.compound][1]
                 if self.control.neutralised:
                     wear *= TYRE_SLOW
                 else:
@@ -1054,8 +1083,13 @@ class Race:
             c.wing = 0.0
         c.tyre, c.tyre_laps, c.stuck_said = 0.0, 0, False
         c.pit_due, c.pits = False, c.pits + 1
+        c.compound = c.next_compound
+        c.stop_laps.append((c.laps, c.compound))
+        if c.plan_lap is not None and c.plan_lap <= c.laps + 1:
+            c.plan_lap = None                         # that planned stop is done (or overtaken by this one)
         c.v, c.manoeuvre, c.error_until, c.off = PIT_V, None, 0.0, False
-        self.emit("pit", f"{c.code} PITS FOR A NEW NOSE AND TYRES" if nose else f"{c.code} PITS FOR FRESH TYRES",
+        self.emit("pit", f"{c.code} PITS FOR A NEW NOSE AND TYRES" if nose else f"{c.code} PITS FOR FRESH TYRES" if c.next_compound == "slick" else
+                  f"{c.code} PITS FOR {'INTERMEDIATES' if c.next_compound == 'inter' else 'WETS'}",
                   (c.number,))
 
     def _wants_tyres(self, c: CarState) -> bool:
@@ -1141,9 +1175,11 @@ class Race:
             c.finish_time = tc
             return
         c.tyre_laps += 1
+        if c.plan_lap is not None and c.laps >= c.plan_lap and not c.pit_due:
+            c.pit_due, c.pit_for = True, "tyres"     # the Team Principal's planned stop: in now
         if c.pit_due:
             self._pit(c, tc)
-        elif self._wants_tyres(c):                   # straight in under the Safety Car
+        elif c.plan_lap is None and self._wants_tyres(c):                   # straight in under the Safety Car
             c.pit_for = "tyres"
             self._pit(c, tc)
         if c is leader:

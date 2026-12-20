@@ -111,3 +111,20 @@ class TyreTests(unittest.TestCase):
         pits = [e for e in r.events if e.kind == "pit"]
         self.assertTrue(any("FRESH TYRES" in e.text for e in pits))
         self.assertEqual(len([e for e in r.events if e.kind == "stuck"]), len(pits))
+
+
+def test_team_principal_strategy():
+    from formulazero.sim.entities import default_entries
+    from formulazero.sim.race import Race
+    from formulazero.sim.track import load_track
+    race = Race(load_track("neon-strip"), default_entries(), laps=8, seed=4)
+    race.set_strategy(1, tyre="inter")              # on the grid: fitted for the start
+    race.set_strategy(1, tyre="slick", plan_lap=3)  # first stop end of lap 3, slicks on
+    race.set_strategy(99, pit_now=True)             # unknown car: ignored
+    c = race.car(1)
+    assert c.compound == "slick" and c.next_compound == "slick"
+    race.run(until=60)
+    race.set_strategy(2, pit_now=True)
+    race.run()
+    assert c.stop_laps and c.stop_laps[0] == (3, "slick") and c.plan_lap is None
+    assert race.car(2).stop_laps and race.car(2).stop_laps[0][0] == 1

@@ -561,6 +561,8 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                     paused = False
                 elif cmd["cmd"] == "rewind":
                     d.rewind(time.monotonic())
+                elif cmd["cmd"] == "strategy":
+                    d.race.set_strategy(cmd["number"], cmd.get("tyre"), cmd.get("plan_lap", "keep"), cmd.get("pit_now"))
                 elif cmd["cmd"] == "skip":
                     d.skip()
                     paused = False

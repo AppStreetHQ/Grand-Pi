@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pit wall · FormulaZero</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/common.js"></script>
+</head>
+<body>
+<header class="top"><a class="logo" href="/">FORMULA<b>ZERO</b></a><nav id="nav"></nav></header>
+<main>
+  <div id="pick" hidden>
+    <h1>Pit wall</h1>
+    <div class="sub">Each Team Principal opens their own team's page to call tyres and pit stops for both cars.</div>
+    <div class="tracks" id="teamlist" style="margin-top:16px"></div>
+  </div>
+  <div id="wall" hidden>
+    <div class="racehead">
+      <div>
+        <h1 id="tname"></h1>
+        <div class="sub" id="tsub"></div>
+      </div>
+      <div class="lapbox" id="lapbox"></div>
+    </div>
+    <div class="panel" id="hint" hidden style="margin-bottom:12px"></div>
+    <div class="pw" id="cars"></div>
+    <div class="note">The strategists decide when to stop unless you set a lap. Pit now beats any plan; you can stop as often as you like
+      (damage, Safety Car, and later the weather). Inters and wets are slower and wear fast on a dry track.</div>
+    <div id="msg" class="msg err" hidden></div>
+  </div>
+</main>
+<script>
+FZ.nav("/team");
+const teamId = (location.pathname.split("/")[2] || "").trim();
+const TYRES = [["slick", "Slick", "S"], ["inter", "Inter", "I"], ["wet", "Wet", "W"]];
+let team = null, live = null, dragging = {};
+
+function err(e) { const m = document.getElementById("msg"); m.hidden = false; m.textContent = e.message || e; }
+const call = (number, body) => FZ.post("/api/strategy", Object.assign({ number }, body)).catch(err);
+const badge = k => { const t = TYRES.find(x => x[0] === k) || TYRES[0]; return `<span class="tyre ${t[0]}">${t[2]}</span>`; };
+
+function carHtml(r) {
+  const cur = Math.min(r.laps + 1, live.laps);
+  const plan = r.plan_lap;
+  const lo = Math.min(r.laps + 1, live.laps - 1), hi = live.laps - 1;
+  const wear = Math.round(r.tyre.wear * 100);
+  const wcol = wear < 60 ? "var(--green)" : wear < 90 ? "#e9cf4c" : wear < 105 ? "#f2902e" : "var(--red)";
+  const out = r.status !== "running";
+  return `<div class="panel pwcar" data-n="${r.number}">
+    <div class="pwhead"><i class="helmet big" style="background:${r.helmet}"></i>
+      <b class="code">${FZ.esc(r.code)}</b> <span class="muted">${FZ.esc(r.name)}</span>
+      <span class="pwpos">P${r.pos}</span></div>
+    <div class="muted" style="margin:4px 0 10px">${out ? (r.status === "finished" ? "Finished" : "Out: " + FZ.esc(r.dnf_reason || "retired"))
+      : `Lap ${cur}/${live.laps} · ${FZ.gap(r, false)} · last ${FZ.lap(r.last_lap)}`}</div>
+    <label>Tyres on the car</label>
+    <div class="pwtyre">${badge(r.tyre.compound)}
+      <div class="wear"><i style="width:${Math.min(100, wear)}%;background:${wcol}"></i></div>
+      <span class="mono">${wear}%</span><span class="muted">${r.tyre.laps} laps</span></div>
+    <label style="margin-top:12px">Stops</label>
+    <div>${r.stops.length ? r.stops.map((s, i) => `<span class="stop">${i + 1}: lap ${s.lap} ${badge(s.compound)}</span>`).join("")
+      : '<span class="muted">None yet</span>'}</div>
+    <label style="margin-top:12px">Next tyres</label>
+    <div class="toggle">${TYRES.map(([k, n]) => `<button data-tyre="${k}" class="${r.tyre.next === k ? "on" : ""}" ${out ? "disabled" : ""}>${n}</button>`).join("")}</div>
+    <label style="margin-top:12px">Next stop</label>
+    <div class="pwplan">
+      <label class="chk"><input type="checkbox" class="auto" ${plan == null ? "checked" : ""} ${out ? "disabled" : ""}> Team decides</label>
+      <input type="range" class="plan" min="${lo}" max="${hi}" value="${plan ?? Math.min(hi, Math.max(lo, Math.round(live.laps / 2)))}" ${plan == null || out ? "disabled" : ""}>
+      <span class="mono planlab">${plan == null ? "—" : "lap " + plan}</span>
+    </div>
+    <button class="btn pitnow ${r.boxing ? "boxing" : ""}" ${out || r.pit ? "disabled" : ""}>${r.pit ? "IN THE PITS" : r.boxing ? "BOXING THIS LAP · cancel" : "PIT NOW"}</button>
+  </div>`;
+}
+
+function wire(el, r) {
+  const n = r.number;
+  el.querySelectorAll("[data-tyre]").forEach(b => b.onclick = () => call(n, { tyre: b.dataset.tyre }));
+  const auto = el.querySelector(".auto"), plan = el.querySelector(".plan"), lab = el.querySelector(".planlab");
+  auto.onchange = () => call(n, { plan_lap: auto.checked ? null : Number(plan.value) });
+  plan.oninput = () => { dragging[n] = true; lab.textContent = "lap " + plan.value; };
+  plan.onchange = () => { dragging[n] = false; call(n, { plan_lap: Number(plan.value) }); };
+  el.querySelector(".pitnow").onclick = () => call(n, { pit_now: !r.boxing });
+}
+
+function render() {
+  if (!live || !live.rows) return;
+  document.getElementById("lapbox").innerHTML = live.phase === "idle" ? "" : `<small>LAP</small> ${Math.min(live.lap, live.laps)}/${live.laps}`;
+  const hint = document.getElementById("hint");
+  hint.hidden = !(live.flag === "sc" || live.flag === "vsc");
+  hint.innerHTML = `<b>${live.flag === "sc" ? "Safety Car" : "Virtual Safety Car"}:</b> the field is slow, so a stop costs less now.`;
+  const rows = live.rows.filter(r => r.team_id === teamId);
+  const box = document.getElementById("cars");
+  if (!rows.length) { box.innerHTML = '<div class="panel empty">This team isn\'t in the race running now.</div>'; return; }
+  rows.forEach(r => {
+    if (dragging[r.number]) return;          // don't yank the slider while it's being moved
+    let el = box.querySelector(`[data-n="${r.number}"]`);
+    const html = carHtml(r);
+    if (el && el.dataset.html === html) return;
+    const tmp = document.createElement("div"); tmp.innerHTML = html;
+    const fresh = tmp.firstElementChild; fresh.dataset.html = html;
+    el ? el.replaceWith(fresh) : box.appendChild(fresh);
+    wire(fresh, r);
+  });
+}
+
+function connect() {
+  const es = new EventSource("/api/live/stream");
+  es.onmessage = ev => { live = JSON.parse(ev.data); render(); };
+  es.onerror = () => { es.close(); setTimeout(connect, 3000); };
+}
+
+(async () => {
+  const s = await fetch("/api/setup").then(r => r.json());
+  if (!teamId) {
+    document.getElementById("pick").hidden = false;
+    document.getElementById("teamlist").innerHTML = s.teams.map(t => `
+      <a class="track" href="/team/${t.id}" style="text-decoration:none;border-left:6px solid ${t.primary}">
+        <div><b>${FZ.esc(t.name)}</b><span class="sub">${t.owner ? FZ.esc(t.owner) + " · " : ""}${t.drivers.map(d => FZ.esc(d.code)).join(" · ")}</span></div></a>`).join("");
+    return;
+  }
+  team = s.teams.find(t => t.id === teamId);
+  if (!team) { document.getElementById("pick").hidden = false; err("No such team."); return; }
+  document.getElementById("wall").hidden = false;
+  document.title = `${team.name} pit wall · FormulaZero`;
+  document.getElementById("tname").innerHTML = `<span style="border-left:8px solid ${team.primary};padding-left:10px">${FZ.esc(team.name)}</span>`;
+  document.getElementById("tsub").textContent = "Pit wall" + (team.owner ? ` · Team Principal ${team.owner}` : "");
+  connect();
+})();
+</script>
+</body>
+</html>
