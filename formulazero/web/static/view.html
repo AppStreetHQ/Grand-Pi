@@ -16,8 +16,16 @@ main.wide { max-width: 1500px; }
 #cv { display: block; width: 100%; aspect-ratio: 340 / 270; background: #0b0c14; }
 #msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
        color: var(--dim); font-weight: 700; text-align: center; padding: 20px; }
-#tower { flex: 0 0 210px; font-size: 13px; }
-#tower td { padding: 3px 5px; }
+#tower { flex: 0 0 290px; font-size: 13px; }
+#tower .secs i { width: 11px; height: 6px; }
+#ticker { color: #78f0ff; font-family: var(--mono); font-weight: 700; }
+#radio { position: absolute; max-width: 46%; background: #0e0e1c; border: 2px solid #888; border-radius: 4px;
+         padding: 4px 8px; font-size: 13px; pointer-events: none; }
+#radio .tag { background: #e6e6ec; color: #0e0e1c; font-weight: 900; font-size: 10px; padding: 1px 4px; border-radius: 2px; margin-right: 6px; }
+#radio .who { font-weight: 800; color: #fff; padding-left: 6px; border-left: 3px solid; }
+#radio .line { color: #ffeca0; margin-top: 3px; }
+#tower td { padding: 3px 2px; overflow: hidden; }
+#tower table.fixed { table-layout: fixed; }
 #tower td.bar i { height: 15px; }
 #ticker { margin-top: 8px; min-height: 20px; font-size: 14px; }
 @media (max-width: 760px) { #stage { flex-direction: column; align-items: stretch; } #tower { flex: none; } }
@@ -36,8 +44,9 @@ main.wide { max-width: 1500px; }
     </div>
   </div>
   <div id="stage">
-    <div id="canvasbox"><canvas id="cv"></canvas><div id="msg">Connecting…</div></div>
-    <div id="tower" class="panel" style="padding:4px"><table><tbody id="rows"></tbody></table></div>
+    <div id="canvasbox"><canvas id="cv"></canvas><div id="radio" hidden></div><div id="msg">Connecting…</div></div>
+    <div id="tower" class="panel" style="padding:4px"><table class="fixed"><colgroup><col style="width:26px"><col style="width:9px"><col style="width:40px"><col style="width:14px">
+      <col style="width:10px"><col style="width:16px"><col style="width:26px"><col style="width:46px"><col></colgroup><tbody id="rows"></tbody></table></div>
   </div>
   <div id="ticker" class="muted"></div>
 </main>
@@ -76,7 +85,26 @@ function onFrame(f) {
   if (offset === null || off < offset || off - offset > 1.0) offset = off;   // track the fastest arrival
   else offset += (off - offset) * 0.01;
   frames.push(f);
+  showText(f);
   while (frames.length > 2 && frames[1].t < f.t - 2) frames.shift();
+}
+
+let radioKey = null;
+function showText(f) {
+  document.getElementById("ticker").textContent = f.ticker || "";
+  const box = document.getElementById("radio");
+  if (!f.radio) { box.hidden = true; radioKey = null; return; }
+  const [code, colour, line, team] = f.radio;
+  const key = f.radio.join("|");
+  if (key !== radioKey) {
+    radioKey = key;
+    box.style.borderColor = colour;
+    box.innerHTML = `<span class="tag">RADIO</span><span class="who" style="border-color:${colour}">${team ? '<span class="muted">TEAM TO</span> ' : ""}${FZ.esc(code)}</span>
+      <div class="line">${FZ.esc(line)}</div>`;
+  }
+  box.style.left = `${f.radio_xy[0] / f.track * 100}%`;
+  box.style.top = `${f.radio_xy[1] / f.h * 100}%`;
+  box.hidden = false;
 }
 
 function lerpAngle(a, b, u) { return a + ((b - a + Math.PI * 3) % (Math.PI * 2) - Math.PI) * u; }
@@ -161,10 +189,13 @@ function onLive(s) {
   const iv = Math.floor(s.t / 60) % 2 === 1;      // gap / interval every 60 s, like the TV tower
   document.getElementById("rows").innerHTML = s.rows.map(r => `<tr class="${r.status === "out" ? "out" : ""}">
     <td class="pos">${r.pos}</td><td class="bar"><i style="background:${r.colour}"></i></td>
-    <td><span class="code">${FZ.esc(r.code)}</span><span class="helmet" style="background:${r.helmet}"></span>${r.fastest ? '<span class="fl">FL</span>' : ""}</td>
+    <td><span class="code">${FZ.esc(r.code)}</span></td>
+    <td class="c"><span class="helmet" style="background:${r.helmet};margin:0"></span></td>
+    <td class="c">${r.damaged ? '<span class="dmg" title="Damaged" style="margin:0"></span>' : ""}</td>
+    <td class="c"><span class="pitn" title="Pit stops" style="margin:0">${r.pits || ""}</span></td>
+    <td class="c">${r.fastest ? '<span class="fl" style="margin:0">FL</span>' : ""}</td>
+    <td class="c"><span class="secs">${r.sectors.map(k => `<i class="${k}"></i>`).join("")}</span></td>
     <td class="r num">${FZ.gap(r, iv)}</td></tr>`).join("");
-  const e = s.events[0];
-  document.getElementById("ticker").textContent = e ? `${FZ.clock(e.t)}  ${e.text}` : "";
 }
 
 function stream(url, fn) {

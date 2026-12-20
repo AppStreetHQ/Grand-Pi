@@ -409,7 +409,8 @@ class Display:
             vbursts.append([round(bx, 1), round(by, 1), round((race.t - bt) / BURST_S, 2)])
         if view:
             self.view_frame = dict(t=round(now_real, 3), cars=vcars, parked=vparked, flags=vflags,
-                                   lead=vlead, bursts=vbursts, track=TRACK_W, w=W, h=H)
+                                   lead=vlead, bursts=vbursts, track=TRACK_W, w=W, h=H,
+                                   **getattr(self, "view_text", {}))
         rt = inc.replay_time(now_real)
         if rt is not None:
             self._draw_replay(rt, ox, oy)
@@ -490,6 +491,8 @@ class Display:
         # the radio never draws over the replay inset: if they would meet, it waits
         clash = rp is not None and _overlap(hud.radio_rect(), hud.replay_rect(rp["box"], (BOX_W, BOX_H)))
         msg = None if clash else hud.radio_msg(now_real)
+        self.view_text = dict(ticker=line, radio=list(msg) if msg else None,
+                              radio_xy=list(hud.radio_xy) if msg else None)
         if msg:
             self._layer("radio", msg, hud.radio_rect(), lambda c: hud.radio_line(c, msg))
         if rp is not None:

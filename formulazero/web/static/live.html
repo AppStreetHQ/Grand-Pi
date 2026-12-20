@@ -106,7 +106,7 @@ function render(s) {
     return `<tr class="${r.status === "out" ? "out" : ""}" title="${FZ.esc(r.dnf_reason || "")}">
       <td class="pos">${r.pos}</td>
       <td class="bar"><i style="background:${r.colour}"></i></td>
-      <td><span class="code">${FZ.esc(r.code)}</span><span class="helmet" style="background:${r.helmet}"></span>
+      <td><span class="code">${FZ.esc(r.code)}</span><span class="helmet" style="background:${r.helmet}"></span>${r.damaged ? '<span class="dmg" title="Damaged"></span>' : ""}
           <span class="hide-s muted" style="margin-left:6px">${FZ.esc(r.name)}</span> ${arrow}${r.fastest ? '<span class="fl">FL</span>' : ""}</td>
       <td class="team hide-s">${FZ.esc(r.team)}</td>
       <td class="r num">${gap}${pts}</td>
