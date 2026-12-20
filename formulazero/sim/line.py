@@ -16,7 +16,7 @@ from .track import Track
 
 STEPS = (120, 60, 30, 15, 8)   # metres between line points, coarse to fine
 ITERS = 300
-LIMIT = 0.8       # stay this far across (in half-widths) so the car body stays off the kerbs
+LIMIT = 0.95      # how far across (in half-widths) the line may go: to the kerb at an apex
 
 
 
