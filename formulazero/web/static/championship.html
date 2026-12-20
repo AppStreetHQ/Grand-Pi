@@ -16,6 +16,7 @@
       <div class="sub" id="subtitle">Loading…</div>
     </div>
     <div class="controls">
+      <button class="btn ghost" id="restartbtn">Restart championship</button>
       <button class="btn" id="nextbtn" hidden>Start next round</button>
     </div>
   </div>
@@ -119,6 +120,8 @@ function render(d) {
   const nb = document.getElementById("nextbtn");
   nb.hidden = !d.next;
   if (d.next) nb.textContent = `Start round ${d.next.round}: ${d.next.name}`;
+  document.getElementById("restartbtn").className = d.complete ? "btn" : "btn ghost";
+  document.getElementById("restartbtn").textContent = d.complete ? "Start a new championship" : "Restart championship";
   document.getElementById("champions").innerHTML = d.champions ? `<div class="champ">🏆 <b>Champions:</b>
      ${FZ.esc(d.champions.driver.name)} (${d.champions.driver.points} pts) and ${FZ.esc(d.champions.constructor.name)}
      (${d.champions.constructor.points} pts)</div>` : "";
@@ -147,6 +150,14 @@ document.getElementById("nextbtn").onclick = async () => {
     if (!window.confirm(`A race is running at ${live.track.name}. Stop it and start the next round?`)) return;
   }
   try { await FZ.post("/api/control", { action: "next_round" }); location.href = "/live"; }
+  catch (e) { const m = document.getElementById("msg"); m.hidden = false; m.textContent = e.message; }
+};
+
+document.getElementById("restartbtn").onclick = async () => {
+  const q = (data && data.done ? `Start a new championship? The current standings (${data.done} of ${data.rounds} rounds) are cleared; a copy is kept on the Pi.\n\n` : "")
+    + "Round 1 starts now, venues in a new random order. To rename teams and drivers first, use Teams & drivers.";
+  if (!window.confirm(q)) return;
+  try { await FZ.post("/api/championship/start", {}); location.href = "/live"; }
   catch (e) { const m = document.getElementById("msg"); m.hidden = false; m.textContent = e.message; }
 };
 

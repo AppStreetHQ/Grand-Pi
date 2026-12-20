@@ -34,6 +34,8 @@
       <button class="btn ghost" data-a="slower" title="Half speed">−</button>
       <span class="mono muted" id="speed">x1</span>
       <button class="btn ghost" data-a="faster" title="Double speed">+</button>
+      <button class="btn" id="againsame" hidden title="Exactly the same race again">↻ Same race again</button>
+      <button class="btn ghost" id="againnew" hidden title="Same venue and laps, a fresh race">↻ New race here</button>
       <button class="btn ghost" id="skipbtn" title="Race the rest flat out and go straight to the result (it still counts)">Skip to result ⏭</button>
     </div>
   </div>
@@ -75,6 +77,8 @@ function render(s) {
   last = s;
   if (!s.rows) return;
   const mode = s.mode || {};
+  const again = s.phase === "finished" && mode.kind !== "season";
+  document.getElementById("againsame").hidden = document.getElementById("againnew").hidden = !again;
   document.getElementById("title").textContent = s.track.name;
   document.title = `${s.track.name} · Live timing`;
   const what = mode.kind === "season" ? `${FZ.esc(mode.season)}, round ${mode.round} of ${mode.rounds}` : "One-off race";
@@ -135,6 +139,9 @@ document.querySelectorAll("#gapmode button").forEach(b => {
   };
 });
 document.getElementById("pausebtn").onclick = () => FZ.post("/api/control", { action: last && last.paused ? "resume" : "pause" });
+const raceAgain = seed => last && FZ.post("/api/race", { track: last.track.id, laps: last.laps, seed: seed ?? "", grid: last.grid || "quali" });
+document.getElementById("againsame").onclick = () => raceAgain(last.seed);
+document.getElementById("againnew").onclick = () => raceAgain(null);
 document.getElementById("skipbtn").onclick = () => {
   if (window.confirm("Skip the rest of this race? It's still raced out in the background and the result counts."))
     FZ.post("/api/control", { action: "skip" });

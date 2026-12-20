@@ -224,7 +224,7 @@ class Display:
             phase = "racing"
         mode = dict(kind="season", season=self.champ.season.name, round=self.round_no, rounds=self.champ.total) \
             if self.champ is not None else dict(kind="one-off")
-        return snapshot(self.race, phase, paused, self.speed, dict(mode=mode))
+        return snapshot(self.race, phase, paused, self.speed, dict(mode=mode, grid=self.grid))
 
     def sound_phase(self) -> str:
         """For the grandstand sound: g (on the grid), l (red lights: revs up), r (racing), e (race over:
@@ -670,6 +670,7 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                     d.speed = max(0.25, d.speed / 2)
                 elif cmd["cmd"] == "start":            # a one-off race: never counts for the championship
                     d = Display(cmd["track"], cmd["laps"], cmd["seed"], d.speed, cmd["grid"])
+                    d.hold = True                      # stays on its results screen (no --loop restart)
                     d.prepare(renderer, _scale_for(size))
                     paused = False
                 elif cmd["cmd"] == "next_round":
@@ -697,7 +698,7 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                     (d.standings_at < 0 or now - d.standings_at > STANDINGS_S):
                 d = Display(d.champ.next_round()[1], laps, None, d.speed, grid, champ=d.champ)
                 d.prepare(renderer, _scale_for(size))
-        elif loop and d.finished_at and time.monotonic() - d.finished_at > RESULTS_S:
+        elif loop and not getattr(d, "hold", False) and d.finished_at and time.monotonic() - d.finished_at > RESULTS_S:
             d.new_race(d.seed if d.fixed_seed else None)
         if link is not None:
             link.update(d.race, "q" if (paused or muted) else d.sound_phase(), d.speed)
