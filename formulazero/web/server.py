@@ -184,7 +184,7 @@ def make_handler(hub: Hub):
                     return self._json({"error": str(e)}, 400)
                 champ = Championship.load(hub.season)
                 kept = champ.archive()
-                champ.reset()
+                champ.reset(shuffle=True)          # each new season runs the venues in a new order
                 hub.send(dict(cmd="next_round"))
                 return self._json({"ok": True, "archived": kept.name if kept else None})
             if path == "/api/wifi":

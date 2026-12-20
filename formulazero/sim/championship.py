@@ -60,12 +60,16 @@ class Championship:
             season.name = custom_name
         lib = Library.load(data_dir() / "library")
         path = progress_dir() / f"{season_id}.json"
-        rounds = []
+        rounds, order = [], None
         if path.exists():
             try:
-                rounds = json.loads(path.read_text()).get("rounds", [])
+                saved = json.loads(path.read_text())
+                rounds, order = saved.get("rounds", []), saved.get("order")
             except (OSError, ValueError):
                 rounds = []
+        if order:     # this season's shuffled running order; venues added to / dropped from the calendar since follow
+            cal = season.calendar
+            season.calendar = [t for t in order if t in cal] + [t for t in cal if t not in order]
         # a finished championship is frozen: races run after it (once a bug let them count) are dropped
         return cls(season, lib, rounds[:len(season.calendar)], path)
 
@@ -74,11 +78,16 @@ class Championship:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"season": self.season.id, "rounds": self.rounds}, indent=1))
+        tmp.write_text(json.dumps({"season": self.season.id, "order": self.season.calendar,
+                                   "rounds": self.rounds}, indent=1))
         tmp.replace(self.path)
 
-    def reset(self) -> None:
+    def reset(self, shuffle: bool = False) -> None:
+        """Clear the standings; shuffle=True also deals the venues out in a new random order (a new season)."""
         self.rounds = []
+        if shuffle:
+            import random
+            random.shuffle(self.season.calendar)
         self.save()
 
     def archive(self) -> Path | None:

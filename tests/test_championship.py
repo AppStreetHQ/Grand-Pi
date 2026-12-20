@@ -81,3 +81,17 @@ def test_complete_championship_is_frozen(tmp_path, monkeypatch):
     champ = Championship.load("season-1")
     assert champ.done == champ.total and champ.complete
     assert champ.record(race) is None and champ.done == champ.total
+
+
+def test_new_season_shuffles_rounds(tmp_path, monkeypatch):
+    monkeypatch.setenv("FZ_DATA", str(tmp_path))
+    from formulazero.sim.championship import Championship
+    base = list(Championship.load("season-1").season.calendar)
+    orders = set()
+    for _ in range(6):
+        c = Championship.load("season-1")
+        c.reset(shuffle=True)
+        again = Championship.load("season-1").season.calendar   # the order is kept for the season
+        assert again == c.season.calendar and sorted(again) == sorted(base)
+        orders.add(tuple(again))
+    assert len(orders) > 1
