@@ -304,10 +304,12 @@ class Display:
             dev = lateral - race.line_at(s)
             slope = dev_rate / max(v, 8.0)          # half-widths per metre, but never crabbing
             slope = max(-self.max_slope, min(self.max_slope, slope))   # more than ~20 degrees
-            x0, y0, _ = self.proj.at(s - PATH_DS, race.line_at(s - PATH_DS) + dev - slope * PATH_DS)
-            x1, y1, _ = self.proj.at(s + PATH_DS, race.line_at(s + PATH_DS) + dev + slope * PATH_DS)
-            x, y, _ = self.proj.at(s, lateral)
-            want = math.atan2(y1 - y0, x1 - x0)
+            # centreline direction, turned by the car's move across the track. Measured against the
+            # centreline, not along the car's own lane: on the inside of a tight bend that lane is
+            # very short and its direction swings wildly (cars spun in place at Fulmine T8).
+            x, y, hd_c = self.proj.at(s, lateral)
+            across = (race.line_at(s + PATH_DS) - race.line_at(s - PATH_DS) + 2 * slope * PATH_DS) * self.proj.half_w
+            want = hd_c + math.atan2(across, 2 * PATH_DS * self.proj.ppm)
             prev = self.heading.get(key)
             if prev is None or ease >= 1.0:
                 hd = want
