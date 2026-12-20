@@ -16,7 +16,7 @@ from .track import Track
 
 STEPS = (120, 60, 30, 15)   # metres between line points, coarse to fine
 ITERS = 300
-APEX_EASE_M = 70.0  # the pull to a corner's apex eases in over at least this far either side
+APEX_EASE_M = 90.0  # a turn is laid out from at least this far before its apex (turn-in) to as far after
 LIMIT = 0.72       # stay this far across (in half-widths) so the car body stays off the kerbs
 
 
@@ -68,22 +68,30 @@ def _solve(track: Track) -> list[float]:
 
 def _clip_apexes(track: Track, line: list[float]) -> list[float]:
     """Min-curvature alone keeps to the middle through a run of short alternating street
-    corners (90-degree blocks), which reads as cars driving round the corner. A driver clips each
-    apex, so pull the line to the inside at every turn's apex, easing in and out."""
+    corners (90-degree blocks), which reads as cars driving round the corner. Lay each turn out
+    as a driver would: wide on the approach, a long smooth arc to the inside at the apex, and
+    unwind to the outside on exit. Turns close together share the road and blend (a chicane
+    ends up nearer the middle); away from turns the min-curvature line stands."""
     n = track.n
     step = track.length / n
-    out = list(line)
+    num, den = [0.0] * n, [0.0] * n
     for _name, a, b, apex in track.corners():
         turn = sum((track.heading[(i + 1) % n] - track.heading[i % n] + math.pi) % (2 * math.pi) - math.pi
                    for i in range(a, b))
         side = 1.0 if turn > 0 else -1.0            # + heading turns right: inside is + lateral
-        need = side * LIMIT - out[apex % n]
-        if need * side <= 0:
-            continue
-        half = max(APEX_EASE_M, (b - a) * step) / step
-        for d in range(-int(half), int(half) + 1):
+        half = max(APEX_EASE_M, (b - a) * step) / step       # apex to turn-in point
+        reach = int(half * 2)
+        for d in range(-reach, reach + 1):
             i = (apex + d) % n
-            out[i] += need * 0.5 * (1 + math.cos(math.pi * d / half))
+            u = abs(d) / half
+            want = side * LIMIT * math.cos(math.pi * min(u, 1.0))   # inside at the apex, outside at turn-in/exit
+            w = 1.0 if u <= 1.0 else 0.5 * (1 + math.cos(math.pi * (u - 1.0)))
+            num[i] += w * want
+            den[i] += w
+    out = []
+    for i in range(n):
+        w0 = max(0.0, 1.0 - den[i])                 # the min-curvature line fills in between turns
+        out.append((num[i] + w0 * line[i]) / (den[i] + w0) if den[i] + w0 > 0 else line[i])
     return [max(-LIMIT, min(LIMIT, v)) for v in out]
 
 
