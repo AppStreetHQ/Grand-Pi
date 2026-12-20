@@ -254,11 +254,24 @@ class Hud:
         c.rect((14, 14, 28), (x - 2, y - 2, w + 4, h + 4), 2)
         c.rect(self.accent, (x - 1, y - 1, w + 2, h + 2), 1)
         label = why or "REPLAY"                      # what it's showing: "FIO ^ TAN", "CONTACT"...
-        c.rect((14, 14, 28), (x + 2, y + 2, 17 + c.size("bold", label), 11))
+        parts = label.split(" ^ ") if " ^ " in label else None   # a pass: the tower's green up-arrow
+        if parts:
+            gap = 2.5
+            lw = c.size("bold", parts[0]) + gap * 2 + 4 + c.size("bold", parts[1])
+        else:
+            lw = c.size("bold", label)
+        c.rect((14, 14, 28), (x + 2, y + 2, 17 + lw, 11))
         if flash:
             c.rect((220, 30, 40), (x + 3, y + 3, 9, 9), radius=1)
             c.text("bold", "R", (255, 255, 255), (x + 7.5 - c.size("bold", "R") / 2, y), mid=y + 7.5)
-        c.text("bold", label, (255, 255, 255), (x + 15, y), mid=y + 7.5)
+        if parts:
+            ax = x + 15 + c.size("bold", parts[0]) + gap
+            m = y + 7.5
+            c.text("bold", parts[0], (255, 255, 255), (x + 15, y), mid=m)
+            c.polygon(GREEN, [(ax, m + 1.8), (ax + 4, m + 1.8), (ax + 2, m - 1.8)])
+            c.text("bold", parts[1], (255, 255, 255), (ax + 4 + gap, y), mid=m)
+        else:
+            c.text("bold", label, (255, 255, 255), (x + 15, y), mid=y + 7.5)
 
     # ------------------------------------------------------------------ tower
     def _track_moves(self, rows):
