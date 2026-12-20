@@ -33,7 +33,7 @@ from .hud import Fonts, Hud
 from .sprites import buggy_hires_pixel, car_hires_pixel, make_car_hires, sb_hires_pixel, sc_hires_pixel
 from .trackhd import track_layer
 from ..sim.rewind import REWIND_S, Rewind
-from .replay import BOX_H, BOX_W, BURST_PX, BURST_S, ZOOM, Incidents, burst_surface
+from .replay import BOX_H, BOX_W, BURST_PX, BURST_S, REPLAY_CAR, ZOOM, Incidents, burst_surface
 from ..sim.line import half_width_m
 from ..web.hub import ViewAssets
 from .venue import (TRACK_W, W, H, Projection, background, flag_post_xy, moved_flag_posts,
@@ -448,7 +448,7 @@ class Display:
         if f is not None:
             for key, x, y, hd in f[1]:
                 tex = self.sc_tex[key[1]] if isinstance(key, tuple) else self.car_tex[key]
-                w, h = tex.width * ZOOM, tex.height * ZOOM
+                w, h = tex.width * ZOOM * REPLAY_CAR, tex.height * ZOOM * REPLAY_CAR
                 px, py = (x * k - sx) * ZOOM, (y * k - sy) * ZOOM
                 if -w < px < dst.w + w and -w < py < dst.h + w:
                     tex.draw(dstrect=pygame.FRect(px - w / 2, py - h / 2, w, h),
