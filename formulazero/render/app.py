@@ -485,7 +485,7 @@ class Display:
                              angle=math.degrees(hd), origin=(w / 2, h / 2))
         age = (rt - rp["tc"]) / BURST_S
         if 0.0 <= age < 1.0:
-            self._burst((rp["cx"] * k - sx) * ZOOM, (rp["cy"] * k - sy) * ZOOM, age, zoom=ZOOM * 0.8)
+            self._burst((rp["cx"] * k - sx) * ZOOM, (rp["cy"] * k - sy) * ZOOM, age, zoom=ZOOM * 0.45)
         r.set_viewport(None)
 
     def _view_replay(self, rt: float, now_real: float) -> dict:

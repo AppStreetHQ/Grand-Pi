@@ -26,6 +26,8 @@ ACTION_GAP_S = 40.0      # overtakes/spins: at most one replay per this many rac
 ACTION_TOP = 5           # passes for these positions (and up) get a replay
 PASS_WINDOW = (4.5, 0.5) # an overtake is confirmed a couple of seconds after the move: replay before
 SPIN_WINDOW = (1.5, 2.5)
+TOUCH_PX = 2.0           # cars as drawn this close (world px) have met
+TOUCH_WAIT_S = 2.0       # burst at the latest this long after the sim's contact
 KEEP_S = 10.0            # race seconds of poses kept
 
 
@@ -88,7 +90,8 @@ class Incidents:
         self.codes = codes or {}              # car number -> driver code, for the labels
         self.frames: deque = deque()          # (race_t, [(key, x, y, heading)])
         self.bursts: list[tuple[float, float, float]] = []   # (race_t, x, y) in world px
-        self.pending: list[tuple] = []        # (contact time, cars) waiting for a replay
+        self.touching: list[list] = []        # [contact time, cars, closest so far]: burst to come
+        self.pending: list[tuple] = []        # (burst time, cars, contact time): replay to come
         self.action: tuple | None = None      # (t0, t1, car numbers): a pass or spin waiting for one
         self.action_at = -1e9                 # when the last pass/spin replay was taken
         self.replay: dict | None = None
@@ -136,25 +139,35 @@ class Incidents:
                         w = e.text.split("OVERTAKE! ")[-1].split()
                         why = f"{w[0]} ^ {w[2]}" if len(w) > 2 else "OVERTAKE"
                         self.action = (e.t - PASS_WINDOW[0], e.t + PASS_WINDOW[1], e.cars, why)
-            if e.kind != "contact":
-                continue
-            pts = [where[n] for n in e.cars if n in where]
+            if e.kind == "contact":
+                self.touching.append([e.t, e.cars, None])
+        self.seen = len(events)
+        # the picture eases behind the sim, so cars as drawn can meet a moment after the sim's
+        # contact: the burst goes off when they do (closest, or touching), not before
+        for w in list(self.touching):
+            pts = [where[n] for n in w[1] if n in where]
             if not pts:
+                self.touching.remove(w)
                 continue
+            d = math.dist(pts[0], pts[-1])
+            if not (len(pts) < 2 or d < TOUCH_PX or (w[2] is not None and d > w[2] + 0.02)
+                    or race_t - w[0] > TOUCH_WAIT_S):
+                w[2] = d if w[2] is None else min(w[2], d)
+                continue
+            self.touching.remove(w)
             x = sum(p[0] for p in pts) / len(pts)
             y = sum(p[1] for p in pts) / len(pts)
-            self.bursts.append((e.t, x, y))
+            self.bursts.append((race_t, x, y))
             if self.replay is None and not self.pending:
-                self.pending.append((e.t, e.cars))
-        self.seen = len(events)
+                self.pending.append((race_t, w[1], w[0]))
         self.bursts = [b for b in self.bursts if race_t - b[0] < max(BURST_S, KEEP_S)]
         if self.replay is None and self.pending and race_t >= self.pending[0][0] + AFTER_S:
-            tc, who = self.pending.pop(0)
+            tc, who, te = self.pending.pop(0)
             b = next((b for b in self.bursts if b[0] == tc), None)
             if b is not None:
                 names = [self.codes[n] for n in who if n in self.codes]
                 why = "CONTACT " + " + ".join(names) if names else "CONTACT"    # "CONTACT MAI + TAN"
-                self.replay = dict(tc=tc, t0=tc - BEFORE_S, t1=tc + AFTER_S, cx=b[1], cy=b[2],
+                self.replay = dict(tc=tc, t0=min(te, tc) - BEFORE_S, t1=tc + AFTER_S, cx=b[1], cy=b[2],
                                    started=None, box=self.boxes[0][:2], why=why)
         a = self.action
         if a and (self.pending or race_t > a[1] + 3.0):
