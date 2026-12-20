@@ -119,6 +119,15 @@ class ViewAssets:
         self._lock = threading.Lock()
         self.sizes = {name: list(s.get_size()) for name, s in self._surfs.items()}
 
+    def add(self, name: str, surf) -> None:
+        """A picture made during the race (the replay inset's hi-res window)."""
+        with self._lock:
+            self._surfs[name] = surf
+            self.sizes[name] = list(surf.get_size())
+            for old in [n for n in self._surfs if n.startswith("rp") and n != name]:
+                del self._surfs[old], self.sizes[old]
+                self._png.pop(old, None)
+
     def meta(self) -> dict:
         return dict(key=self.key, k=self.k, sizes=self.sizes)
 

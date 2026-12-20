@@ -137,6 +137,17 @@ function poses(rt) {
 }
 
 // ---------------------------------------------------------------- drawing
+const rpImgs = {};
+function replayImg(name) {
+  if (!(name in rpImgs)) {
+    rpImgs[name] = null;
+    const im = new Image();
+    im.onload = () => { rpImgs[name] = im; };
+    im.src = `/api/view/${assets.key}/${name}.png`;
+  }
+  return rpImgs[name];
+}
+
 function resize() {
   const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
   const w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
@@ -192,7 +203,9 @@ function draw() {
     ctx.strokeRect((bx - 0.5) * s, (by - 0.5) * s, (bw + 1) * s, (bh + 1) * s);
     ctx.save();
     ctx.beginPath(); ctx.rect(bx * s, by * s, bw * s, bh * s); ctx.clip();
-    ctx.drawImage(track, rp.src[0] * A.k, rp.src[1] * A.k, bw / z * A.k, bh / z * A.k, bx * s, by * s, bw * s, bh * s);
+    const win = rp.img && replayImg(rp.img);          // the circuit drawn hi-res at the zoom, as on the TV
+    if (win) ctx.drawImage(win, bx * s, by * s, bw * s, bh * s);
+    else ctx.drawImage(track, rp.src[0] * A.k, rp.src[1] * A.k, bw / z * A.k, bh / z * A.k, bx * s, by * s, bw * s, bh * s);
     for (const c of rcars || []) spriteAt(String(c[0]).startsWith("sc") ? c[0] : `car${c[0]}`, X(c[1]), Y(c[2]), c[3], z * rp.car);
     if (rp.burst) burst(X(rp.burst[0]), Y(rp.burst[1]), rp.burst[2], z * 0.8);
     ctx.restore();

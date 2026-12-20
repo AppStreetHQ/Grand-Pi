@@ -473,8 +473,11 @@ class Display:
         sx = min(max(rp["cx"] * k - sw / 2, 0), TRACK_W * k - sw)
         sy = min(max(rp["cy"] * k - sh / 2, 0), H * k - sh)
         if self.replay_bg is None or self.replay_bg[0] is not rp:
-            self.replay_bg = (rp, _texture(r, self._replay_window(sx / k, sy / k, sw / k, sh / k, dst.size),
-                                           smooth=False))
+            win = self._replay_window(sx / k, sy / k, sw / k, sh / k, dst.size)
+            self.replay_bg = (rp, _texture(r, win, smooth=False))
+            Display._view_n += 1
+            self.replay_img = f"rp{Display._view_n}"
+            self.view_assets.add(self.replay_img, win)          # the web race view's copy
         self.replay_bg[1].draw(dstrect=dst)
         r.set_viewport(dst)
         f = inc.frame_at(rt)
@@ -505,6 +508,7 @@ class Display:
         age = (rt - rp["tc"]) / BURST_S
         return dict(box=list(rp["box"]), size=[BOX_W, BOX_H], src=[round(sx, 2), round(sy, 2)], zoom=ZOOM,
                     car=REPLAY_CAR, cars=cars, rt=round(rt, 3), why=rp.get("why", "") or "REPLAY",
+                    img=getattr(self, "replay_img", None),
                     flash=int(now_real * 2.5) % 2 == 0,
                     burst=[rp["cx"], rp["cy"], round(age, 2)] if 0.0 <= age < 1.0 else None)
 
