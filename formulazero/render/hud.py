@@ -253,25 +253,34 @@ class Hud:
         w, h = size
         c.rect((14, 14, 28), (x - 2, y - 2, w + 4, h + 4), 2)
         c.rect(self.accent, (x - 1, y - 1, w + 2, h + 2), 1)
-        label = why or "REPLAY"                      # what it's showing: "FIO ^ TAN", "CONTACT"...
-        parts = label.split(" ^ ") if " ^ " in label else None   # a pass: the tower's green up-arrow
-        if parts:
-            gap = 2.5
-            lw = c.size("bold", parts[0]) + gap * 2 + 4 + c.size("bold", parts[1])
-        else:
-            lw = c.size("bold", label)
+        label = why or "REPLAY"          # what it's showing: "FIO ^ TAN", "CONTACT MAI + TAN"...
+        # driver codes get their team's colour bar in front (as in the tower), "^" is the tower's
+        # green up-arrow for a pass
+        team = {car.code: hex_rgb(car.entry.team.primary) for car in self.race.cars}
+        gap, bar = 2.5, 3.0
+        pieces = []                      # (kind, text, width)
+        for tok in label.split(" "):
+            if tok == "^":
+                pieces.append(("arrow", tok, 4))
+            elif tok in team:
+                pieces.append(("code", tok, bar + c.size("bold", tok)))
+            else:
+                pieces.append(("text", tok, c.size("bold", tok)))
+        lw = sum(p[2] for p in pieces) + gap * (len(pieces) - 1)
         c.rect((14, 14, 28), (x + 2, y + 2, 17 + lw, 11))
         if flash:
             c.rect((220, 30, 40), (x + 3, y + 3, 9, 9), radius=1)
             c.text("bold", "R", (255, 255, 255), (x + 7.5 - c.size("bold", "R") / 2, y), mid=y + 7.5)
-        if parts:
-            ax = x + 15 + c.size("bold", parts[0]) + gap
-            m = y + 7.5
-            c.text("bold", parts[0], (255, 255, 255), (x + 15, y), mid=m)
-            c.polygon(GREEN, [(ax, m + 1.8), (ax + 4, m + 1.8), (ax + 2, m - 1.8)])
-            c.text("bold", parts[1], (255, 255, 255), (ax + 4 + gap, y), mid=m)
-        else:
-            c.text("bold", label, (255, 255, 255), (x + 15, y), mid=y + 7.5)
+        m, px = y + 7.5, x + 15
+        for kind, tok, pw in pieces:
+            if kind == "arrow":
+                c.polygon(GREEN, [(px, m + 1.8), (px + 4, m + 1.8), (px + 2, m - 1.8)])
+            elif kind == "code":
+                c.rect(team[tok], (px, m - 3, 1.5, 6))
+                c.text("bold", tok, (255, 255, 255), (px + bar, y), mid=m)
+            else:
+                c.text("bold", tok, (255, 255, 255), (px, y), mid=m)
+            px += pw + gap
 
     # ------------------------------------------------------------------ tower
     def _track_moves(self, rows):

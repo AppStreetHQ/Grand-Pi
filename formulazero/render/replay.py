@@ -31,36 +31,6 @@ TOUCH_WAIT_S = 2.0       # burst at the latest this long after the sim's contact
 KEEP_S = 10.0            # race seconds of poses kept
 
 
-# The map squashes the track along its length, and cars are drawn larger than life, so two cars
-# side by side in a pass look as if they drive over each other. In a (non-contact) replay, cars
-# overlapping along the track are eased apart sideways until there's daylight between them.
-DAYLIGHT_SEP = 4.8                # wanted centre-to-centre gap across the track (world px)
-DAYLIGHT_ALONG = (5.0, 9.0)       # full push when this close along the track, none beyond (world px)
-
-
-def daylight(poses):
-    """Poses [(key, x, y, heading)] with overlapping cars pushed apart across the track."""
-    out = [list(p) for p in poses]
-    for i in range(len(out)):
-        for j in range(i + 1, len(out)):
-            a, b = out[i], out[j]
-            dx, dy = b[1] - a[1], b[2] - a[2]
-            if dx * dx + dy * dy > 150:
-                continue
-            hd = (a[3] + b[3]) / 2 if abs(a[3] - b[3]) < math.pi else (a[3] + b[3]) / 2 + math.pi
-            tx, ty = math.cos(hd), math.sin(hd)
-            along, lat = dx * tx + dy * ty, -dx * ty + dy * tx
-            f = min(1.0, max(0.0, (DAYLIGHT_ALONG[1] - abs(along)) / (DAYLIGHT_ALONG[1] - DAYLIGHT_ALONG[0])))
-            need = DAYLIGHT_SEP * f - abs(lat)
-            if need <= 0:
-                continue
-            side = 1.0 if lat >= 0 else -1.0
-            nx, ny = -ty * side * need / 2, tx * side * need / 2
-            a[1], a[2] = a[1] - nx, a[2] - ny
-            b[1], b[2] = b[1] + nx, b[2] + ny
-    return [tuple(p) for p in out]
-
-
 def burst_surface(size_px: int) -> pygame.Surface:
     """A cartoon impact star: orange spikes, yellow body, white-hot centre (supersampled)."""
     ss = 3
@@ -197,12 +167,26 @@ class Incidents:
         return rt
 
     def frame_at(self, rt: float):
-        best = None
+        """Poses at race time rt, blended between the two recorded frames either side of it
+        (the slow-motion replay would otherwise hold each frame and step)."""
+        prev = None
         for f in self.frames:
             if f[0] > rt:
-                break
-            best = f
-        return best
+                if prev is None:
+                    return f
+                u = (rt - prev[0]) / max(1e-6, f[0] - prev[0])
+                nxt = {p[0]: p for p in f[1]}
+                out = []
+                for key, x, y, hd in prev[1]:
+                    q = nxt.get(key)
+                    if q is None or abs(q[1] - x) + abs(q[2] - y) > 6:    # gone, or jumped (pits)
+                        out.append((key, x, y, hd))
+                        continue
+                    dh = (q[3] - hd + math.pi) % (2 * math.pi) - math.pi
+                    out.append((key, x + (q[1] - x) * u, y + (q[2] - y) * u, hd + dh * u))
+                return (rt, out)
+            prev = f
+        return prev
 
     def live_bursts(self, race_t: float):
         return [b for b in self.bursts if 0 <= race_t - b[0] < BURST_S]

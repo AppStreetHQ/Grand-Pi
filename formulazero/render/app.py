@@ -34,7 +34,7 @@ from .hud import Fonts, Hud
 from .sprites import buggy_hires_pixel, car_hires_pixel, make_car_hires, sb_hires_pixel, sc_hires_pixel
 from .trackhd import track_layer, track_window
 from ..sim.rewind import REWIND_S, Rewind
-from .replay import BOX_H, BOX_W, BURST_PX, BURST_S, REPLAY_CAR, ZOOM, Incidents, burst_surface, daylight
+from .replay import BOX_H, BOX_W, BURST_PX, BURST_S, REPLAY_CAR, ZOOM, Incidents, burst_surface
 from ..sim.line import half_width_m
 from ..web.hub import ViewAssets
 from .venue import (TRACK_W, W, H, Projection, background, flag_post_xy, moved_flag_posts,
@@ -51,6 +51,15 @@ HEADING_TAU_S = 0.08   # drawn heading eases towards the path direction (no angl
 INSIDE_MIN = 0.7       # the drawn inside lane of a bend is at least this much of the centreline
 BEND_LEAD_M = 40.0     # the inside squeeze starts this far before a bend (and ends as far after)
 BEND_SMOOTH_M = 30.0   # then is averaged over this much track either side
+# room: cars drawn side by side keep at least a car's width apart (Nige: "hard but fair"), except
+# right after real contact. Drawn offsets only; the sim (and the results) are untouched.
+ROOM_SEP = 1.3         # centre-to-centre across the track when alongside (half-widths; car 7.5 px = 1.07)
+TOUCH_SEP = 0.9        # cars in a real contact are drawn this close across (they touch)
+ROOM_ALONG = (12.0, 15.0)  # fully alongside closer than this along the track (world px; car 12.5), free beyond
+ROOM_MAX = 0.9         # never pushed out wider than this (half-widths), unless already there
+ROOM_RATE = 2.0        # fastest a car moves over to make room (half-widths per second)
+ROOM_OMEGA = 7.0       # how briskly it eases over (spring rate, 1/s)
+ROOM_CONTACT_S = 3.0   # pairs in contact are left to touch for this long (the picture meets ~1 s after the sim)
 PATH_DS = 3.0          # metres either side of a car used to find its path direction
 WINDOW_SCALE = 3       # windowed size: 480x270 x this
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "formulazero" / "cars"
@@ -155,6 +164,9 @@ class Display:
         self.finished_at = None
         self.parked: dict[int, tuple[float, float, float]] = {}
         self.heading: dict[int, float] = {}      # smoothed drawn heading per car
+        self.room: dict[int, float] = {}         # eased sideways offset making room (_make_room)
+        self.room_v: dict[int, float] = {}       # ...and how fast it's changing
+        self.room_side: dict[tuple, float] = {}  # which side of each other an alongside pair holds
         self.max_slope = 0.25 / half_width_m(self.track)
         self.drawn_at = None
         self.flag_posts = self._flag_posts()
@@ -299,6 +311,67 @@ class Display:
             return s2, ln
         return s2, ln + self.drawn_lateral(s2, ln + dev) - self.drawn_lateral(s2, ln)
 
+    def _make_room(self, race, dt: float):
+        """Ease each car's drawn sideways offset (self.room) so cars alongside each other on
+        screen keep a car's width apart. The map squeezes the inside of bends and draws cars
+        larger than life, so two cars a sim-width apart can still land on top of each other.
+        Targets come from pairwise pushes (a few relaxation passes); each car then moves towards
+        its target at a limited rate, so nothing ever jumps."""
+        tr, L = self.track, self.track.length
+        cars = [c for c in race.cars if (c.status == RUNNING or c.status == "FIN") and not c.in_pit]
+        base = {}
+        for c in cars:
+            s2, lat = self.place(c.s, c.lateral - race.line_at(c.s))
+            base[c.number] = (s2, None, lat)
+        touched = set()
+        for e in reversed(race.events):
+            if race.t - e.t > ROOM_CONTACT_S:
+                break
+            if e.kind == "contact" and len(e.cars) >= 2:
+                touched.add(frozenset(e.cars[:2]))
+        nums = sorted(base, key=lambda n: base[n][0])
+        target = {n: 0.0 for n in nums}
+        pairs = []
+        for i, a in enumerate(nums):
+            for b in nums[i + 1:] + nums[:i]:               # cars just ahead, round the lap
+                gap = (base[b][0] - base[a][0]) % L
+                if gap * self.proj.ppm >= ROOM_ALONG[1]:
+                    break
+                f = min(1.0, (ROOM_ALONG[1] - gap * self.proj.ppm) / (ROOM_ALONG[1] - ROOM_ALONG[0]))
+                pairs.append((a, b, f, frozenset((a, b)) in touched))
+        for _ in range(6):
+            for a, b, f, hit in pairs:
+                la, lb = base[a][2] + target[a], base[b][2] + target[b]
+                d = lb - la
+                key = (a, b) if a < b else (b, a)
+                side = self.room_side.get(key)
+                if side is None or abs(d) > 0.3:            # which side each holds: sticks while they're level
+                    side = 1.0 if d >= 0 else -1.0
+                    self.room_side[key] = side
+                if hit:                                      # a real contact: drawn together, touching
+                    need = min(0.0, TOUCH_SEP - d * side)
+                else:
+                    need = ROOM_SEP * f - d * side
+                    if need <= 0:
+                        continue
+                target[a] -= side * need / 2
+                target[b] += side * need / 2
+            for n in nums:                                   # stay on the circuit
+                lat = base[n][2]
+                target[n] = max(min(-ROOM_MAX, lat) - lat, min(max(ROOM_MAX, lat) - lat, target[n]))
+        # a critically damped spring towards the target, speed capped: no jumps, no jerks
+        w = ROOM_OMEGA
+        for n in nums:
+            x, v = self.room.get(n, 0.0), self.room_v.get(n, 0.0)
+            for _ in range(2):
+                h = dt / 2
+                v += (w * w * (target[n] - x) - 2 * w * v) * h
+                v = max(-ROOM_RATE, min(ROOM_RATE, v))
+                x += v * h
+            self.room[n], self.room_v[n] = x, v
+        live = {k for k in self.room_side if k[0] in base and k[1] in base}
+        self.room_side = {k: v for k, v in self.room_side.items() if k in live}
+
     def drawn_lateral(self, s: float, lateral: float) -> float:
         """Where across the drawn track a car at `lateral` (half-widths) is shown. The map's track
         is drawn far wider than a real one, so on the inside of a bend the drawn lane is much
@@ -357,9 +430,11 @@ class Display:
             # heading: the centreline's direction turned by the move across the track, measured
             # against the centreline (not the car's own lane, which on the inside of a tight
             # bend is very short and swings wildly: cars spun in place at Fulmine T8)
+            room = self.room.get(key, 0.0)
             s2, lat = self.place(s, dev)
             sa, la = self.place(s - PATH_DS, dev - slope * PATH_DS)
             sb, lb = self.place(s + PATH_DS, dev + slope * PATH_DS)
+            lat, la, lb = lat + room, la + room, lb + room
             x, y, hd_c = self.proj.at(s2, lat)
             along = ((sb - sa) % self.track.length) * self.proj.ppm
             want = hd_c + math.atan2((lb - la) * self.proj.half_w, max(along, 1e-6))
@@ -398,6 +473,7 @@ class Display:
         # cars on track, back of the field first so leaders draw on top; on a figure-eight, the
         # cars passing under the bridge go first and the bridge deck is drawn over them
         order = race.order()
+        self._make_room(race, dt)
         poses = []
         ctl = race.control
         tr = self.track
@@ -429,7 +505,8 @@ class Display:
         lead = order[0]
         vlead = None
         if lead.status == RUNNING:
-            x, y, _ = self.proj.at(*self.place(lead.s, lead.lateral - race.line_at(lead.s)))
+            s2, lat = self.place(lead.s, lead.lateral - race.line_at(lead.s))
+            x, y, _ = self.proj.at(s2, lat + self.room.get(lead.number, 0.0))
             self.lead_tex.draw(dstrect=pygame.FRect(ox + (x - 2.5) * k, oy + (y - 13) * k, 5 * k, 3 * k))
             vlead = lead.number
         # incidents: an impact burst where cars touched, and the slow-motion replay inset
@@ -476,7 +553,7 @@ class Display:
         r.set_viewport(dst)
         f = inc.frame_at(rt)
         if f is not None:
-            for key, x, y, hd in self._replay_poses(f[1]):
+            for key, x, y, hd in f[1]:
                 tex = self.sc_tex[key[1]] if isinstance(key, tuple) else self.car_tex[key]
                 w, h = tex.width * ZOOM * REPLAY_CAR, tex.height * ZOOM * REPLAY_CAR
                 px, py = (x * k - sx) * ZOOM, (y * k - sy) * ZOOM
@@ -497,7 +574,7 @@ class Display:
         sy = min(max(rp["cy"] - sh / 2, 0), H - sh)
         f = self.incidents.frame_at(rt)
         cars = [[f"sc{key[1]}" if isinstance(key, tuple) else key, round(x, 2), round(y, 2), round(hd, 3)]
-                for key, x, y, hd in self._replay_poses(f[1] if f is not None else [])
+                for key, x, y, hd in (f[1] if f is not None else [])
                 if sx - 8 < x < sx + sw + 8 and sy - 8 < y < sy + sh + 8]
         age = (rt - rp["tc"]) / BURST_S
         return dict(box=list(rp["box"]), size=[BOX_W, BOX_H], src=[round(sx, 2), round(sy, 2)], zoom=ZOOM,
@@ -505,11 +582,6 @@ class Display:
                     img=getattr(self, "replay_img", None),
                     flash=int(now_real * 2.5) % 2 == 0,
                     burst=[rp["cx"], rp["cy"], round(age, 2)] if 0.0 <= age < 1.0 else None)
-
-    def _replay_poses(self, poses):
-        """Cars for the replay: eased apart to show daylight in a pass, as they were in a contact."""
-        rp = self.incidents.replay
-        return poses if rp is None or rp.get("why", "").startswith("CONTACT") else daylight(poses)
 
     def _replay_src(self, rp):
         """The replay's source window, in screen px of the full-size map."""
