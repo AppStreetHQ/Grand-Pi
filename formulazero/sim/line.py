@@ -16,6 +16,7 @@ from .track import Track
 
 STEPS = (120, 60, 30, 15)   # metres between line points, coarse to fine
 ITERS = 300
+APEX_EASE_M = 70.0  # the pull to a corner's apex eases in over at least this far either side
 LIMIT = 0.72       # stay this far across (in half-widths) so the car body stays off the kerbs
 
 
@@ -59,10 +60,31 @@ def _solve(track: Track) -> list[float]:
                 target = (tx - cx[j]) * nx[j] + (ty - cy[j]) * ny[j]
                 w[j] = max(-lim, min(lim, w[j] + 0.6 * (target - w[j])))
         prev = w
-    line = [_sample(prev, i / n) / hw for i in range(n)]
+    line = _clip_apexes(track, [_sample(prev, i / n) / hw for i in range(n)])
     for _ in range(2):          # round off the corners of the piecewise-linear fit: the drawn
         line = _smooth(line, 8)  # heading follows the line's slope, so it must change smoothly
     return line
+
+
+def _clip_apexes(track: Track, line: list[float]) -> list[float]:
+    """Min-curvature alone keeps to the middle through a run of short alternating street
+    corners (90-degree blocks), which reads as cars driving round the corner. A driver clips each
+    apex, so pull the line to the inside at every turn's apex, easing in and out."""
+    n = track.n
+    step = track.length / n
+    out = list(line)
+    for _name, a, b, apex in track.corners():
+        turn = sum((track.heading[(i + 1) % n] - track.heading[i % n] + math.pi) % (2 * math.pi) - math.pi
+                   for i in range(a, b))
+        side = 1.0 if turn > 0 else -1.0            # + heading turns right: inside is + lateral
+        need = side * LIMIT - out[apex % n]
+        if need * side <= 0:
+            continue
+        half = max(APEX_EASE_M, (b - a) * step) / step
+        for d in range(-int(half), int(half) + 1):
+            i = (apex + d) % n
+            out[i] += need * 0.5 * (1 + math.cos(math.pi * d / half))
+    return [max(-LIMIT, min(LIMIT, v)) for v in out]
 
 
 def _smooth(v: list[float], w: int) -> list[float]:

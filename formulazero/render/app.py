@@ -101,6 +101,7 @@ class Display:
         self.entries = champ.entries() if champ else default_entries()
         self.proj = Projection(self.track)
         self.bend = _bend_table(self.track, self.proj)
+        self.stations = None      # sim lap distance -> drawn station (see place), made on first use
         self.new_race(seed)
 
     def prepare(self, renderer, scale: float):
@@ -271,6 +272,28 @@ class Display:
         lap = f"Lap {min(race.leader_lap(), race.laps)} of {race.laps}"
         c.text("small", lap, (150, 152, 175), (W / 2 - c.size("small", lap) / 2, 140))
 
+    def place(self, s: float, dev: float) -> tuple[float, float]:
+        """Where a car at lap distance s, dev half-widths off the racing line, is drawn: (station
+        on the drawn track, lateral). The map's track is drawn far wider than a real one, so the
+        racing line through a bend is much shorter on screen than the centreline the sim
+        measures; stations are spaced so a car on the line moves at an even pace on screen
+        (it doesn't crawl round the apex), and moves off the line towards the inside of a bend
+        are squeezed (drawn_lateral) so a car there doesn't crawl either."""
+        tr = self.track
+        if self.stations is None:
+            self.stations = _station_table(tr, self.proj, self.race.line_at)
+        st, n = self.stations, tr.n
+        f = s % tr.length / tr.length * n
+        i = int(f)
+        a, b = st[i % n], st[(i + 1) % n]
+        if b < a:
+            b += tr.length
+        s2 = (a + (b - a) * (f - i)) % tr.length
+        ln = self.race.line_at(s2)
+        if dev == 0.0:
+            return s2, ln
+        return s2, ln + self.drawn_lateral(s2, ln + dev) - self.drawn_lateral(s2, ln)
+
     def drawn_lateral(self, s: float, lateral: float) -> float:
         """Where across the drawn track a car at `lateral` (half-widths) is shown. The map's track
         is drawn far wider than a real one, so on the inside of a bend the drawn lane is much
@@ -326,13 +349,15 @@ class Display:
             dev = lateral - race.line_at(s)
             slope = dev_rate / max(v, 8.0)          # half-widths per metre, but never crabbing
             slope = max(-self.max_slope, min(self.max_slope, slope))   # more than ~20 degrees
-            # centreline direction, turned by the car's move across the track. Measured against the
-            # centreline, not along the car's own lane: on the inside of a tight bend that lane is
-            # very short and its direction swings wildly (cars spun in place at Fulmine T8).
-            x, y, hd_c = self.proj.at(s, self.drawn_lateral(s, lateral))
-            across = (self.drawn_lateral(s + PATH_DS, race.line_at(s + PATH_DS) + dev + slope * PATH_DS)
-                      - self.drawn_lateral(s - PATH_DS, race.line_at(s - PATH_DS) + dev - slope * PATH_DS)) * self.proj.half_w
-            want = hd_c + math.atan2(across, 2 * PATH_DS * self.proj.ppm)
+            # heading: the centreline's direction turned by the move across the track, measured
+            # against the centreline (not the car's own lane, which on the inside of a tight
+            # bend is very short and swings wildly: cars spun in place at Fulmine T8)
+            s2, lat = self.place(s, dev)
+            sa, la = self.place(s - PATH_DS, dev - slope * PATH_DS)
+            sb, lb = self.place(s + PATH_DS, dev + slope * PATH_DS)
+            x, y, hd_c = self.proj.at(s2, lat)
+            along = ((sb - sa) % self.track.length) * self.proj.ppm
+            want = hd_c + math.atan2((lb - la) * self.proj.half_w, max(along, 1e-6))
             prev = self.heading.get(key)
             if prev is None or ease >= 1.0:
                 hd = want
@@ -399,7 +424,7 @@ class Display:
         lead = order[0]
         vlead = None
         if lead.status == RUNNING:
-            x, y, _ = self.proj.at(lead.s, self.drawn_lateral(lead.s, lead.lateral))
+            x, y, _ = self.proj.at(*self.place(lead.s, lead.lateral - race.line_at(lead.s)))
             self.lead_tex.draw(dstrect=pygame.FRect(ox + (x - 2.5) * k, oy + (y - 13) * k, 5 * k, 3 * k))
             vlead = lead.number
         # incidents: an impact burst where cars touched, and the slow-motion replay inset
@@ -538,6 +563,25 @@ class Display:
         if mon is not None and mon.showing():         # friends' night: how to join, until someone does
             self._layer("hotspot", mon.cfg["url"], hotspot.rect(TRACK_W),
                         lambda c: hotspot.draw(c, mon, TRACK_W, hud.accent))
+
+
+def _station_table(track, proj, line_at) -> list[float]:
+    """For each sim sample: the drawn station that puts a car on the racing line the same share
+    of the way round the drawn line (by length on screen) as it is round the lap."""
+    n, L = track.n, track.length
+    pts = [proj.at(i * L / n, line_at(i * L / n))[:2] for i in range(n)]
+    cum = [0.0]
+    for i in range(n):
+        (x0, y0), (x1, y1) = pts[i], pts[(i + 1) % n]
+        cum.append(cum[-1] + math.hypot(x1 - x0, y1 - y0))
+    total, out, i = cum[-1], [], 0
+    for j in range(n):
+        a = j / n * total
+        while cum[i + 1] < a:
+            i += 1
+        seg = cum[i + 1] - cum[i]
+        out.append((i + ((a - cum[i]) / seg if seg > 0 else 0.0)) * L / n)
+    return out
 
 
 def _bend_table(track, proj) -> tuple[list[float], list[float]]:
