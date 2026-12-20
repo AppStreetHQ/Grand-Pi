@@ -18,7 +18,10 @@ main.wide { max-width: 1500px; }
        color: var(--dim); font-weight: 700; text-align: center; padding: 20px; }
 #tower { flex: 0 0 290px; font-size: 13px; }
 #tower .secs i { width: 11px; height: 6px; }
-#ticker { color: #78f0ff; font-family: var(--mono); font-weight: 700; }
+#ticker { position: absolute; left: 1.2%; bottom: 1.6%; max-width: 96%; background: #0e0e1c; border: 1px solid #3cdcff;
+          color: #78f0ff; font-family: var(--mono); font-weight: 700; font-size: clamp(10px, 1.3vw, 15px);
+          padding: 2px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+#ticker:empty { display: none; }
 #radio { position: absolute; max-width: 46%; background: #0e0e1c; border: 2px solid #888; border-radius: 4px;
          padding: 4px 8px; font-size: 13px; pointer-events: none; }
 #radio .tag { background: #e6e6ec; color: #0e0e1c; font-weight: 900; font-size: 10px; padding: 1px 4px; border-radius: 2px; margin-right: 6px; }
@@ -27,7 +30,7 @@ main.wide { max-width: 1500px; }
 #tower td { padding: 3px 2px; overflow: hidden; }
 #tower table.fixed { table-layout: fixed; }
 #tower td.bar i { height: 15px; }
-#ticker { margin-top: 8px; min-height: 20px; font-size: 14px; }
+
 @media (max-width: 760px) { #stage { flex-direction: column; align-items: stretch; } #tower { flex: none; } }
 </style>
 </head>
@@ -44,11 +47,10 @@ main.wide { max-width: 1500px; }
     </div>
   </div>
   <div id="stage">
-    <div id="canvasbox"><canvas id="cv"></canvas><div id="radio" hidden></div><div id="msg">Connecting…</div></div>
+    <div id="canvasbox"><canvas id="cv"></canvas><div id="radio" hidden></div><div id="ticker"></div><div id="msg">Connecting…</div></div>
     <div id="tower" class="panel" style="padding:4px"><table class="fixed"><colgroup><col style="width:26px"><col style="width:9px"><col style="width:40px"><col style="width:14px">
       <col style="width:10px"><col style="width:16px"><col style="width:26px"><col style="width:46px"><col></colgroup><tbody id="rows"></tbody></table></div>
   </div>
-  <div id="ticker" class="muted"></div>
 </main>
 <script>
 FZ.nav("/view");
@@ -121,7 +123,17 @@ function poses(rt) {
     if (!p || Math.hypot(p[1] - c[1], p[2] - c[2]) > 40) return c;     // new, or rewound: no blend
     return [c[0], p[1] + (c[1] - p[1]) * u, p[2] + (c[2] - p[2]) * u, lerpAngle(p[3], c[3], u), c[4]];
   });
-  return { f: b, cars: out };
+  let rcars = null;
+  if (b.replay) {
+    const pa = {};
+    if (a.replay && a.replay.box.join() === b.replay.box.join() && a.replay.rt <= b.replay.rt)
+      for (const c of a.replay.cars) pa[c[0]] = c;
+    rcars = b.replay.cars.map(c => {
+      const p = pa[c[0]];
+      return p ? [c[0], p[1] + (c[1] - p[1]) * u, p[2] + (c[2] - p[2]) * u, lerpAngle(p[3], c[3], u)] : c;
+    });
+  }
+  return { f: b, cars: out, rcars };
 }
 
 // ---------------------------------------------------------------- drawing
@@ -140,13 +152,21 @@ function draw() {
   const s = cv.width / f0.track;             // canvas px per world px
   const track = A.imgs.track;
   if (track) ctx.drawImage(track, 0, 0, f0.track * A.k, f0.h * A.k, 0, 0, cv.width, cv.height);
-  const { f, cars } = poses(performance.now() / 1000 - offset - DELAY);
+  const { f, cars, rcars } = poses(performance.now() / 1000 - offset - DELAY);
   const box = (x, y, w, h, col) => { ctx.fillStyle = col; ctx.fillRect(x * s, y * s, w * s, h * s); };
-  const sprite = (name, x, y, hd) => {
+  const spriteAt = (name, px, py, hd, mult) => {      // px, py in canvas px
     const im = A.imgs[name], sz = A.sizes[name];
     if (!im) return;
-    const w = sz[0] / A.k * s, h = sz[1] / A.k * s;
-    ctx.save(); ctx.translate(x * s, y * s); ctx.rotate(hd); ctx.drawImage(im, -w / 2, -h / 2, w, h); ctx.restore();
+    const w = sz[0] / A.k * s * mult, h = sz[1] / A.k * s * mult;
+    ctx.save(); ctx.translate(px, py); ctx.rotate(hd); ctx.drawImage(im, -w / 2, -h / 2, w, h); ctx.restore();
+  };
+  const sprite = (name, x, y, hd) => spriteAt(name, x * s, y * s, hd, 1);
+  const burst = (px, py, age, mult) => {
+    const r = (3 + 6 * Math.min(1, age * 4)) * s * mult;
+    ctx.globalAlpha = Math.max(0, 1 - Math.max(0, age - 0.5) * 2);
+    ctx.fillStyle = "#ff8a1e"; ctx.beginPath(); ctx.arc(px, py, r, 0, 7); ctx.fill();
+    ctx.fillStyle = "#fff3b0"; ctx.beginPath(); ctx.arc(px, py, r * 0.5, 0, 7); ctx.fill();
+    ctx.globalAlpha = 1;
   };
   for (const [x, y, yellow] of f.flags) { box(x - 3, y - 3, 6, 6, "#0f0f14"); box(x - 2, y - 2, 4, 4, yellow ? "#ffdc00" : "#28c850"); }
   for (const [n, x, y, hd] of f.parked) {
@@ -163,12 +183,27 @@ function draw() {
     ctx.moveTo((lead[1] - 2) * s, (lead[2] - 13) * s); ctx.lineTo((lead[1] + 2) * s, (lead[2] - 13) * s);
     ctx.lineTo(lead[1] * s, (lead[2] - 11) * s); ctx.fill();
   }
-  for (const [x, y, age] of f.bursts) {
-    const r = (3 + 6 * Math.min(1, age * 4)) * s;
-    ctx.globalAlpha = Math.max(0, 1 - Math.max(0, age - 0.5) * 2);
-    ctx.fillStyle = "#ff8a1e"; ctx.beginPath(); ctx.arc(x * s, y * s, r, 0, 7); ctx.fill();
-    ctx.fillStyle = "#fff3b0"; ctx.beginPath(); ctx.arc(x * s, y * s, r * 0.5, 0, 7); ctx.fill();
-    ctx.globalAlpha = 1;
+  for (const [x, y, age] of f.bursts) burst(x * s, y * s, age, 1);
+  if (f.replay && track) {                     // slow-motion replay inset, as on the TV
+    const rp = f.replay, [bx, by] = rp.box, [bw, bh] = rp.size, z = rp.zoom;
+    const X = x => (bx + (x - rp.src[0]) * z) * s, Y = y => (by + (y - rp.src[1]) * z) * s;
+    ctx.fillStyle = "#0e0e1c"; ctx.fillRect((bx - 2) * s, (by - 2) * s, (bw + 4) * s, (bh + 4) * s);
+    ctx.strokeStyle = "#ffd23c"; ctx.lineWidth = s;
+    ctx.strokeRect((bx - 0.5) * s, (by - 0.5) * s, (bw + 1) * s, (bh + 1) * s);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(bx * s, by * s, bw * s, bh * s); ctx.clip();
+    ctx.drawImage(track, rp.src[0] * A.k, rp.src[1] * A.k, bw / z * A.k, bh / z * A.k, bx * s, by * s, bw * s, bh * s);
+    for (const c of rcars || []) spriteAt(String(c[0]).startsWith("sc") ? c[0] : `car${c[0]}`, X(c[1]), Y(c[2]), c[3], z * rp.car);
+    if (rp.burst) burst(X(rp.burst[0]), Y(rp.burst[1]), rp.burst[2], z * 0.8);
+    ctx.restore();
+    ctx.font = `800 ${7 * s}px Inter, system-ui, sans-serif`; ctx.textBaseline = "middle";
+    const tw = ctx.measureText(rp.why).width / s;
+    ctx.fillStyle = "#0e0e1c"; ctx.fillRect((bx + 2) * s, (by + 2) * s, (17 + tw) * s, 11 * s);
+    if (rp.flash) {
+      ctx.fillStyle = "#dc1e28"; ctx.fillRect((bx + 3) * s, (by + 3) * s, 9 * s, 9 * s);
+      ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.fillText("R", (bx + 7.5) * s, (by + 7.7) * s);
+    }
+    ctx.fillStyle = "#fff"; ctx.textAlign = "left"; ctx.fillText(rp.why, (bx + 15) * s, (by + 7.7) * s);
   }
 }
 requestAnimationFrame(draw);

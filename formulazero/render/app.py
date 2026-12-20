@@ -416,6 +416,8 @@ class Display:
         rt = inc.replay_time(now_real)
         if rt is not None:
             self._draw_replay(rt, ox, oy)
+            if view:
+                self.view_frame["replay"] = self._view_replay(rt, now_real)
         # the HUD: hi-res pieces, each redrawn only when what it shows changes
         if not self.layers or now_real - self.hud_at >= 1.0 / HUD_HZ or now_real < self.hud_at:
             self._update_hud(now_real)
@@ -457,6 +459,23 @@ class Display:
         if 0.0 <= age < 1.0:
             self._burst((rp["cx"] * k - sx) * ZOOM, (rp["cy"] * k - sy) * ZOOM, age, zoom=ZOOM * 0.8)
         r.set_viewport(None)
+
+    def _view_replay(self, rt: float, now_real: float) -> dict:
+        """The replay inset for the web race view, in world px: where the inset sits, the patch of
+        map it zooms into (top-left), and the cars as they were at rt."""
+        rp, k = self.incidents.replay, self.scale
+        sw, sh = BOX_W / ZOOM, BOX_H / ZOOM
+        sx = min(max(rp["cx"] - sw / 2, 0), TRACK_W - sw)
+        sy = min(max(rp["cy"] - sh / 2, 0), H - sh)
+        f = self.incidents.frame_at(rt)
+        cars = [[f"sc{key[1]}" if isinstance(key, tuple) else key, round(x, 2), round(y, 2), round(hd, 3)]
+                for key, x, y, hd in (f[1] if f is not None else [])
+                if sx - 8 < x < sx + sw + 8 and sy - 8 < y < sy + sh + 8]
+        age = (rt - rp["tc"]) / BURST_S
+        return dict(box=list(rp["box"]), size=[BOX_W, BOX_H], src=[round(sx, 2), round(sy, 2)], zoom=ZOOM,
+                    car=REPLAY_CAR, cars=cars, rt=round(rt, 3), why=rp.get("why", "") or "REPLAY",
+                    flash=int(now_real * 2.5) % 2 == 0,
+                    burst=[rp["cx"], rp["cy"], round(age, 2)] if 0.0 <= age < 1.0 else None)
 
     def _layer(self, name: str, key, rect, draw, opaque: bool = False):
         """Keep HUD piece `name` (world rect) up to date: redraw it hi-res only if key changed."""
