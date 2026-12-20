@@ -160,7 +160,7 @@ class Display:
         self.flag_posts = self._flag_posts()
         self.bays = retirement_bays(self.track)
         self.incidents = Incidents([self.proj.at(i)[:2] for i in range(0, self.track.n, 10)],
-                                   avoid=self.hud.radio_rect())
+                                   avoid=self.hud.radio_rect(), codes={c.number: c.code for c in self.race.cars})
         self.rewinder = Rewind()
 
     def rewind(self, now_real: float, secs: float = REWIND_S) -> bool:
@@ -179,7 +179,7 @@ class Display:
         self.layers, self.hud_at = {}, -1.0
         self.parked = {}
         self.incidents = Incidents([self.proj.at(i)[:2] for i in range(0, self.track.n, 10)],
-                                   avoid=self.hud.radio_rect())
+                                   avoid=self.hud.radio_rect(), codes={c.number: c.code for c in self.race.cars})
         self.incidents.seen = n
         return True
 

@@ -53,10 +53,12 @@ def burst_surface(size_px: int) -> pygame.Surface:
 
 
 class Incidents:
-    def __init__(self, track_points: list[tuple[float, float]], avoid: tuple | None = None):
+    def __init__(self, track_points: list[tuple[float, float]], avoid: tuple | None = None,
+                 codes: dict | None = None):
+        self.codes = codes or {}              # car number -> driver code, for the labels
         self.frames: deque = deque()          # (race_t, [(key, x, y, heading)])
         self.bursts: list[tuple[float, float, float]] = []   # (race_t, x, y) in world px
-        self.pending: list[float] = []        # contact times waiting for a replay
+        self.pending: list[tuple] = []        # (contact time, cars) waiting for a replay
         self.action: tuple | None = None      # (t0, t1, car numbers): a pass or spin waiting for one
         self.action_at = -1e9                 # when the last pass/spin replay was taken
         self.replay: dict | None = None
@@ -113,15 +115,17 @@ class Incidents:
             y = sum(p[1] for p in pts) / len(pts)
             self.bursts.append((e.t, x, y))
             if self.replay is None and not self.pending:
-                self.pending.append(e.t)
+                self.pending.append((e.t, e.cars))
         self.seen = len(events)
         self.bursts = [b for b in self.bursts if race_t - b[0] < max(BURST_S, KEEP_S)]
-        if self.replay is None and self.pending and race_t >= self.pending[0] + AFTER_S:
-            tc = self.pending.pop(0)
+        if self.replay is None and self.pending and race_t >= self.pending[0][0] + AFTER_S:
+            tc, who = self.pending.pop(0)
             b = next((b for b in self.bursts if b[0] == tc), None)
             if b is not None:
+                names = [self.codes[n] for n in who if n in self.codes]
+                why = "CONTACT " + " + ".join(names) if names else "CONTACT"    # "CONTACT MAI + TAN"
                 self.replay = dict(tc=tc, t0=tc - BEFORE_S, t1=tc + AFTER_S, cx=b[1], cy=b[2],
-                                   started=None, box=self.boxes[0][:2], why="CONTACT")
+                                   started=None, box=self.boxes[0][:2], why=why)
         a = self.action
         if a and (self.pending or race_t > a[1] + 3.0):
             self.action = None                    # a crash comes first; or it's old news
