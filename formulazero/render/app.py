@@ -34,7 +34,7 @@ from .hud import Fonts, Hud
 from .sprites import buggy_hires_pixel, car_hires_pixel, make_car_hires, sb_hires_pixel, sc_hires_pixel
 from .trackhd import track_layer, track_window
 from ..sim.rewind import REWIND_S, Rewind
-from .replay import BOX_H, BOX_W, BURST_PX, BURST_S, REPLAY_CAR, ZOOM, Incidents, burst_surface
+from .replay import BOX_H, BOX_W, BURST_PX, BURST_S, REPLAY_CAR, ZOOM, Incidents, burst_surface, daylight
 from ..sim.line import half_width_m
 from ..web.hub import ViewAssets
 from .venue import (TRACK_W, W, H, Projection, background, flag_post_xy, moved_flag_posts,
@@ -476,7 +476,7 @@ class Display:
         r.set_viewport(dst)
         f = inc.frame_at(rt)
         if f is not None:
-            for key, x, y, hd in f[1]:
+            for key, x, y, hd in self._replay_poses(f[1]):
                 tex = self.sc_tex[key[1]] if isinstance(key, tuple) else self.car_tex[key]
                 w, h = tex.width * ZOOM * REPLAY_CAR, tex.height * ZOOM * REPLAY_CAR
                 px, py = (x * k - sx) * ZOOM, (y * k - sy) * ZOOM
@@ -497,7 +497,7 @@ class Display:
         sy = min(max(rp["cy"] - sh / 2, 0), H - sh)
         f = self.incidents.frame_at(rt)
         cars = [[f"sc{key[1]}" if isinstance(key, tuple) else key, round(x, 2), round(y, 2), round(hd, 3)]
-                for key, x, y, hd in (f[1] if f is not None else [])
+                for key, x, y, hd in self._replay_poses(f[1] if f is not None else [])
                 if sx - 8 < x < sx + sw + 8 and sy - 8 < y < sy + sh + 8]
         age = (rt - rp["tc"]) / BURST_S
         return dict(box=list(rp["box"]), size=[BOX_W, BOX_H], src=[round(sx, 2), round(sy, 2)], zoom=ZOOM,
@@ -505,6 +505,11 @@ class Display:
                     img=getattr(self, "replay_img", None),
                     flash=int(now_real * 2.5) % 2 == 0,
                     burst=[rp["cx"], rp["cy"], round(age, 2)] if 0.0 <= age < 1.0 else None)
+
+    def _replay_poses(self, poses):
+        """Cars for the replay: eased apart to show daylight in a pass, as they were in a contact."""
+        rp = self.incidents.replay
+        return poses if rp is None or rp.get("why", "").startswith("CONTACT") else daylight(poses)
 
     def _replay_src(self, rp):
         """The replay's source window, in screen px of the full-size map."""

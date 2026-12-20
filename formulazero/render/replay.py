@@ -29,6 +29,36 @@ SPIN_WINDOW = (1.5, 2.5)
 KEEP_S = 10.0            # race seconds of poses kept
 
 
+# The map squashes the track along its length, and cars are drawn larger than life, so two cars
+# side by side in a pass look as if they drive over each other. In a (non-contact) replay, cars
+# overlapping along the track are eased apart sideways until there's daylight between them.
+DAYLIGHT_SEP = 4.8                # wanted centre-to-centre gap across the track (world px)
+DAYLIGHT_ALONG = (5.0, 9.0)       # full push when this close along the track, none beyond (world px)
+
+
+def daylight(poses):
+    """Poses [(key, x, y, heading)] with overlapping cars pushed apart across the track."""
+    out = [list(p) for p in poses]
+    for i in range(len(out)):
+        for j in range(i + 1, len(out)):
+            a, b = out[i], out[j]
+            dx, dy = b[1] - a[1], b[2] - a[2]
+            if dx * dx + dy * dy > 150:
+                continue
+            hd = (a[3] + b[3]) / 2 if abs(a[3] - b[3]) < math.pi else (a[3] + b[3]) / 2 + math.pi
+            tx, ty = math.cos(hd), math.sin(hd)
+            along, lat = dx * tx + dy * ty, -dx * ty + dy * tx
+            f = min(1.0, max(0.0, (DAYLIGHT_ALONG[1] - abs(along)) / (DAYLIGHT_ALONG[1] - DAYLIGHT_ALONG[0])))
+            need = DAYLIGHT_SEP * f - abs(lat)
+            if need <= 0:
+                continue
+            side = 1.0 if lat >= 0 else -1.0
+            nx, ny = -ty * side * need / 2, tx * side * need / 2
+            a[1], a[2] = a[1] - nx, a[2] - ny
+            b[1], b[2] = b[1] + nx, b[2] + ny
+    return [tuple(p) for p in out]
+
+
 def burst_surface(size_px: int) -> pygame.Surface:
     """A cartoon impact star: orange spikes, yellow body, white-hot centre (supersampled)."""
     ss = 3
