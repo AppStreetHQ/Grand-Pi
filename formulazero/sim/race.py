@@ -59,6 +59,9 @@ TYRE_FIGHT = 1.6               # x while attacking or defending (late braking, o
 TYRE_SLOW = 0.30               # x behind the Safety Car / under VSC
 PIT_V = 22.2                   # pit lane speed limit (m/s, 80 km/h): a stop costs what it costs against
                                # the field's pace, so under a Safety Car it emerges cheaper
+WARM_LAPS = 1.0                # fresh tyres take this many laps to come up to temperature...
+COLD_GRIP = 0.05               # ...corner speed lost on stone-cold tyres, easing off as (1 - warm)^2
+COLD_SIGMA = 0.30              # ...and a twitchier car: wobble added at the corners when cold
 PIT_BOX_AT = 0.85              # the boxes are this far down the lane (which ends at the start line)
 SC_FIELD_PACE = 0.65           # the pit wall's guess at the field's pace behind the SC (planning only)
 TYRE_MARGIN_S = (0.5, 4.0)     # a team only stops if it gains at least this much (bold ... cautious)
@@ -270,6 +273,7 @@ class CarState:
     stuck_said: bool = False
     tyre: float = 0.0              # wear on the current set (1.0 = its life)
     tyre_laps: int = 0             # laps on the current set
+    warm: float = 1.0              # tyre temperature: 0 = cold off the pit stop, 1 = up to temperature
     tyre_rate: float = 1.0         # this driver's own wear rate (x the average)
     # the Team Principal's pit wall (web page per team); none of it is touched unless they use it
     compound: str = "slick"        # tyres on the car
@@ -442,7 +446,8 @@ class Race:
             floor = BODY_SPEED[0] * c.body
             if floor:
                 floor *= BODY_SLOW_CORNER + (1 - BODY_SLOW_CORNER) * min(1.0, c.profile[i] / BODY_FAST_V)
-            v *= 1.0 - c.dirty - WING_SPEED * c.wing - floor
+            cold = COLD_GRIP * (1.0 - c.warm) ** 2 if c.warm < 1.0 else 0.0   # cold tyres: less grip in the turns
+            v *= 1.0 - c.dirty - WING_SPEED * c.wing - floor - cold
         elif c.body:
             v *= 1.0 - BODY_SPEED[1] * c.body
         if c.zone_boost and self._zmap[i] == c.exec_zone:
@@ -501,7 +506,7 @@ class Race:
             k += PRESSURE_SIGMA * (d.choke - 1.0)
         if c.dirty > 0:
             k += DIRTY_SIGMA
-        k += TYRE_SIGMA * min(1.5, c.tyre)
+        k += TYRE_SIGMA * min(1.5, c.tyre) + COLD_SIGMA * (1.0 - c.warm)
         margin = EXEC_MARGIN * (1.2 - 0.4 * d.raciness) * (1.0 - self.push)
         if self.push:
             k += PRESSURE_SIGMA * (d.choke - 1.0)          # one lap, everything on it
@@ -1034,6 +1039,8 @@ class Race:
                     if (c.manoeuvre and self.t < c.manoeuvre[1]) or c.number in defenders:
                         wear *= TYRE_FIGHT
                 c.tyre += (s1 - max(s0, 0.0)) / L * wear
+                if c.warm < 1.0:                    # fresh tyres come up to temperature over the out-lap
+                    c.warm = min(1.0, c.warm + (s1 - max(s0, 0.0)) / (WARM_LAPS * L) * (TYRE_SLOW if self.control.neutralised else 1.0))
             self._cross_lines(c, s0, s1, t_prev)
             if c.status != RUNNING:
                 continue
@@ -1127,7 +1134,7 @@ class Race:
         c.pit_until = t0 + clean + stuck + out
         if nose:
             c.wing = 0.0
-        c.tyre, c.tyre_laps, c.stuck_said = 0.0, 0, False
+        c.tyre, c.tyre_laps, c.stuck_said, c.warm = 0.0, 0, False, 0.0
         c.pit_due, c.pit_now, c.pits = False, False, c.pits + 1
         c.compound = c.next_compound
         c.stop_laps.append((c.laps + 1, c.compound))   # (in at the end of the lap it is on)
