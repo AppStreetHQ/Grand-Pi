@@ -65,9 +65,32 @@ ROOM_FORGET_S = 3.0    # ...and remembers which side each held this long after t
 ROOM_CONTACT_S = 3.0   # pairs in contact are left to touch for this long (the picture meets ~1 s after the sim)
 DEV_TAU_S = 1.0        # drawn moves off the racing line are smoothed over this long (s)
 DEV_RATE = 0.8         # ...and never faster than this across the track (half-widths per second)
+CAR_HALF = (6.0, 3.4)  # a drawn car's body as a rectangle: half length, half width (world px)
+BACK_MAX_PX = 20.0     # most a car is drawn dropped back to clear the car ahead (world px)
+BACK_STEP_PX = 1.0
+BACK_LOOK_M = 120.0    # cars this far ahead (m, drawn) are checked
+BACK_OMEGA = 5.0       # spring rate of the drop-back (1/s)...
+BACK_RATE = 12.0       # ...never faster than this (world px per second)
 PATH_DS = 3.0          # metres either side of a car used to find its path direction
 WINDOW_SCALE = 3       # windowed size: 480x270 x this
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "formulazero" / "cars"
+
+
+def _rects_overlap(x1, y1, h1, x2, y2, h2, half=None) -> bool:
+    """Do two cars' body rectangles (centre, heading) overlap? Separating-axis test."""
+    hl, hw = half or CAR_HALF
+    dx, dy = x2 - x1, y2 - y1
+    if dx * dx + dy * dy > 4 * (hl * hl + hw * hw):
+        return False
+    axes = [(math.cos(h1), math.sin(h1)), (-math.sin(h1), math.cos(h1)),
+            (math.cos(h2), math.sin(h2)), (-math.sin(h2), math.cos(h2))]
+    u1, v1, u2, v2 = axes
+    for ax, ay in axes:
+        r1 = hl * abs(u1[0] * ax + u1[1] * ay) + hw * abs(v1[0] * ax + v1[1] * ay)
+        r2 = hl * abs(u2[0] * ax + u2[1] * ay) + hw * abs(v2[0] * ax + v2[1] * ay)
+        if abs(dx * ax + dy * ay) > r1 + r2:
+            return False
+    return True
 
 
 def _texture(renderer, surf, smooth: bool):
@@ -171,6 +194,8 @@ class Display:
         self.heading: dict[int, float] = {}      # smoothed drawn heading per car
         self.room: dict[int, float] = {}         # eased sideways offset making room (_make_room)
         self.room_v: dict[int, float] = {}       # ...and how fast it's changing
+        self.back: dict[int, float] = {}         # drawn drop-back behind a car ahead (world px, _make_queue)
+        self.back_v: dict[int, float] = {}       # ...and how fast it's changing
         self.dev_drawn: dict = {}                # smoothed drawn offset from the racing line (_calm)
         self.dev_rate_drawn: dict = {}           # ...and its rate (half-widths per second)
         self.room_side: dict[tuple, tuple] = {}  # (side, last seen) each alongside pair holds
@@ -423,6 +448,62 @@ class Display:
         self.room_side = {k: v for k, v in self.room_side.items() if race.t - v[1] < ROOM_FORGET_S
                           and k[0] in base and k[1] in base}
 
+    def _make_queue(self, race, dt: float):
+        """Each car on screen is a rectangle (its sprite's body). Working back from the front of
+        each queue, a car whose rectangle would overlap one ahead of it drops back a little on
+        screen until it's clear (as far as BACK_MAX), eased so it never jumps. The sideways room
+        (_make_room) still sorts out cars that are side by side; this stops queues stacking up
+        on top of each other at an apex, where the drawn inside lane is short. Drawing only."""
+        L, ppm = self.track.length, self.proj.ppm
+        cars = [c for c in race.cars if (c.status == RUNNING or c.status == "FIN") and not c.in_pit]
+        if not cars:
+            return
+        touched = set()
+        for e in reversed(race.events):
+            if race.t - e.t > ROOM_CONTACT_S:
+                break
+            if e.kind == "contact" and len(e.cars) >= 2:
+                touched.add(frozenset(e.cars[:2]))
+        info = []
+        for c in cars:
+            s2, lat = self.place(c.s, self.dev_drawn.get(c.number, c.lateral - race.line_at(c.s)))
+            info.append((s2 % L, lat + self.room.get(c.number, 0.0), c))
+        info.sort(key=lambda t: t[0])
+        # start from the front of a queue: the car just behind the biggest gap on the lap
+        gaps = [((info[(i + 1) % len(info)][0] - info[i][0]) % L, i) for i in range(len(info))]
+        top = max(gaps)[1]
+        order = [info[(top - k) % len(info)] for k in range(len(info))]
+        placed = []                                  # (x, y, heading, s2, car)
+        target = {}
+        for s2, lat, c in order:
+            b = 0.0
+            near = [p for p in placed if abs((p[3] - s2 + L / 2) % L - L / 2) < BACK_LOOK_M
+                    and (p[4].s - c.s) % L > ROOM_SHARE_M                     # genuinely ahead
+                    and frozenset((c.number, p[4].number)) not in touched]
+            hd_car = self.heading.get(c.number)                     # as it's drawn: turned on its path
+            while near:
+                x, y, hd = self.proj.at(s2 - b / ppm, lat)
+                hd = hd if hd_car is None else hd_car
+                if not any(_rects_overlap(x, y, hd, p[0], p[1], p[2]) for p in near):
+                    break
+                if b >= BACK_MAX_PX:
+                    break
+                b += BACK_STEP_PX
+            target[c.number] = b
+            x, y, hd = self.proj.at(s2 - b / ppm, lat)
+            hd = hd if hd_car is None else hd_car
+            placed.append((x, y, hd, s2 - b / ppm, c))
+        w = BACK_OMEGA                               # a critically damped spring, speed capped:
+        for c in cars:                               # no jumps, no surges
+            n = c.number
+            x, v = self.back.get(n, 0.0), self.back_v.get(n, 0.0)
+            for _ in range(2):
+                h = dt / 2
+                v += (w * w * (target.get(n, 0.0) - x) - 2 * w * v) * h
+                v = max(-BACK_RATE, min(BACK_RATE, v))
+                x += v * h
+            self.back[n], self.back_v[n] = max(0.0, x), v
+
     def drawn_lateral(self, s: float, lateral: float) -> float:
         """Where across the drawn track a car at `lateral` (half-widths) is shown. The map's track
         is drawn far wider than a real one, so on the inside of a bend the drawn lane is much
@@ -485,10 +566,12 @@ class Display:
             # against the centreline (not the car's own lane, which on the inside of a tight
             # bend is very short and swings wildly: cars spun in place at Fulmine T8)
             room = self.room.get(key, 0.0)
+            back = self.back.get(key, 0.0) / self.proj.ppm   # dropped back to clear the car ahead (m)
             s2, lat = self.place(s, dev)
             sa, la = self.place(s - PATH_DS, dev - slope * PATH_DS)
             sb, lb = self.place(s + PATH_DS, dev + slope * PATH_DS)
             lat, la, lb = lat + room, la + room, lb + room
+            s2, sa, sb = s2 - back, sa - back, sb - back
             x, y, hd_c = self.proj.at(s2, lat)
             along = ((sb - sa) % self.track.length) * self.proj.ppm
             want = hd_c + math.atan2((lb - la) * self.proj.half_w, max(along, 1e-6))
@@ -528,6 +611,7 @@ class Display:
         # cars passing under the bridge go first and the bridge deck is drawn over them
         order = race.order()
         self._make_room(race, dt)
+        self._make_queue(race, dt)
         poses = []
         ctl = race.control
         tr = self.track
