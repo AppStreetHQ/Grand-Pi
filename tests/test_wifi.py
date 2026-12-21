@@ -157,8 +157,8 @@ def test_web_routes(nm):
     from formulazero.web.server import WebServer
     web = WebServer(Hub(), port=0, host="127.0.0.1").start()
     try:
-        code, ctype, body = _get(web.port, "/wifi")
-        assert code == 200 and b"Add a network" in body
+        code, ctype, body = _get(web.port, "/settings")
+        assert code == 200 and b"Add a Wi-Fi network" in body and _get(web.port, "/wifi")[2] == body
         code, _, body = _get(web.port, "/api/wifi")
         assert code == 200 and b"HomeNet" in body and b"psk" not in body
         code, r = _post(web.port, "/api/wifi", {"ssid": "Net", "password": "short"})

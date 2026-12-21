@@ -5,7 +5,7 @@
     /championship  Drivers' and Constructors' standings, calendar and round results
     /race          start a one-off race (any venue, laps, seed) or the next championship round
     /setup         championship with friends: rename teams and drivers, reset names, start a new championship
-    /wifi          the Pi's Wi-Fi: what it's on, networks in range, add / connect / forget a network
+    /settings      settings (/wifi goes here too). Wi-Fi: what it's on, networks in range, add / connect / forget a network
 
 JSON: /api/live, /api/live/stream (SSE), /api/championship, /api/tracks;
 POST /api/race {track, laps, seed, grid} and /api/control {action}.
@@ -29,7 +29,7 @@ from .hub import Hub
 
 STATIC = Path(__file__).parent / "static"
 PAGES = {"/": "live.html", "/live": "live.html", "/championship": "championship.html", "/race": "race.html",
-         "/setup": "setup.html", "/wifi": "wifi.html", "/view": "view.html"}
+         "/setup": "setup.html", "/settings": "settings.html", "/wifi": "settings.html", "/view": "view.html"}
 ACTIONS = {"pause", "resume", "faster", "slower", "rewind", "next_round", "skip"}
 
 _track_cache: dict[str, dict] = {}

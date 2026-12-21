@@ -28,7 +28,7 @@ const FZ = {
   },
   nav(active) {
     const items = [["/live", "Live timing"], ["/view", "Race view"], ["/championship", "Championship"], ["/race", "Start a race"], ["/team", "Pit wall"],
-                   ["/setup", "Teams &amp; drivers"], ["/wifi", "Wi-Fi"]];
+                   ["/setup", "Teams &amp; drivers"], ["/settings", "Settings"]];
     document.getElementById("nav").innerHTML = items.map(([h, t]) =>
       `<a href="${h}" class="${h === active || (h === "/team" && active.startsWith("/team")) ? "on" : ""}">${t}</a>`).join("");
   },

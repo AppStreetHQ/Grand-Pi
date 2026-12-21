@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Wi-Fi · FormulaZero</title>
+<title>Settings · FormulaZero</title>
 <link rel="stylesheet" href="/static/style.css">
 <script src="/static/common.js"></script>
 <style>
@@ -26,17 +26,19 @@
 <body>
 <header class="top"><a class="logo" href="/">FORMULA<b>ZERO</b></a><nav id="nav"></nav></header>
 <main>
-  <h1>Wi-Fi</h1>
+  <h1>Settings</h1>
+
+  <h2>Wi-Fi</h2>
   <div class="sub">Tell the Pi about your Wi-Fi. It joins a saved network by itself whenever it's in range, and starts its own FormulaZero hotspot when none is.</div>
 
-  <div class="panel wifi-now" style="margin-top:16px">
+  <div class="panel wifi-now" style="margin-top:12px">
     <div id="now" class="muted">Checking…</div>
     <button class="btn ghost" id="refresh">Refresh</button>
   </div>
   <div class="warn" id="perm" hidden>The Pi won't let FormulaZero change Wi-Fi settings yet. Run this once on your computer (it asks for the Pi's password):<code id="fix"></code></div>
   <div class="warn" id="job" hidden></div>
 
-  <h2>Add a network</h2>
+  <h2>Add a Wi-Fi network</h2>
   <div class="panel">
     <div class="form-row" style="margin-top:0">
       <div><label for="ssid">Network name</label><input id="ssid" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Pick one below or type it"></div>
@@ -56,18 +58,18 @@
     <div id="msg" class="msg" hidden></div>
   </div>
 
-  <h2>In range</h2>
+  <h2>Wi-Fi in range</h2>
   <div class="panel" style="padding:6px">
     <ul class="nets" id="scan"><li class="muted">Looking…</li></ul>
   </div>
 
-  <h2>Saved on the Pi</h2>
+  <h2>Wi-Fi saved on the Pi</h2>
   <div class="panel" style="padding:6px">
     <ul class="nets" id="saved"><li class="muted">-</li></ul>
   </div>
 </main>
 <script>
-FZ.nav("/wifi");
+FZ.nav("/settings");
 let st = null, polling = null;
 
 function show(text, err) {
@@ -91,7 +93,7 @@ function renderJob(job) {
   const n = FZ.esc(job.ssid);
   if (job.state === "connecting") {
     el.innerHTML = `Joining <b>${n}</b>… If your phone was on the Pi's hotspot, it will drop off now: ` +
-      `switch your phone to <b>${n}</b> too, then open <b>http://formulazero.local:8080/wifi</b>.`;
+      `switch your phone to <b>${n}</b> too, then open <b>http://formulazero.local:8080/settings</b>.`;
   } else if (job.state === "connected") {
     el.innerHTML = `The Pi is on <b>${n}</b>${job.ip ? ` at ${FZ.esc(job.ip)}` : ""}.`;
   } else {
