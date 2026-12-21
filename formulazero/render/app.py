@@ -59,6 +59,7 @@ ROOM_ALONG = (9.0, 12.5)   # fully alongside closer than this along the track (w
 ROOM_MAX = 0.9         # never pushed out wider than this (half-widths), unless already there
 ROOM_RATE = 0.6        # fastest a car moves over to make room (half-widths per second)
 ROOM_OMEGA = 2.5       # how briskly it eases over (spring rate, 1/s)
+ROOM_SHARE_M = 6.0     # closer than this in the sim (m, about a car) they're side by side and share the room
 ROOM_SWAP = 0.6        # a pair only swaps sides when the sim has them this far the other way round (half-widths)
 ROOM_FORGET_S = 3.0    # ...and remembers which side each held this long after they part
 ROOM_CONTACT_S = 3.0   # pairs in contact are left to touch for this long (the picture meets ~1 s after the sim)
@@ -171,6 +172,7 @@ class Display:
         self.room: dict[int, float] = {}         # eased sideways offset making room (_make_room)
         self.room_v: dict[int, float] = {}       # ...and how fast it's changing
         self.dev_drawn: dict = {}                # smoothed drawn offset from the racing line (_calm)
+        self.dev_rate_drawn: dict = {}           # ...and its rate (half-widths per second)
         self.room_side: dict[tuple, tuple] = {}  # (side, last seen) each alongside pair holds
         self.max_slope = 0.25 / half_width_m(self.track)
         self.drawn_at = None
@@ -322,13 +324,15 @@ class Display:
         sliding side to side. A steady move (a pass, a defensive line) still comes through."""
         cur = self.dev_drawn.get(key)
         if cur is None or dt <= 0.0:
-            cur = dev
+            new, rate = dev, self.dev_rate_drawn.get(key, 0.0) if cur is not None else 0.0
         else:
             want = cur + (dev - cur) * (1.0 - math.exp(-dt / DEV_TAU_S))
             step = DEV_RATE * dt
-            cur = cur + max(-step, min(step, want - cur))
-        self.dev_drawn[key] = cur
-        return cur
+            new = cur + max(-step, min(step, want - cur))
+            rate = (new - cur) / dt
+        self.dev_drawn[key] = new
+        self.dev_rate_drawn[key] = rate              # how fast it's moving across, as drawn
+        return new
 
     def _make_room(self, race, dt: float):
         """Ease each car's drawn sideways offset (self.room) so cars alongside each other on
@@ -357,11 +361,14 @@ class Display:
                 if gap * self.proj.ppm >= ROOM_ALONG[1]:
                     break
                 f = min(1.0, (ROOM_ALONG[1] - gap * self.proj.ppm) / (ROOM_ALONG[1] - ROOM_ALONG[0]))
-                pairs.append((a, b, f, frozenset((a, b)) in touched))
+                # the car behind gives room (it's the one that has to avoid): the car ahead keeps
+                # its line, unless the two are truly side by side, when they share the space
+                lead_share = 0.5 * max(0.0, 1.0 - gap / ROOM_SHARE_M)
+                pairs.append((a, b, f, frozenset((a, b)) in touched, lead_share))
         # which side of each other a pair runs: kept (sticky) unless the sim really has them the
         # other way round, so columns of cars don't swap over and back
         sides = {}
-        for a, b, f, hit in pairs:
+        for a, b, f, hit, _ in pairs:
             key = (a, b) if a < b else (b, a)
             sgn = 1.0 if key == (a, b) else -1.0             # stored as seen from the lower number
             bd = (base[b][2] - base[a][2]) * sgn
@@ -375,8 +382,12 @@ class Display:
                     side = -side
             self.room_side[key] = (side, race.t)
             sides[(a, b)] = side * sgn
+        def clamp(n, off):                                   # stay on the circuit
+            lat = base[n][2]
+            return max(min(-ROOM_MAX, lat) - lat, min(max(ROOM_MAX, lat) - lat, off))
+
         for _ in range(6):
-            for a, b, f, hit in pairs:
+            for a, b, f, hit, lead_share in pairs:
                 la, lb = base[a][2] + target[a], base[b][2] + target[b]
                 d = lb - la
                 side = sides[(a, b)]
@@ -386,11 +397,19 @@ class Display:
                     need = ROOM_SEP * f - d * side
                     if need <= 0:
                         continue
-                target[a] -= side * need / 2
-                target[b] += side * need / 2
-            for n in nums:                                   # stay on the circuit
-                lat = base[n][2]
-                target[n] = max(min(-ROOM_MAX, lat) - lat, min(max(ROOM_MAX, lat) - lat, target[n]))
+                if hit:
+                    target[a] -= side * need / 2
+                    target[b] += side * need / 2
+                    continue
+                # a (behind) moves over; what it can't (it's at the edge) the car ahead gives,
+                want_a = target[a] - side * need * (1.0 - lead_share)
+                target[a] = clamp(a, want_a)
+                short = abs(want_a - target[a])
+                # (only when they're side by side: a car ahead never gets shoved off its line
+                # by a queue behind it, the queue just tucks in as best it can)
+                target[b] = clamp(b, target[b] + side * (need + short) * lead_share)
+            for n in nums:
+                target[n] = clamp(n, target[n])
         # a critically damped spring towards the target, speed capped: no jumps, no jerks
         w = ROOM_OMEGA
         for n in nums:
@@ -457,7 +476,10 @@ class Display:
             """Position, and heading along the car's actual path: the racing line's curve plus
             any move across the track, eased a little so it flows and never flickers."""
             dev = self._calm(key, lateral - race.line_at(s), dt)
-            slope = dev_rate / max(v, 8.0)          # half-widths per metre, but never crabbing
+            # the car points where it's actually going on screen: the drawn (smoothed) move
+            # across plus any easing over to make room, not the sim's raw steering
+            across = self.dev_rate_drawn.get(key, 0.0) + self.room_v.get(key, 0.0)
+            slope = across / max(v, 8.0)            # half-widths per metre, but never crabbing
             slope = max(-self.max_slope, min(self.max_slope, slope))   # more than ~20 degrees
             # heading: the centreline's direction turned by the move across the track, measured
             # against the centreline (not the car's own lane, which on the inside of a tight

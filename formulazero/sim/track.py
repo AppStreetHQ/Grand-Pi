@@ -212,9 +212,11 @@ class Track:
         i = int(f) % self.n
         j = (i + 1) % self.n
         t = f - int(f)
+        h0 = self.heading[i]
+        dh = (self.heading[j] - h0 + math.pi) % (2 * math.pi) - math.pi
         return (self.xs[i] + (self.xs[j] - self.xs[i]) * t,
                 self.ys[i] + (self.ys[j] - self.ys[i]) * t,
-                self.heading[i])
+                h0 + dh * t)                  # interpolated too: no steps in a car's drawn heading
 
     @property
     def sector_starts(self) -> list[float]:

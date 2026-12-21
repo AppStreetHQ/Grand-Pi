@@ -636,7 +636,7 @@ class Race:
                 return
             self.zone_stats[zi][1] += 1
             self._move_zone[(c.number, a.number)] = zi
-            self._begin_pass(c, a, zi=zi)
+            self._begin_pass(c, a, zi=zi, outside=bool(cover))
         elif score > -LUNGE_RANGE and c.rng.random() < dc.raciness * LUNGE:
             # a racer sends it anyway: it's on the defender to leave room, and not everyone does
             if a.rng.random() < 0.5 + 0.4 * da.raciness:
@@ -750,7 +750,7 @@ class Race:
         c.dev_target, c.dev_abs, c.dev_until = max(-LAT_MAX, min(LAT_MAX, lateral)), True, until
 
     def _begin_pass(self, c: CarState, a: CarState, dist: float | None = None,
-                    zi: int | None = None) -> None:
+                    zi: int | None = None, outside: bool = False) -> None:
         if dist is None:
             dist = (a.s - c.s) % self.track.length
         c.manoeuvre = (a.number, self.t + PASS_TIME_S)
@@ -759,6 +759,13 @@ class Race:
             # into a corner: the attacker has the inside, the defender is left on the outside
             # and holds that line round the corner, leaving room
             inside = self._inside(zi)
+            if outside:
+                # the defender covered the inside: the move goes round the outside of it, and
+                # the defender keeps the inside line it chose (nobody swaps sides mid-corner)
+                self._hold(c, -inside * PASS_INSIDE, self.t + PASS_TIME_S)
+                if not a.off:
+                    self._hold(a, inside * PASS_OUTSIDE, self.t + PASS_TIME_S)
+                return
             self._hold(c, inside * PASS_INSIDE, self.t + PASS_TIME_S)
             if not a.off:
                 self._hold(a, -inside * PASS_OUTSIDE, self.t + PASS_TIME_S)
@@ -776,7 +783,11 @@ class Race:
         return self._line_at(s)
 
     def _line_at(self, s: float) -> float:
-        return self._line[self.track.idx(s % self.track.length)]
+        # interpolated between the 1 m samples, so a car following it moves across smoothly
+        f = (s % self.track.length) / DS
+        i = int(f) % self.track.n
+        a, b = self._line[i], self._line[(i + 1) % self.track.n]
+        return a + (b - a) * (f - int(f))
 
     def _move_across(self, c: CarState, s0: float, s1: float) -> None:
         """Follow the racing line, leaving it while passing, defending, avoiding or peeking."""
