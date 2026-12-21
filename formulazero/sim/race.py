@@ -78,6 +78,9 @@ LINE_RATE = 1.4                # how fast a car moves across, half-widths per se
 PASS_SIDE = 0.95               # attacker pulls this far alongside the defender
 PEEK_DEV, PEEK_S = 0.35, 0.25  # a car stuck close behind pulls out to look for a way by
 PEEK_HOLD_S = 1.5
+PULL_OUT_M = 180.0             # a follower in the tow pulls out this far before the braking point...
+TUCK_S = 0.6                   # ...having sat tucked in right behind (closer than this) until then
+TUCK_HOLD_S = 0.3              # (re-checked this often while tucked in)
 STAGGER = 0.90                 # sideways offset from the car ahead when nose to tail
 LAT_GAIN, LAT_ACC = 3.0, 5.0   # steering: 1/s towards the target, half-widths/s^2
 WEAVE_DEV, WEAVE_HZ = 0.40, 0.5  # tyre-warming weave under SC/VSC: size, frequency
@@ -284,6 +287,7 @@ class CarState:
     dev_target: float = 0.0        # wanted offset from the racing line, until dev_until
     dev_until: float = -1.0
     dev_abs: bool = False          # dev_target is a fixed lateral, not an offset from the line
+    hold_line: bool = False        # ...or at least that far towards its side, else the racing line
     lane: float | None = None      # grid lane held off the start until there's room to merge
     dev_rate: float = 0.0          # how fast it is moving across (half-widths/s), for drawing
     started: bool = False
@@ -372,7 +376,8 @@ class Race:
         n = track.n
         self._zone_time = [sum(1.0 / max(ref[i % n], 1.0) for i in range(z.brake_i, z.brake_i + (z.apex_i - z.brake_i) % n + 1))
                            for z in self.zones]
-        self.zone_stats = [[0, 0] for _ in self.zones]   # per zone: [attempts, successful moves]
+        self.zone_stats = [[0, 0] for _ in self.zones]
+        self._brake_pts = sorted(z.brake_i * DS for z in self.zones)   # for followers' pull-out   # per zone: [attempts, successful moves]
         self._move_zone: dict[tuple[int, int], int] = {}
         self.exec_stats: dict[str, int] = {}
         self.control = RaceControl(self)
@@ -746,8 +751,11 @@ class Race:
         return 1.0 if self.track.curvature[self.zones[zi].apex_i] > 0 else -1.0
 
     def _hold(self, c: CarState, lateral: float, until: float) -> None:
-        """Drive a fixed line across the track (not relative to the racing line) until then."""
+        """Until then, keep at least this far across towards that side of the track: on the
+        racing line where that's further over (so a car on the inside still takes the apex
+        and runs out wide on the exit, rather than holding one line round the corner)."""
         c.dev_target, c.dev_abs, c.dev_until = max(-LAT_MAX, min(LAT_MAX, lateral)), True, until
+        c.hold_line = True
 
     def _begin_pass(self, c: CarState, a: CarState, dist: float | None = None,
                     zi: int | None = None, outside: bool = False) -> None:
@@ -777,6 +785,15 @@ class Race:
         if not a.off:
             a.dev_target, a.dev_abs = a.lateral - self._line_at(a.s) - side * 0.15, False
             a.dev_until = self.t + PASS_TIME_S
+
+    def _to_brake(self, s: float) -> float:
+        """Metres from lap distance s to the next braking point."""
+        L = self.track.length
+        x = s % L
+        for b in self._brake_pts:
+            if b >= x:
+                return b - x
+        return self._brake_pts[0] + L - x if self._brake_pts else L
 
     def line_at(self, s: float) -> float:
         """Racing line at lap distance s, in half-widths (for drawing)."""
@@ -808,18 +825,30 @@ class Race:
             # pull out alongside its gearbox, towards the inside of the next corner unless the
             # car ahead is already there, and hold it a while so it doesn't twitch
             a = c.ahead[0]
-            # sit in the tow, offset to the outside of the next corner (not a dive up the inside)
-            side = -1.0 if self._line_at(s1 + 80.0) >= 0 else 1.0
-            if (a.lateral - line0) * side > 0.15:
-                side = -side
-            want = max(-LAT_MAX, min(LAT_MAX, a.lateral + side * STAGGER))
-            c.dev_target = want - line0
-            if abs(c.dev_target) < PEEK_DEV:
-                c.dev_target = PEEK_DEV * side
-            c.dev_until, c.dev_abs = self.t + PEEK_HOLD_S, False
+            if self._to_brake(s1) > PULL_OUT_M and c.ahead[1] < TUCK_S:
+                # a long way to the next braking point: tucked in right behind, in the tow
+                # (the picture drops it back a little so the two don't overlap on the map)
+                c.dev_target = a.lateral - line0
+                c.dev_until, c.dev_abs = self.t + TUCK_HOLD_S, False
+            else:
+                # the braking point is coming (or it's a short run): pull out of the tow,
+                # offset to the outside of the next corner (not a dive up the inside)
+                side = -1.0 if self._line_at(s1 + 80.0) >= 0 else 1.0
+                if (a.lateral - line0) * side > 0.15:
+                    side = -side
+                want = max(-LAT_MAX, min(LAT_MAX, a.lateral + side * STAGGER))
+                c.dev_target = want - line0
+                if abs(c.dev_target) < PEEK_DEV:
+                    c.dev_target = PEEK_DEV * side
+                c.dev_until, c.dev_abs = self.t + PEEK_HOLD_S, False
         target = c.dev_target if self.t < c.dev_until else 0.0
         if c.dev_abs and self.t < c.dev_until:
-            target = c.dev_target - self._line_at(s1)
+            line1 = self._line_at(s1)
+            lat = c.dev_target
+            if c.hold_line:
+                side = 1.0 if lat >= 0 else -1.0
+                lat = side * max(side * line1, side * lat)
+            target = lat - line1
         if c.lane is not None:
             # off the start: keep to the grid lane until no car is alongside or overlapping
             # (on the map), then merge into the gap
