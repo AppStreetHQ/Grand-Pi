@@ -68,6 +68,8 @@ DEV_RATE = 0.8         # ...and never faster than this across the track (half-wi
 CAR_HALF = (6.0, 3.4)  # a drawn car's body as a rectangle: half length, half width (world px)
 BACK_MAX_PX = 20.0     # most a car is drawn dropped back to clear the car ahead (world px)
 BACK_STEP_PX = 1.0
+CRAB_MAX = 0.3         # sideways on screen never more than this x forward speed (~17 degrees)
+BACK_FWD_SHARE = 0.4   # dropping back never takes more than this share of the car's forward speed
 BACK_LOOK_M = 120.0    # cars this far ahead (m, drawn) are checked
 BACK_OMEGA = 5.0       # spring rate of the drop-back (1/s)...
 BACK_RATE = 12.0       # ...never faster than this (world px per second)
@@ -196,6 +198,8 @@ class Display:
         self.room_v: dict[int, float] = {}       # ...and how fast it's changing
         self.back: dict[int, float] = {}         # drawn drop-back behind a car ahead (world px, _make_queue)
         self.back_v: dict[int, float] = {}       # ...and how fast it's changing
+        self.drawn_s2: dict[int, float] = {}     # last drawn station, and forward speed on screen
+        self.drawn_fwd: dict[int, float] = {}
         self.dev_drawn: dict = {}                # smoothed drawn offset from the racing line (_calm)
         self.dev_rate_drawn: dict = {}           # ...and its rate (half-widths per second)
         self.room_side: dict[tuple, tuple] = {}  # (side, last seen) each alongside pair holds
@@ -352,12 +356,18 @@ class Display:
             new, rate = dev, self.dev_rate_drawn.get(key, 0.0) if cur is not None else 0.0
         else:
             want = cur + (dev - cur) * (1.0 - math.exp(-dt / DEV_TAU_S))
-            step = DEV_RATE * dt
+            step = min(DEV_RATE, self._crab(key)) * dt
             new = cur + max(-step, min(step, want - cur))
             rate = (new - cur) / dt
         self.dev_drawn[key] = new
         self.dev_rate_drawn[key] = rate              # how fast it's moving across, as drawn
         return new
+
+    def _crab(self, key) -> float:
+        """Fastest a car may move across on screen (half-widths/s): a share of how fast it's going
+        forward, so a car never slides sideways without moving along (nothing on the grid)."""
+        fwd = self.drawn_fwd.get(key)
+        return 1e9 if fwd is None else CRAB_MAX * fwd / self.proj.half_w
 
     def _make_room(self, race, dt: float):
         """Ease each car's drawn sideways offset (self.room) so cars alongside each other on
@@ -366,7 +376,7 @@ class Display:
         Targets come from pairwise pushes (a few relaxation passes); each car then moves towards
         its target at a limited rate, so nothing ever jumps."""
         tr, L = self.track, self.track.length
-        cars = [c for c in race.cars if (c.status == RUNNING or c.status == "FIN") and not c.in_pit]
+        cars = [c for c in race.cars if (c.status == RUNNING or c.status == "FIN") and not c.in_pit and c.started]
         base = {}
         for c in cars:
             s2, lat = self.place(c.s, self.dev_drawn.get(c.number, c.lateral - race.line_at(c.s)))
@@ -439,10 +449,11 @@ class Display:
         w = ROOM_OMEGA
         for n in nums:
             x, v = self.room.get(n, 0.0), self.room_v.get(n, 0.0)
+            cap = min(ROOM_RATE, self._crab(n))
             for _ in range(2):
                 h = dt / 2
                 v += (w * w * (target[n] - x) - 2 * w * v) * h
-                v = max(-ROOM_RATE, min(ROOM_RATE, v))
+                v = max(-cap, min(cap, v))
                 x += v * h
             self.room[n], self.room_v[n] = x, v
         self.room_side = {k: v for k, v in self.room_side.items() if race.t - v[1] < ROOM_FORGET_S
@@ -455,7 +466,7 @@ class Display:
         (_make_room) still sorts out cars that are side by side; this stops queues stacking up
         on top of each other at an apex, where the drawn inside lane is short. Drawing only."""
         L, ppm = self.track.length, self.proj.ppm
-        cars = [c for c in race.cars if (c.status == RUNNING or c.status == "FIN") and not c.in_pit]
+        cars = [c for c in race.cars if (c.status == RUNNING or c.status == "FIN") and not c.in_pit and c.started]
         if not cars:
             return
         touched = set()
@@ -468,6 +479,12 @@ class Display:
         for c in cars:
             s2, lat = self.place(c.s, self.dev_drawn.get(c.number, c.lateral - race.line_at(c.s)))
             info.append((s2 % L, lat + self.room.get(c.number, 0.0), c))
+        # each car's own forward speed on screen (its station moves slower round a tight bend)
+        for s2, _, c in info:
+            ps = self.drawn_s2.get(c.number)
+            self.drawn_fwd[c.number] = ((s2 - ps) % L) * ppm / dt if ps is not None and dt > 0 \
+                and (s2 - ps) % L < L / 2 else 0.0
+            self.drawn_s2[c.number] = s2
         info.sort(key=lambda t: t[0])
         # start from the front of a queue: the car just behind the biggest gap on the lap
         gaps = [((info[(i + 1) % len(info)][0] - info[i][0]) % L, i) for i in range(len(info))]
@@ -497,10 +514,14 @@ class Display:
         for c in cars:                               # no jumps, no surges
             n = c.number
             x, v = self.back.get(n, 0.0), self.back_v.get(n, 0.0)
+            # dropping back only ever eats into part of the car's own forward speed: a car on
+            # screen never stops or goes backwards (and on the grid it stays in its slot)
+            fwd = self.drawn_fwd.get(n, 0.0)        # how fast it's moving along on screen (px/s)
+            up = min(BACK_RATE, BACK_FWD_SHARE * fwd) if c.started else 0.0
             for _ in range(2):
                 h = dt / 2
                 v += (w * w * (target.get(n, 0.0) - x) - 2 * w * v) * h
-                v = max(-BACK_RATE, min(BACK_RATE, v))
+                v = max(-BACK_RATE, min(up, v))
                 x += v * h
             self.back[n], self.back_v[n] = max(0.0, x), v
 
