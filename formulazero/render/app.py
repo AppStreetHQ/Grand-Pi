@@ -904,6 +904,13 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                     d.hold = True                      # stays on its results screen (no --loop restart)
                     d.prepare(renderer, _scale_for(size))
                     paused = False
+                elif cmd["cmd"] == "restart" and not (d.champ is not None and d.race.finished):
+                    # same venue, laps and grid, a fresh race from the lights (a round restarts uncounted)
+                    hold = getattr(d, "hold", False)
+                    d = Display(d.track.id, d.laps, None, d.speed, d.grid, champ=d.champ)
+                    d.hold = hold
+                    d.prepare(renderer, _scale_for(size))
+                    paused = False
                 elif cmd["cmd"] == "next_round":
                     if champ is None:
                         from ..sim.championship import Championship

@@ -36,6 +36,7 @@
       <button class="btn ghost" data-a="faster" title="Double speed">+</button>
       <button class="btn" id="againsame" hidden title="Exactly the same race again">↻ Same race again</button>
       <button class="btn ghost" id="againnew" hidden title="Same venue and laps, a fresh race">↻ Race again here</button>
+      <button class="btn ghost" id="restartbtn" hidden title="Same venue, laps and grid: a fresh race from the start lights">⟲ Restart race</button>
       <button class="btn ghost" id="skipbtn" title="Race the rest flat out and go straight to the result (it still counts)">Skip to result ⏭</button>
     </div>
   </div>
@@ -76,6 +77,7 @@ function interval(s) {
 
 function render(s) {
   document.getElementById("skipbtn").hidden = !(s.phase === "racing" || s.phase === "grid");
+  document.getElementById("restartbtn").hidden = !(s.phase === "racing" || s.phase === "grid");
   last = s;
   if (!s.rows) return;
   const mode = s.mode || {};
@@ -156,6 +158,12 @@ document.getElementById("pausebtn").onclick = () => FZ.post("/api/control", { ac
 const raceAgain = seed => last && FZ.post("/api/race", { track: last.track.id, laps: last.laps, seed: seed ?? "", grid: last.grid || "quali" });
 document.getElementById("againsame").onclick = () => raceAgain(last.seed);
 document.getElementById("againnew").onclick = () => raceAgain(null);
+document.getElementById("restartbtn").onclick = () => {
+  const round = last && last.mode && last.mode.kind === "season";
+  if (window.confirm(round ? `Restart round ${last.mode.round} from the start lights? This race so far won't count.`
+                           : "Restart this race from the start lights?"))
+    FZ.post("/api/control", { action: "restart" });
+};
 document.getElementById("skipbtn").onclick = () => {
   if (window.confirm("Skip the rest of this race? It's still raced out in the background and the result counts."))
     FZ.post("/api/control", { action: "skip" });

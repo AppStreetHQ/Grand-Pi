@@ -31,6 +31,7 @@ class Runner:
         entries = champ.entries() if champ else default_entries()
         self.round_no = min(champ.done + 1, champ.total) if champ else 1
         self.race = Race(load_track(track), entries, laps=laps, seed=seed, grid=grid)
+        self.setup = (track, laps, grid)
         self.rewinder = Rewind()
         self.wait = LIGHTS_S
         self.paused = False
@@ -41,6 +42,9 @@ class Runner:
         c = cmd["cmd"]
         if c == "start":
             self.start(cmd["track"], cmd["laps"], cmd["seed"], cmd["grid"])
+        elif c == "restart" and self.race is not None and not (self.champ is not None and self.race.finished):
+            track, laps, grid = self.setup
+            self.start(track, laps, None, grid, champ=self.champ)
         elif c == "next_round":
             from ..sim.championship import Championship
             champ = Championship.load(self.hub.season)
