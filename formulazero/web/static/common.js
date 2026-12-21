@@ -33,3 +33,50 @@ const FZ = {
       `<a href="${h}" class="${h === active || (h === "/team" && active.startsWith("/team")) ? "on" : ""}">${t}</a>`).join("");
   },
 };
+
+// Lap chart: position (1 at the top) against lap, one line per driver in team colour (second team-mate
+// dashed). chart = {grid: [code...], laps: [[code...] per lap], out: {code: laps}}; meta = {code: {colour, team}};
+// total = laps in the race (the x axis spans the whole race so it fills in lap by lap).
+FZ.lapChart = function (el, chart, meta, total) {
+  const n = chart.grid.length, done = chart.laps.length;
+  total = Math.max(total || done, done, 1);
+  const W = Math.max(el.clientWidth || 800, 320), rowH = 20, top = 14, H = top * 2 + rowH * (n - 1);
+  const left = 46, right = 46, x = k => left + (W - left - right) * k / total, y = p => top + rowH * (p - 1);
+  const seen = {}, dash = {};
+  chart.grid.forEach(c => { const t = (meta[c] || {}).team; dash[c] = !!seen[t]; seen[t] = true; });
+  const pos = {};                                  // code -> [[lap, position]...]
+  chart.grid.forEach((c, i) => pos[c] = [[0, i + 1]]);
+  chart.laps.forEach((lap, k) => lap.forEach((c, i) => (pos[c] = pos[c] || []).push([k + 1, i + 1])));
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;font:11px var(--mono)">`;
+  const step = total > 40 ? 10 : total > 20 ? 5 : 1;
+  for (let k = 0; k <= total; k++) {
+    const on = k % step === 0 || k === total;
+    s += `<line x1="${x(k)}" x2="${x(k)}" y1="${top - 6}" y2="${H - top + 6}" stroke="${k <= done ? "#2c3150" : "#1f2337"}" stroke-width="${on ? 1 : 0.5}"/>`;
+  }
+  for (let p = 1; p <= n; p++) s += `<text x="${left - 30}" y="${y(p) + 4}" fill="#5a6080" text-anchor="end">${p}</text>`;
+  for (const c of chart.grid) {
+    const pts = pos[c], col = FZ.visible((meta[c] || {}).colour || "#888");
+    const d = pts.map(([k, p], i) => `${i ? "L" : "M"}${x(k).toFixed(1)},${y(p)}`).join("");
+    const last = pts[pts.length - 1], out = chart.out && c in chart.out;
+    s += `<g class="lc" data-c="${FZ.esc(c)}"><path d="${d}" fill="none" stroke="${col}" stroke-width="2.4"
+      stroke-dasharray="${dash[c] ? "6 4" : ""}" stroke-linejoin="round"/>
+      <path d="${d}" fill="none" stroke="transparent" stroke-width="10"/>
+      <text x="${left - 4}" y="${y(pts[0][1]) + 4}" fill="${col}" text-anchor="end" font-weight="700">${FZ.esc(c)}</text>
+      ${out ? `<text x="${x(last[0]) + 4}" y="${y(last[1]) + 4}" fill="#f05050">✕</text>`
+             : `<text x="${x(last[0]) + 5}" y="${y(last[1]) + 4}" fill="${col}" font-weight="700">${FZ.esc(c)}</text>`}</g>`;
+  }
+  for (let k = 0; k <= total; k += step) s += `<text x="${x(k)}" y="${H}" fill="#5a6080" text-anchor="middle">${k || "G"}</text>`;
+  el.innerHTML = s + "</svg>";
+  el.querySelectorAll(".lc").forEach(g => {
+    g.onmouseenter = () => el.querySelectorAll(".lc").forEach(o => o.style.opacity = o === g ? 1 : 0.15);
+    g.onmouseleave = () => el.querySelectorAll(".lc").forEach(o => o.style.opacity = 1);
+  });
+};
+
+// A team colour too dark to see on the dark page (e.g. a black livery) is lifted towards grey.
+FZ.visible = function (hex) {
+  const v = parseInt(hex.slice(1), 16), r = v >> 16, g = (v >> 8) & 255, b = v & 255;
+  if (0.2126 * r + 0.7152 * g + 0.0722 * b > 70) return hex;
+  const k = 0.55, mix = ch => Math.round(ch + (150 - ch) * k);
+  return `rgb(${mix(r)},${mix(g)},${mix(b)})`;
+};

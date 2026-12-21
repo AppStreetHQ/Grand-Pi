@@ -67,7 +67,7 @@ def snapshot(race: Race, phase: str, paused: bool = False, speed: float = 1.0, e
         track=dict(id=race.track.id, name=race.track.name,
                    safety=race.track.venue_text("SAFETY CAR").capitalize()),
         lap=race.leader_lap(), laps=race.laps, t=round(race.t, 1), seed=race.seed,
-        phase=phase, paused=paused, speed=speed, flag=flag, fastest=fl, rows=rows,
+        phase=phase, paused=paused, speed=speed, flag=flag, fastest=fl, rows=rows, chart=race.lap_chart(),
         events=[dict(t=e.t, kind=e.kind, text=e.text) for e in race.events[-12:]][::-1],
     )
     if extra:

@@ -46,6 +46,8 @@
         <tbody id="roundrows"></tbody>
       </table>
     </div>
+    <h2>Lap chart</h2>
+    <div class="panel" style="padding:10px 6px"><div id="lapchart"></div></div>
   </div>
 </main>
 <script>
@@ -109,6 +111,11 @@ function renderRound(n) {
       <td class="r num">${r.laps}</td><td class="r num ${r.fastest ? "best" : ""}">${FZ.lap(r.best_lap)}</td>
       <td class="r num"><b>${r.points || ""}</b></td></tr>`;
   }).join("");
+  const lc = document.getElementById("lapchart");
+  if (res.chart) {
+    const meta = Object.fromEntries(res.results.map(r => [r.code, { colour: (team[r.team] || {}).colour, team: r.team }]));
+    FZ.lapChart(lc, res.chart, meta, res.laps);
+  } else lc.innerHTML = '<div class="empty">No lap chart for this round (raced before lap charts were recorded).</div>';
   document.querySelectorAll(".cal .rnd").forEach(el => el.style.outline = Number(el.dataset.r) === n ? "2px solid #ffd23c55" : "");
 }
 

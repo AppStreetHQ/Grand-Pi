@@ -30,6 +30,8 @@ def test_snapshot_rows_and_sectors():
     assert len(s["rows"]) == 22 and s["rows"][0]["pos"] == 1
     assert all(len(r["sectors"]) == 3 for r in s["rows"])
     assert any(k for r in s["rows"] for k in r["sectors"])
+    ch = s["chart"]
+    assert len(ch["grid"]) == 22 and ch["laps"] and all(len(set(lap)) == len(lap) for lap in ch["laps"])
     json.dumps(s)
 
 

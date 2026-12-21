@@ -337,6 +337,7 @@ class Race:
         else:
             order = list(grid)
         self.grid_order = order
+        self.lap_cross: list[list[int]] = []   # lap chart: car numbers in the order they completed each lap
         g = track.grid
         self.cars: list[CarState] = []
         for pos, num in enumerate(order):
@@ -1179,6 +1180,9 @@ class Race:
         lap_t = tc - c.lap_start
         c.lap_start = tc
         c.laps += 1
+        while len(self.lap_cross) < c.laps:
+            self.lap_cross.append([])
+        self.lap_cross[c.laps - 1].append(c.number)
         c.last_lap = lap_t
         c.last_sectors = c.cur_sectors[:]
         c.cur_sectors = [None, None, None]
@@ -1317,6 +1321,22 @@ class Race:
             if r["fastest"] and r["points"]:
                 r["points"] += FL_POINT
         return rows
+
+    def lap_chart(self) -> dict:
+        """Position at the end of every lap, by driver code (the order cars crossed the line on that
+        lap), from the grid (lap 0). Only whole laps: a lap is shown once every car still running has
+        completed it or been lapped, so the chart grows one lap at a time."""
+        code = {c.number: c.code for c in self.cars}
+        lead = max((c.laps for c in self.cars), default=0)
+        done = len(self.lap_cross)
+        for c in self.cars:
+            if c.status == RUNNING and c.laps < lead:      # still to complete lap c.laps + 1
+                done = min(done, max(c.laps, lead - 1))
+        if self.finished:
+            done = len(self.lap_cross)
+        return dict(grid=[code[n] for n in self.grid_order],
+                    laps=[[code[n] for n in lap] for lap in self.lap_cross[:done]],
+                    out={c.code: c.laps for c in self.cars if c.status == DNF})
 
     def leader_lap(self) -> int:
         return min(self.laps, self.order()[0].laps + 1)

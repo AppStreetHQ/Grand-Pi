@@ -58,6 +58,8 @@
       </div>
     </div>
   </div>
+  <h2>Lap chart <span class="muted" style="text-transform:none;letter-spacing:0">· position at the end of each lap, updated as each lap is completed</span></h2>
+  <div class="panel" style="padding:10px 6px"><div id="lapchart"></div></div>
 </main>
 <script>
 FZ.nav("/live");
@@ -128,7 +130,19 @@ function render(s) {
   document.getElementById("events").innerHTML = s.events.length ? s.events.map(e =>
     `<li class="${e.kind}"><span class="t">${FZ.clock(e.t)}</span>${FZ.esc(e.text)}</li>`).join("")
     : '<li class="muted">Nothing yet.</li>';
+  drawChart(s);
 }
+
+let chartKey = "";
+function drawChart(s, force) {
+  if (!s.chart) return;
+  const key = `${s.seed}/${s.track.id}/${s.chart.laps.length}/${Object.keys(s.chart.out || {}).length}`;
+  if (key === chartKey && !force) return;            // only redraws when a lap is completed
+  chartKey = key;
+  const meta = Object.fromEntries(s.rows.map(r => [r.code, { colour: r.colour, team: r.team_id || r.team }]));
+  FZ.lapChart(document.getElementById("lapchart"), s.chart, meta, s.laps);
+}
+window.addEventListener("resize", () => last && drawChart(last, true));
 
 document.querySelectorAll("#gapmode button").forEach(b => {
   b.classList.toggle("on", b.dataset.m === gapMode);
