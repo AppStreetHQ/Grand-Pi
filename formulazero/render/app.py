@@ -68,6 +68,7 @@ DEV_RATE = 0.8         # ...and never faster than this across the track (half-wi
 CAR_HALF = (6.0, 3.4)  # a drawn car's body as a rectangle: half length, half width (world px)
 BACK_MAX_PX = 20.0     # most a car is drawn dropped back to clear the car ahead (world px)
 BACK_STEP_PX = 1.0
+SPIN_DRAW_S = 1.6      # a spinning car is drawn turning one full circle over this long (race s)
 CRAB_MAX = 0.3         # sideways on screen never more than this x forward speed (~17 degrees)
 BACK_FWD_SHARE = 0.4   # dropping back never takes more than this share of the car's forward speed
 BACK_LOOK_M = 120.0    # cars this far ahead (m, drawn) are checked
@@ -198,6 +199,8 @@ class Display:
         self.room_v: dict[int, float] = {}       # ...and how fast it's changing
         self.back: dict[int, float] = {}         # drawn drop-back behind a car ahead (world px, _make_queue)
         self.back_v: dict[int, float] = {}       # ...and how fast it's changing
+        self.spins: dict[int, float] = {}        # car -> race time it spun (drawn as a full 360)
+        self._spin_seen = 0
         self.drawn_s2: dict[int, float] = {}     # last drawn station, and forward speed on screen
         self.drawn_fwd: dict[int, float] = {}
         self.dev_drawn: dict = {}                # smoothed drawn offset from the racing line (_calm)
@@ -602,6 +605,11 @@ class Display:
             else:
                 hd = prev + ((want - prev + math.pi) % (2 * math.pi) - math.pi) * ease
             self.heading[key] = hd
+            t0 = self.spins.get(key)
+            if t0 is not None and 0.0 <= race.t - t0 < SPIN_DRAW_S:
+                # a spin: one full turn, quick at first and slowing as it scrubs off speed
+                u = (race.t - t0) / SPIN_DRAW_S
+                hd += 2 * math.pi * (1.0 - (1.0 - u) ** 2)
             return x, y, hd
 
         def car(tex, x, y, heading):
@@ -633,6 +641,12 @@ class Display:
         order = race.order()
         self._make_room(race, dt)
         self._make_queue(race, dt)
+        if self._spin_seen > len(race.events):              # rewound
+            self._spin_seen = 0
+        for e in race.events[self._spin_seen:]:
+            if e.kind == "spin" and e.cars:
+                self.spins[e.cars[0]] = e.t
+        self._spin_seen = len(race.events)
         poses = []
         ctl = race.control
         tr = self.track
