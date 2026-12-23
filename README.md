@@ -86,6 +86,15 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now formulazero
 ```
 
+So the web page has a plain address (`http://formulazero.local/`, port 80), allow ordinary programs to use
+port 80. This is a one-off step, and it works for the service and for running it by hand:
+
+```sh
+echo net.ipv4.ip_unprivileged_port_start=80 | sudo tee /etc/sysctl.d/99-formulazero.conf && sudo sysctl --system
+```
+
+Without it, the web page is on port 8080 only.
+
 This shows one-off races, one after another, at the Neon Strip circuit. To run the championship instead,
 round after round, swap `--loop` for `--season`:
 
@@ -99,12 +108,12 @@ For one-off races at another circuit, add `--track` and one of `neon-strip`, `gr
 
 ## The web page
 
-Open `http://formulazero.local:8080/` (use your own hostname) on a phone or laptop on the same network:
+Open `http://formulazero.local/` (use your own hostname; `http://formulazero.local:8080/` works too) on a phone or laptop on the same network:
 live timing, a view of the race, championship standings, a one-off race at any circuit, names for teams and
 drivers, and a pit wall for each team.
 
 **There is no login.** Anyone on your network can use these pages, so keep them on a home network and don't
-open port 8080 to the internet. Add `--no-web` to the service's `ExecStart` line to turn them off.
+open ports 80 or 8080 to the internet. Add `--no-web` to the service's `ExecStart` line to turn them off.
 
 ## Optional extras
 
@@ -134,7 +143,7 @@ echo '{"password": "your-password"}' > ~/.local/share/formulazero/hotspot.json
 ```
 
 The second file is what the TV shows, so the two passwords must match. Phones on the hotspot use
-`http://10.42.0.1:8080/`.
+`http://10.42.0.1/`.
 
 ## Updating
 

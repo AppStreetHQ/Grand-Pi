@@ -15,6 +15,7 @@ GET /api/wifi, /api/wifi/scan; POST /api/wifi {ssid, password, hidden, connect},
 """
 from __future__ import annotations
 
+import errno
 import json
 import queue
 import mimetypes
@@ -278,28 +279,65 @@ def make_handler(hub: Hub):
     return Handler
 
 
+PORT80_FIX = ("echo net.ipv4.ip_unprivileged_port_start=80 | sudo tee /etc/sysctl.d/99-formulazero.conf"
+              " && sudo sysctl --system")
+
+
+def address(port: int, host: str | None = None) -> str:
+    host = host or f"{socket.gethostname().removesuffix('.local')}.local"
+    return f"http://{host}/" if port == 80 else f"http://{host}:{port}/"
+
+
 class WebServer:
+    """The pages on one port, plus any other ports serving the same pages (e.g. 80 and 8080)."""
+
     def __init__(self, hub: Hub, port: int = 8080, host: str = "0.0.0.0"):
         self.hub = hub
         self.httpd = ThreadingHTTPServer((host, port), make_handler(hub))
         self.httpd.daemon_threads = True
         self.port = self.httpd.server_address[1]
-        self.thread = threading.Thread(target=self.httpd.serve_forever, name="fz-web", daemon=True)
+        self.also: list[ThreadingHTTPServer] = []
 
-    def start(self) -> "WebServer":
-        self.thread.start()
-        print(f"Web pages: http://{socket.gethostname()}:{self.port}/  (live timing, championship, start a race)",
-              flush=True)
+    def add_port(self, port: int, host: str = "0.0.0.0") -> bool:
+        try:
+            h = ThreadingHTTPServer((host, port), make_handler(self.hub))
+        except OSError:
+            return False
+        h.daemon_threads = True
+        self.also.append(h)
+        return True
+
+    def start(self, quiet: bool = False) -> "WebServer":
+        for h in [self.httpd] + self.also:
+            threading.Thread(target=h.serve_forever, name="fz-web", daemon=True).start()
+        if not quiet:
+            extra = "".join(f" (also :{h.server_address[1]})" for h in self.also)
+            print(f"Web pages: {address(self.port)}{extra}  (live timing, championship, start a race)", flush=True)
         return self
 
     def stop(self) -> None:
         self.hub.close()
-        self.httpd.shutdown()
-        self.httpd.server_close()
+        for h in [self.httpd] + self.also:
+            h.shutdown()
+            h.server_close()
 
 
-def start(hub: Hub, port: int) -> WebServer | None:
-    """Start the web pages in a background thread; a busy port only costs the pages, not the race."""
+def start(hub: Hub, port: int | None = None) -> WebServer | None:
+    """Start the web pages in a background thread; a busy port only costs the pages, not the race.
+    port None: the plain address on port 80, with 8080 as well (old bookmarks and QR codes); if 80
+    isn't allowed (an unprivileged user without the one-off sysctl, or a Mac), 8080 alone."""
+    if port is None:
+        try:
+            web = WebServer(hub, 80)
+        except OSError as e:
+            if e.errno in (errno.EADDRINUSE,):
+                print("Port 80 is in use by another program: web pages on port 8080 only.", flush=True)
+            else:
+                print(f"Port 80 needs permission: web pages on port 8080 only. For {address(80)} on a Pi, "
+                      f"run once: {PORT80_FIX}", flush=True)
+            return start(hub, 8080)
+        web.add_port(8080)
+        return web.start()
     try:
         return WebServer(hub, port).start()
     except OSError as e:

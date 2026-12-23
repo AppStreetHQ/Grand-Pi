@@ -89,11 +89,13 @@ class Runner:
         return snapshot(r, phase, self.paused, self.speed, dict(mode=mode))
 
 
-def run(port: int = 8080, track: str | None = None, laps=None, seed=None, speed: float = 1.0,
+def run(port: int | None = None, track: str | None = None, laps=None, seed=None, speed: float = 1.0,
         season: str = "season-1") -> int:
     hub = Hub()
     hub.season = season
-    web = server.WebServer(hub, port).start()
+    web = server.start(hub, port)
+    if web is None:
+        return 1
     runner = Runner(hub, speed)
     if track:
         runner.start(track, laps, seed)

@@ -30,7 +30,7 @@ ACTIONS=(
 # polkit 0.106 and later (Raspberry Pi OS Bookworm and Trixie): JavaScript rules
 mkdir -p /etc/polkit-1/rules.d
 {
-  echo "// FormulaZero: the Wi-Fi page on :8080 manages Wi-Fi as $FZ_USER (deploy/wifi-permissions.sh)"
+  echo "// FormulaZero: the Wi-Fi page manages Wi-Fi as $FZ_USER (deploy/wifi-permissions.sh)"
   echo "polkit.addRule(function(action, subject) {"
   printf '  var ids = ['
   printf '"%s", ' "${ACTIONS[@]}" | sed 's/, $//'
@@ -60,7 +60,7 @@ sleep 1
 
 if sudo -u "$FZ_USER" nmcli -t -f PERMISSION,VALUE general permissions \
      | grep -q '^org.freedesktop.NetworkManager.settings.modify.system:yes$'; then
-  echo "Done: $FZ_USER can now change Wi-Fi from the web page (http://$(hostname).local:8080/settings)."
+  echo "Done: $FZ_USER can now change Wi-Fi from the web page (http://$(hostname).local/settings)."
 else
   echo "The rule is in place, but NetworkManager still says no for $FZ_USER. Check: sudo -u $FZ_USER nmcli general permissions" >&2
   exit 1

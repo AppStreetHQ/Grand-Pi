@@ -4,7 +4,7 @@
     python -m formulazero batch [--track ID] [--races N] [--laps N] [--seed S]
     python -m formulazero season [status|next|run|reset] [--season season-1] [--laps N] [--seed S]
     python -m formulazero sound [--wav race.wav] [--track ID] [--seconds 60] [--skip SEC]   (grandstand sound, headless)
-    python -m formulazero web   [--port 8080] [--track ID] [--speed X]   (web pages, races headless)
+    python -m formulazero web   [--port N] [--track ID] [--speed X]   (web pages, races headless)
     python -m formulazero track check [ID ...]
     python -m formulazero track info  [ID ...]
 """
@@ -271,7 +271,7 @@ def cmd_display(args) -> int:
         return 0
     return app.run(args.track, laps=args.laps, seed=args.seed, speed=args.speed, fullscreen=args.fullscreen,
                    loop=args.loop, grid=args.grid, show_fps=args.fps, max_fps=args.max_fps,
-                   season=args.season, web_port=None if args.no_web else args.port,
+                   season=args.season, web_port=None if args.no_web else (args.port or 0),
                    sound=not args.no_sound, sound_device=args.sound_device,
                    sound_workers=args.sound_workers)
 
@@ -361,7 +361,8 @@ def main(argv: list[str] | None = None) -> int:
                      help="championship mode: race the season's rounds in order with standings (default season-1)")
     dsp.add_argument("--shots", default="", help="headless: comma-separated race times to screenshot")
     dsp.add_argument("--out", default=".", help="screenshot folder")
-    dsp.add_argument("--port", type=int, default=8080, help="web pages port (live timing, championship, start a race)")
+    dsp.add_argument("--port", type=int, default=None,
+                     help="web pages port (default: 80 and 8080, or 8080 alone if 80 isn't allowed)")
     dsp.add_argument("--no-web", action="store_true", help="don't serve the web pages")
     dsp.add_argument("--no-sound", action="store_true", help="no engine sound (M key mutes it while running)")
     dsp.add_argument("--sound-device", default=None, help="ALSA device for the sound (aplay -L lists them); default: HDMI on the Pi")
@@ -380,7 +381,7 @@ def main(argv: list[str] | None = None) -> int:
     snd.set_defaults(func=cmd_sound)
 
     wb = sub.add_parser("web", help="the web pages with races run headless (no screen needed)")
-    wb.add_argument("--port", type=int, default=8080)
+    wb.add_argument("--port", type=int, default=None, help="default: 80 and 8080, or 8080 alone")
     wb.add_argument("--track", default=None, help="start a race on this track straight away")
     wb.add_argument("--laps", type=int, default=DEFAULT_LAPS)
     wb.add_argument("--seed", type=int, default=None)

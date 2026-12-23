@@ -8,7 +8,7 @@ Details come from hotspot.json in the data folder (FZ_DATA / ~/.local/share/form
 new password doesn't need a code change; without it the defaults below are used. Reading the
 psk from NetworkManager would need root, so it is never read from there.
 
-    {"ssid": "FormulaZero", "password": "formulazero", "url": "http://10.42.0.1:8080/",
+    {"ssid": "FormulaZero", "password": "formulazero", "url": "http://10.42.0.1/",
      "connection": "FormulaZero-Hotspot", "address": "10.42.0.1", "device": "wlan0"}
 
 FZ_HOTSPOT=1 shows the panel anyway (for trying it on a Mac); FZ_HOTSPOT=0 never shows it.
@@ -23,8 +23,9 @@ import time
 
 from ..sim.entities import user_data_dir
 
-DEFAULTS = dict(ssid="FormulaZero", password="formulazero", url="http://10.42.0.1:8080/",
+DEFAULTS = dict(ssid="FormulaZero", password="formulazero", url="",
                 connection="FormulaZero-Hotspot", address="10.42.0.1", device="wlan0")
+WEB_PORT = 80        # set by the display to the port the web pages actually got (8080 if 80 wasn't allowed)
 POLL_S = 3.0
 
 
@@ -36,6 +37,9 @@ def config() -> dict:
             cfg.update({k: str(v) for k, v in data.items() if k in DEFAULTS and v})
     except (OSError, ValueError):
         pass
+    if not cfg["url"]:      # url left out: the hotspot address on whichever port the pages are on
+        port = "" if WEB_PORT == 80 else f":{WEB_PORT}"
+        cfg["url"] = f"http://{cfg['address']}{port}/"
     return cfg
 
 

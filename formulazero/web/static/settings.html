@@ -93,7 +93,7 @@ function renderJob(job) {
   const n = FZ.esc(job.ssid);
   if (job.state === "connecting") {
     el.innerHTML = `Joining <b>${n}</b>… If your phone was on the Pi's hotspot, it will drop off now: ` +
-      `switch your phone to <b>${n}</b> too, then open <b>http://formulazero.local:8080/settings</b>.`;
+      `switch your phone to <b>${n}</b> too, then open <b>http://formulazero.local${location.port ? ":" + location.port : ""}/settings</b>.`;
   } else if (job.state === "connected") {
     el.innerHTML = `The Pi is on <b>${n}</b>${job.ip ? ` at ${FZ.esc(job.ip)}` : ""}.`;
   } else {

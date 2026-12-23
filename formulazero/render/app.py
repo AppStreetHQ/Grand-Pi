@@ -941,7 +941,7 @@ def _scale_for(size: tuple[int, int]) -> float:
 
 def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, loop=False,
         grid="quali", show_fps=False, max_fps: int = FPS, season: str | None = None,
-        web_port: int | None = 8080, sound: bool = True, sound_device: str | None = None,
+        web_port: int | None = 0, sound: bool = True, sound_device: str | None = None,
         sound_workers: int | None = None) -> int:
     if os.environ.get("SDL_VIDEODRIVER") == "kmsdrm":
         # Pi Zero 2 W (vc4, Mesa): without these the frames never reach HDMI and the screen stays black
@@ -972,14 +972,17 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
     muted = False
     fps_font = Fonts().small
     hub = web = None
-    hotspot.MONITOR = hotspot.Monitor()
-    if web_port:
+    if web_port is not None:                     # 0: port 80 (plus 8080), or 8080 if 80 isn't allowed
         from ..web.hub import Hub
         from ..web import server
         hub = Hub()
         hub.season = season or "season-1"
+        web = server.start(hub, web_port or None)
+        if web is not None:
+            hotspot.WEB_PORT = web.port          # the address the TV's hotspot panel shows
+    hotspot.MONITOR = hotspot.Monitor()
+    if hub is not None:
         hub.visitor = hotspot.MONITOR.web_request
-        web = server.start(hub, web_port)
     link = None
     if sound:
         from ..audio.link import SoundLink

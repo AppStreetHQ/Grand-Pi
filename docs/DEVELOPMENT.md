@@ -60,7 +60,9 @@ the variation ones (`VARY`: team_timbre, team_ratios, shift_points, wander, lift
 can be set without editing: `FZ_SOUND_VARY="lifts=0,wander=0.5"` (display too) or `fz sound --vary ...`.
 
 ### Web pages
-The display also serves web pages on the LAN at port 8080 (on the Pi: `http://<hostname>.local:8080/`):
+The display also serves web pages on the LAN on port 80 and 8080 (on the Pi: `http://<hostname>.local/`).
+If port 80 isn't allowed (no `ip_unprivileged_port_start` sysctl, see the README, or a Mac) it logs that and
+uses 8080 alone; `--port N` serves on N only:
 - **Live timing**: the timing tower in the browser (gap/interval, last and best lap, sector blocks,
   fastest lap, race control messages), pushed about twice a second. Pause and speed buttons.
 - **Championship**: Drivers' and Constructors' standings, calendar and each round's results, and a
