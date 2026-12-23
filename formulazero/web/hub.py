@@ -63,11 +63,16 @@ def snapshot(race: Race, phase: str, paused: bool = False, speed: float = 1.0, e
     mode = race.control.mode
     flag = "chequered" if race.chequered else \
         "sc" if mode in (SC, SC_IN) else "vsc" if mode in (VSC, VSC_ENDING) else "green"
+    # the TV tower's track status: a square flag (green, yellow, chequered) + the neutralisation label
+    yellow = race.control.neutralised or "Y" in race.control.flags()
+    label = None
+    if race.control.neutralised and not race.chequered:
+        label = race.track.venue_text({"VSC": "VSC", "VSC ENDING": "VSC END", "SC": "SC", "SC IN": "SC IN"}[mode])
     snap = dict(
         track=dict(id=race.track.id, name=race.track.name,
                    safety=race.track.venue_text("SAFETY CAR").capitalize()),
         lap=race.leader_lap(), laps=race.laps, t=round(race.t, 1), seed=race.seed,
-        phase=phase, paused=paused, speed=speed, flag=flag, fastest=fl, rows=rows, chart=race.lap_chart(),
+        phase=phase, paused=paused, speed=speed, flag=flag, yellow=bool(yellow), flag_label=label, fastest=fl, rows=rows, chart=race.lap_chart(),
         events=[dict(t=e.t, kind=e.kind, text=e.text) for e in race.events[-12:]][::-1],
     )
     if extra:

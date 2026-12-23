@@ -250,10 +250,7 @@ function onLive(s) {
   document.getElementById("subtitle").textContent = mode.kind === "season" ? `${mode.season}, round ${mode.round} of ${mode.rounds}` : "One-off race";
   document.getElementById("lap").textContent = s.phase === "grid" ? `0/${s.laps}` : `${s.lap}/${s.laps}`;
   const flag = document.getElementById("flag");
-  const fl = s.phase === "grid" ? ["grid", "On the grid"] : s.flag === "chequered" ? ["chequered", "Chequered flag"]
-    : s.flag === "sc" ? ["sc", s.track.safety || "Safety car"] : s.flag === "vsc" ? ["sc", "Virtual " + (s.track.safety || "Safety car").toLowerCase()]
-    : ["green", "Green flag"];
-  flag.className = `pill ${fl[0]}`; flag.textContent = fl[1];
+  FZ.trackFlag(flag, s, s.phase === "grid" ? "ON THE GRID" : "");
   document.getElementById("paused").hidden = !s.paused;
   const iv = Math.floor(s.t / 60) % 2 === 1;      // gap / interval every 60 s, like the TV tower
   document.getElementById("rows").innerHTML = s.rows.map(r => `<tr class="${r.status === "out" ? "out" : ""}">

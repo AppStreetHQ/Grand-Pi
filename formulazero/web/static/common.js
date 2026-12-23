@@ -13,6 +13,13 @@ const FZ = {
     const v = interval ? r.interval : r.gap;
     return v == null ? "-" : `+${v.toFixed(3)}`;
   },
+  // track status as the TV tower shows it: square flag (green / yellow / chequered) + yellow SC/VSC label
+  trackFlag(el, s, note) {
+    const sq = s.flag === "chequered" ? "chequered" : s.yellow || s.flag_label ? "yellow" : "green";
+    const label = s.flag_label ? `<span class="tlabel">${FZ.esc(s.flag_label)}</span>` : "";
+    el.className = "tstatus";
+    el.innerHTML = (note ? `<span class="tnote">${FZ.esc(note)}</span>` : "") + label + `<span class="tflag ${sq}"></span>`;
+  },
   esc(s) {
     return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   },

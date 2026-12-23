@@ -89,11 +89,8 @@ function render(s) {
   document.getElementById("subtitle").innerHTML = `${what} · ${s.laps} laps · seed <span class="mono">${s.seed}</span>`;
   document.getElementById("lap").textContent = s.phase === "grid" ? `0/${s.laps}` : `${s.lap}/${s.laps}`;
   const flag = document.getElementById("flag");
-  const f = s.phase === "grid" ? ["grid", "On the grid"]
-    : s.phase === "standings" ? ["dim", "Standings on screen"]
-    : s.flag === "chequered" ? ["chequered", s.phase === "racing" ? "Chequered flag" : "Finished"]
-    : s.flag === "sc" ? ["sc", (s.track && s.track.safety) || "Safety car"] : s.flag === "vsc" ? ["sc", "Virtual " + ((s.track && s.track.safety) || "Safety car").toLowerCase()] : ["green", "Green flag"];
-  flag.className = `pill ${f[0]}`; flag.textContent = f[1];
+  FZ.trackFlag(flag, s, s.phase === "grid" ? "ON THE GRID" : s.phase === "standings" ? "STANDINGS ON SCREEN"
+    : s.flag === "chequered" && s.phase !== "racing" ? "FINISHED" : "");
   document.getElementById("paused").hidden = !s.paused;
   document.getElementById("pausebtn").textContent = s.paused ? "Resume" : "Pause";
   document.getElementById("speed").textContent = `x${s.speed}`;
