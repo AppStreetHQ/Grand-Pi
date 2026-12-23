@@ -18,6 +18,7 @@ STEPS = (120, 60, 30, 15, 8)   # metres between line points, coarse to fine
 ITERS = 300
 SWEEP_JOIN_M = 350.0   # same-way turns with apexes closer than this share one apex between them
 PIN_FROM_M = 30     # apexes are pinned from this grid step down (coarser grids can't place them)
+PIN_MIN_DEG = 30.0   # a bend turning less than this is a fast kink: no apex pin, the line just flows through it
 LIMIT = 0.95      # how far across (in half-widths) the line may go: to the kerb at an apex
 
 
@@ -45,6 +46,12 @@ def _solve(track: Track) -> list[float]:
     for _name, a, b, apex in track.corners():
         turn = sum((track.heading[(i + 1) % n] - track.heading[i % n] + math.pi) % (2 * math.pi) - math.pi
                    for i in range(a, b))
+        # how far the road turns through the whole bend: a shallow one (Fulmine T2) is taken
+        # flat on a near-straight line, not swung down to the kerb like a tight corner
+        whole = sum((track.heading[(i + 1) % n] - track.heading[i % n] + math.pi) % (2 * math.pi) - math.pi
+                    for i in range(a - 60, b + 60))
+        if abs(math.degrees(whole)) < PIN_MIN_DEG:
+            continue
         apexes.append((apex, 1.0 if turn > 0 else -1.0))   # + heading turns right: inside is +
     # two turns the same way close together (Moneyco T1-T2, Blaze Bay T3-T4) are one sweeping
     # arc: it touches the inside once, between them, instead of hugging the kerb from apex to apex

@@ -53,20 +53,28 @@ BEND_LEAD_M = 40.0     # the inside squeeze starts this far before a bend (and e
 BEND_SMOOTH_M = 30.0   # then is averaged over this much track either side
 # room: cars drawn side by side keep at least a car's width apart (Nige: "hard but fair"), except
 # right after real contact. Drawn offsets only; the sim (and the results) are untouched.
-ROOM_SEP = 1.3         # centre-to-centre across the track when alongside (half-widths; car 7.5 px = 1.07)
-TOUCH_SEP = 0.9        # cars in a real contact are drawn this close across (they touch)
-ROOM_ALONG = (9.0, 12.5)   # fully alongside closer than this along the track (world px), free once nose-to-tail (car 12.5)
+# cars on the map are drawn at 70% of their sprite: full size, a car covered ~60 m of track,
+# so a bunched train could only be drawn side by side or on top of each other; smaller, followers
+# keep the racing line one behind the other (Nige: realistic lines for followers)
+MAP_CAR = 0.7
+ROOM_SEP = 0.95        # centre-to-centre across the track when alongside (half-widths; car 5.25 px = 0.75)
+TOUCH_SEP = 0.65        # cars in a real contact are drawn this close across (they touch)
+ROOM_ALONG = (6.3, 8.75)   # fully alongside closer than this along the track (world px), free once nose-to-tail (car 8.75)
 ROOM_MAX = 0.9         # never pushed out wider than this (half-widths), unless already there
 ROOM_RATE = 0.6        # fastest a car moves over to make room (half-widths per second)
 ROOM_OMEGA = 2.5       # how briskly it eases over (spring rate, 1/s)
 ROOM_SHARE_M = 6.0     # closer than this in the sim (m, about a car) they're side by side and share the room
+ROOM_INLINE = 0.5      # cars closer than this across (half-widths) are one behind the other: they queue, not stagger
 ROOM_SWAP = 0.6        # a pair only swaps sides when the sim has them this far the other way round (half-widths)
 ROOM_FORGET_S = 3.0    # ...and remembers which side each held this long after they part
 ROOM_CONTACT_S = 3.0   # pairs in contact are left to touch for this long (the picture meets ~1 s after the sim)
 DEV_TAU_S = 1.0        # drawn moves off the racing line are smoothed over this long (s)
 DEV_RATE = 0.8         # ...and never faster than this across the track (half-widths per second)
-CAR_HALF = (6.0, 3.4)  # a drawn car's body as a rectangle: half length, half width (world px)
-BACK_MAX_PX = 20.0     # most a car is drawn dropped back to clear the car ahead (world px)
+CAR_HALF = (4.2, 2.4)  # a drawn car's body as a rectangle: half length, half width (world px)
+ON_EDGE = 1.0          # a car on the road is drawn no further across than this (half-widths)...
+OFF_EDGE = 1.2         # ...and one sliding off no further than this, short of the spectators
+EDGE_RATE = 0.3        # the limit closes back in at this rate as it rejoins (half-widths per second)
+BACK_MAX_PX = 30.0     # most a car is drawn dropped back to clear the car ahead (world px)
 BACK_STEP_PX = 1.0
 SPIN_DRAW_S = 1.6      # a spinning car is drawn turning one full circle over this long (race s)
 CRAB_MAX = 0.3         # sideways on screen never more than this x forward speed (~17 degrees)
@@ -195,6 +203,7 @@ class Display:
         self.finished_at = None
         self.parked: dict[int, tuple[float, float, float]] = {}
         self.heading: dict[int, float] = {}      # smoothed drawn heading per car
+        self.edges: dict = {}                    # how far across each car may be drawn (pose)
         self.room: dict[int, float] = {}         # eased sideways offset making room (_make_room)
         self.room_v: dict[int, float] = {}       # ...and how fast it's changing
         self.back: dict[int, float] = {}         # drawn drop-back behind a car ahead (world px, _make_queue)
@@ -398,11 +407,14 @@ class Display:
                 gap = (base[b][0] - base[a][0]) % L
                 if gap * self.proj.ppm >= ROOM_ALONG[1]:
                     break
+                hit = frozenset((a, b)) in touched
+                if not hit and abs(base[b][2] - base[a][2]) < ROOM_INLINE:
+                    continue        # one behind the other on the same line: it queues (_make_queue)
                 f = min(1.0, (ROOM_ALONG[1] - gap * self.proj.ppm) / (ROOM_ALONG[1] - ROOM_ALONG[0]))
                 # the car behind gives room (it's the one that has to avoid): the car ahead keeps
                 # its line, unless the two are truly side by side, when they share the space
                 lead_share = 0.5 * max(0.0, 1.0 - gap / ROOM_SHARE_M)
-                pairs.append((a, b, f, frozenset((a, b)) in touched, lead_share))
+                pairs.append((a, b, f, hit, lead_share))
         # which side of each other a pair runs: kept (sticky) unless the sim really has them the
         # other way round, so columns of cars don't swap over and back
         sides = {}
@@ -577,7 +589,7 @@ class Display:
         self.drawn_at = now_real
         ease = 1.0 - math.exp(-dt / HEADING_TAU_S)
 
-        def pose(key, s, lateral, dev_rate, v):
+        def pose(key, s, lateral, dev_rate, v, edge=ON_EDGE):
             """Position, and heading along the car's actual path: the racing line's curve plus
             any move across the track, eased a little so it flows and never flickers."""
             dev = self._calm(key, lateral - race.line_at(s), dt)
@@ -594,7 +606,12 @@ class Display:
             s2, lat = self.place(s, dev)
             sa, la = self.place(s - PATH_DS, dev - slope * PATH_DS)
             sb, lb = self.place(s + PATH_DS, dev + slope * PATH_DS)
-            lat, la, lb = lat + room, la + room, lb + room
+            # never drawn off the road (or, sliding off, over the spectators); the limit eases
+            # back in as a car rejoins, so it never snaps across
+            e = self.edges.get(key, edge)
+            e = edge if edge >= e else max(edge, e - EDGE_RATE * dt)
+            self.edges[key] = e
+            lat, la, lb = (max(-e, min(e, q + room)) for q in (lat, la, lb))
             s2, sa, sb = s2 - back, sa - back, sb - back
             x, y, hd_c = self.proj.at(s2, lat)
             along = ((sb - sa) % self.track.length) * self.proj.ppm
@@ -613,7 +630,7 @@ class Display:
             return x, y, hd
 
         def car(tex, x, y, heading):
-            w, h = tex.width, tex.height
+            w, h = tex.width * MAP_CAR, tex.height * MAP_CAR
             tex.draw(dstrect=pygame.FRect(ox + x * k - w / 2, oy + y * k - h / 2, w, h),
                      angle=math.degrees(heading), origin=(w / 2, h / 2))
 
@@ -662,7 +679,8 @@ class Display:
                     continue   # no pit lane drawn in v1: the car is simply away from the track
                 if self.deck_tex and under(c.s) != below:
                     continue
-                x, y, hd = pose(c.number, c.s, c.lateral, c.dev_rate, c.v)
+                x, y, hd = pose(c.number, c.s, c.lateral, c.dev_rate, c.v,
+                                OFF_EDGE if c.off else ON_EDGE)
                 car(self.car_tex[c.number], x, y, hd)
                 poses.append((c.number, x, y, hd))
                 if view:
@@ -692,7 +710,7 @@ class Display:
             vbursts.append([round(bx, 1), round(by, 1), round((race.t - bt) / BURST_S, 2)])
         if view:
             self.view_frame = dict(t=round(now_real, 3), cars=vcars, parked=vparked, flags=vflags,
-                                   lead=vlead, bursts=vbursts, track=TRACK_W, w=W, h=H,
+                                   lead=vlead, bursts=vbursts, track=TRACK_W, mapcar=MAP_CAR, w=W, h=H,
                                    **getattr(self, "view_text", {}))
         rt = inc.replay_time(now_real) if self._replay_ready() else None
         if rt is not None:

@@ -89,6 +89,8 @@ LAT_GAIN, LAT_ACC = 3.0, 5.0   # steering: 1/s towards the target, half-widths/s
 WEAVE_DEV, WEAVE_HZ = 0.40, 0.5  # tyre-warming weave under SC/VSC: size, frequency
 WEAVE_EVERY_S, WEAVE_FOR_S = 14.0, 6.0   # each car weaves for this long in every so often
 WEAVE_CURV = 1 / 250           # only where the track is fairly straight
+BEND_CURV = 1 / 150            # a bend, where a follower not making a move takes the racing line...
+BEND_LEAD_M, BEND_EXIT_M = 40.0, 30.0   # ...from this far before it to this far after it
 LANE_HOLD_MAX_S = 25.0         # race time by which everyone has left their grid lane
 OFF_SLIDE = 0.35               # sideways metres per metre travelled for a car sliding off
 SLIDE_MAX = 0.20               # sideways metres per metre travelled at most (~11 degrees)
@@ -292,6 +294,7 @@ class CarState:
     dev_until: float = -1.0
     dev_abs: bool = False          # dev_target is a fixed lateral, not an offset from the line
     hold_line: bool = False        # ...or at least that far towards its side, else the racing line
+    trailing: bool = False         # the offset is only following (tucked in / pulled out), no move on
     lane: float | None = None      # grid lane held off the start until there's room to merge
     dev_rate: float = 0.0          # how fast it is moving across (half-widths/s), for drawing
     started: bool = False
@@ -381,7 +384,15 @@ class Race:
         self._zone_time = [sum(1.0 / max(ref[i % n], 1.0) for i in range(z.brake_i, z.brake_i + (z.apex_i - z.brake_i) % n + 1))
                            for z in self.zones]
         self.zone_stats = [[0, 0] for _ in self.zones]
-        self._brake_pts = sorted(z.brake_i * DS for z in self.zones)   # for followers' pull-out   # per zone: [attempts, successful moves]
+        self._brake_pts = sorted(z.brake_i * DS for z in self.zones)   # for followers' pull-out
+        n = len(track.curvature)
+        sharp = [abs(k) > BEND_CURV for k in track.curvature]
+        lead, tail = int(BEND_LEAD_M / DS), int(BEND_EXIT_M / DS)
+        self._bend = [False] * n               # in or just before/after a bend
+        for i, b in enumerate(sharp):
+            if b:
+                for j in range(i - tail, i + lead + 1):
+                    self._bend[j % n] = True   # per zone: [attempts, successful moves]
         self._move_zone: dict[tuple[int, int], int] = {}
         self.exec_stats: dict[str, int] = {}
         self.control = RaceControl(self)
@@ -748,7 +759,7 @@ class Race:
             o.error_factor = 0.7                        # avoiding action costs a little time
             side = -1.0 if h.lateral > o.lateral else 1.0  # swerve away from where h ended up
             o.dev_target = max(-0.9, min(0.9, o.lateral + side * AVOID_DEV)) - self._line_at(o.s)
-            o.dev_abs = False
+            o.dev_abs, o.trailing = False, False
             o.dev_until = self.t + 1.2
 
     def _inside(self, zi: int) -> float:
@@ -760,7 +771,7 @@ class Race:
         racing line where that's further over (so a car on the inside still takes the apex
         and runs out wide on the exit, rather than holding one line round the corner)."""
         c.dev_target, c.dev_abs, c.dev_until = max(-LAT_MAX, min(LAT_MAX, lateral)), True, until
-        c.hold_line = True
+        c.hold_line, c.trailing = True, False
 
     def _begin_pass(self, c: CarState, a: CarState, dist: float | None = None,
                     zi: int | None = None, outside: bool = False) -> None:
@@ -787,8 +798,9 @@ class Race:
         side = 1.0 if a.lateral <= 0 else -1.0
         want = max(-0.85, min(0.85, a.lateral + side * PASS_SIDE))
         c.dev_target, c.dev_abs, c.dev_until = want - self._line_at(c.s), False, self.t + PASS_TIME_S
+        c.trailing = False
         if not a.off:
-            a.dev_target, a.dev_abs = a.lateral - self._line_at(a.s) - side * 0.15, False
+            a.dev_target, a.dev_abs, a.trailing = a.lateral - self._line_at(a.s) - side * 0.15, False, False
             a.dev_until = self.t + PASS_TIME_S
 
     def _to_brake(self, s: float) -> float:
@@ -824,7 +836,12 @@ class Race:
             return
         line0 = self._line_at(s0)
         dev = c.lateral - line0
-        if self.t >= c.dev_until and c.ahead and (c.ahead[1] < PEEK_S or
+        bend = self._bend[self.track.idx(s1 % self.track.length)]
+        if bend and c.trailing:
+            # into a bend with no move on: back onto the racing line behind the car ahead
+            # (it queues behind on the map rather than running a parallel line round the apex)
+            c.dev_until, c.trailing = self.t, False
+        if not bend and self.t >= c.dev_until and c.ahead and (c.ahead[1] < PEEK_S or
                                                    c.ahead[1] * max(c.v, 1.0) < self._overlap_m):
             # right behind someone (or close enough that the cars would overlap on the map):
             # pull out alongside its gearbox, towards the inside of the next corner unless the
@@ -834,7 +851,7 @@ class Race:
                 # a long way to the next braking point: tucked in right behind, in the tow
                 # (the picture drops it back a little so the two don't overlap on the map)
                 c.dev_target = a.lateral - line0
-                c.dev_until, c.dev_abs = self.t + TUCK_HOLD_S, False
+                c.dev_until, c.dev_abs, c.trailing = self.t + TUCK_HOLD_S, False, True
             else:
                 # the braking point is coming (or it's a short run): pull out of the tow,
                 # offset to the outside of the next corner (not a dive up the inside)
@@ -845,7 +862,7 @@ class Race:
                 c.dev_target = want - line0
                 if abs(c.dev_target) < PEEK_DEV:
                     c.dev_target = PEEK_DEV * side
-                c.dev_until, c.dev_abs = self.t + PEEK_HOLD_S, False
+                c.dev_until, c.dev_abs, c.trailing = self.t + PEEK_HOLD_S, False, True
         target = c.dev_target if self.t < c.dev_until else 0.0
         if c.dev_abs and self.t < c.dev_until:
             line1 = self._line_at(s1)

@@ -171,7 +171,7 @@ function draw() {
     const w = sz[0] / A.k * s * mult, h = sz[1] / A.k * s * mult;
     ctx.save(); ctx.translate(px, py); ctx.rotate(hd); ctx.drawImage(im, -w / 2, -h / 2, w, h); ctx.restore();
   };
-  const sprite = (name, x, y, hd) => spriteAt(name, x * s, y * s, hd, 1);
+  const sprite = (name, x, y, hd) => spriteAt(name, x * s, y * s, hd, f0.mapcar || 1);
   const burst = (px, py, age, mult) => {
     const r = (3 + 6 * Math.min(1, age * 4)) * s * mult;
     ctx.globalAlpha = Math.max(0, 1 - Math.max(0, age - 0.5) * 2);
