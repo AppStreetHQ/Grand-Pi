@@ -162,7 +162,14 @@ After editing the service file, run `sudo systemctl daemon-reload && sudo system
 ## More
 
 - [Running it on a Mac or Linux computer, command-line options, tuning and how the simulation works](docs/DEVELOPMENT.md)
-- The fonts in `assets/fonts` (Inter, JetBrains Mono and Silkscreen) are under the SIL Open Font License, included beside them
+
+## Licence
+
+Copyright (C) 2026 AppStreetHQ. FormulaZero is free software under the [GNU General Public License, version 3](LICENSE):
+you can use, change and share it, and if you distribute your own version, its source must be available under the
+same licence. It comes with no warranty.
+
+The fonts in `assets/fonts` (Inter, JetBrains Mono and Silkscreen) are under the SIL Open Font License, included beside them.
 
 FormulaZero is an independent project with invented teams, drivers and circuits. It is not associated with
 Formula 1 or any racing series, team or circuit.
