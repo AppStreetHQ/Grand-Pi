@@ -342,9 +342,11 @@ class Hud:
         if sky != "dry" and not race.finished:
             label = {"rain": "RAIN", "wet": "WET", "drying": "DRYING"}[sky]
             w = c.size("bold", label) + 6
-            c.rect(RAIN if sky == "rain" else WETC, (X + 74, 13, w, 8.5), radius=1)
-            c.text("bold", label, (255, 255, 255), (X + 77, 0), mid=17.2)
-        c.text("small", mode, (150, 150, 190), (X + pw - 5, 0), right=True, mid=19)
+            c.rect(RAIN if sky == "rain" else WETC, (X + pw - 4 - w, 14, w, 8.5), radius=1)
+            c.text("bold", label, (255, 255, 255), (X + pw - 1 - w, 0), mid=18.2)
+        # gaps or intervals? The leader's row says (LEADER / INTERVAL), except while it's in the pits
+        if rows and rows[0].get("pit"):
+            c.text("small", mode, (150, 150, 190), (X + 58, 0), mid=5.5)
         c.line((50, 52, 80), (X + 4, 24), (X + pw - 4, 24))
         y0, rh = 27, 10
         # helmet dot and damage marker sit in fixed columns after the widest code in the field,
