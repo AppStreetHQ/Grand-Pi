@@ -29,13 +29,13 @@ class ShowerTests(unittest.TestCase):
         a, b = (Weather.roll(1.0, "airfield:7", 20, 80.0) for _ in range(2))
         self.assertEqual(vars(a), vars(b))
 
-    def test_track_soaks_then_dries_in_one_to_two_laps(self):
+    def test_track_soaks_then_dries_in_up_to_about_two_laps(self):
         for s in range(200):
             w = Weather.roll(1.0, f"airfield:{s}", 20, 80.0)
             self.assertEqual(w.wetness(w.start), 0.0)
             self.assertAlmostEqual(w.wetness(w.stop), w.heavy)
             self.assertEqual(w.wetness(w.dry_at), 0.0)
-            self.assertTrue(0.8 <= (w.dry_at - w.stop) / 80.0 <= 2.2)
+            self.assertTrue(0.6 <= (w.dry_at - w.stop) / 80.0 <= 2.4)
 
     def test_short_showers_that_can_run_to_the_flag(self):
         lasts, late = [], 0
@@ -46,6 +46,13 @@ class ShowerTests(unittest.TestCase):
         self.assertTrue(all(1.99 <= n <= 4.01 for n in lasts))
         self.assertTrue(0.05 < sum(n > 3.01 for n in lasts) / 2000 < 0.15)
         self.assertGreater(late / 2000, 0.2)
+
+    def test_pit_walls_guess_how_fast_it_dries(self):
+        w = shower()                                      # stops at 560, soaked to 0.9
+        quick, slow = (w.expect(570.0, 620.0, 0.0, 60.0, d) for d in (60.0, 200.0))
+        self.assertLess(quick, slow)                      # hunches differ just after the rain...
+        quick, slow = (w.expect(640.0, 650.0, 0.0, 60.0, d) for d in (60.0, 200.0))
+        self.assertAlmostEqual(quick, slow, delta=0.06)   # ...and agree once most of it has gone
 
     def test_forecast_hints_but_is_sometimes_wrong(self):
         lap, seen, wet, scares, dry = 80.0, 0, 0, 0, 0
@@ -102,6 +109,33 @@ class WetRaceTests(unittest.TestCase):
             speed[k], wobble[k] = r._target(c, slowest), r._sigma(c, "normal")[1]
         self.assertLess(speed["slick"], 0.9 * speed["wet"])
         self.assertGreater(wobble["slick"], 2 * wobble["wet"])
+
+    def test_cars_short_of_the_pit_entry_dive_in(self):
+        r = field()
+        r.weather = None
+        L, entry = r.track.length, r.track.length - r._lane_m
+        r.run(until=330.0)
+        while not 0.0 < entry - r.order()[10].s % L < 15.0:    # rain, with a car just short of the entry
+            r.step()
+        r.weather = shower(r.t, r.t + 300.0)
+        last = r.order()[10]
+        lap = last.laps + 1
+        r.run(until=r.t + 5.0)
+        self.assertEqual(last.stop_laps[-1:], [(lap, "wet")])
+
+    def test_safety_car_pace_is_the_same_wet_or_dry(self):
+        def pace(wet):
+            r = field(weather=shower(100.0, 900.0) if wet else False)
+            r._weather_call = lambda c: None                   # slicks, soaked track
+            r.run(until=300.0)
+            r.control._set("SC", 0.0)
+            r.run(until=310.0)
+            a, t = r.order()[0], r.t
+            s = a.s
+            r.run(until=t + 60.0)
+            self.assertTrue(r.control.neutralised)
+            return a.s - s
+        self.assertAlmostEqual(pace(True) / pace(False), 1.0, delta=0.06)
 
     def test_wets_are_ruined_by_a_dry_track(self):
         r = field(weather=False)

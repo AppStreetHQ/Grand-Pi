@@ -195,6 +195,9 @@ WET_SIGMA = 2.2                # wobble added at the corners on slicks on a soak
                                # the others): the slides, offs and spins come out of that
 WET_SNAP = 0.65                # ...and how much sooner a slide there turns into a spin
 RAIN_GUESS = (0.06, 0.22)      # how long each pit wall reckons a shower lasts (share of the race):
+SOAK_GUESS = (0.2, 1.5)        # laps each car's pit wall reckons a track takes to get soaked...
+DRY_GUESS = (0.2, 2.0)         # ...and to dry again: its own hunch, then what it sees happening
+WET_READ = (0.4, 1.4)          # how wet each car's pit wall reckons the track is, x how wet it really is
 RAIN_RADAR = 0.5               # ...its own hunch in that range, this much corrected by the radar
 WET_REACH_M = 1100.0           # a car sliding on the water carries on this far x its overshoot (x SLIDE)
                                # and takes with it whoever is just ahead
@@ -497,7 +500,10 @@ class Race:
         v = c.profile[i] * c.pace * c.form
         fuel = max(0.0, FUEL_START_KG * (1 - c.laps / self.laps))
         v *= 1.0 - FUEL_PACE_PER_KG * (fuel - FUEL_START_KG / 2)
-        if self.wet:
+        if self.weather and self.control.neutralised:
+            v *= 1.0 - tyre_loss(c.tyre)       # Safety Car pace is the same wet or dry: well inside what
+                                               # wets can do, and slicks are nursed along with the queue
+        elif self.wet:
             v *= 1.0 - tyre_loss(c.tyre) - self._wet_loss(c) * speed_share(c.profile[i])
         else:
             v *= 1.0 - tyre_loss(c.tyre) - COMPOUNDS[c.compound][0]
@@ -1385,7 +1391,7 @@ class Race:
         return dry + (WET_WEAR[compound] - dry) * wet if wet else dry
 
     def _traction(self, c: CarState) -> float:
-        return (1.0 - self._grip_loss(c.compound)) ** 2 if self.wet else 1.0
+        return (1.0 - self._grip_loss(c.compound)) ** 2 if self.wet and not self.control.neutralised else 1.0
 
     def _weather_on(self, c: CarState) -> bool:
         """Is this car's next stop about the weather (rather than plain tyre wear)?"""
@@ -1405,11 +1411,15 @@ class Race:
         hunch = lo + (hi - lo) * (zlib.crc32(f"rain:{team}:{self.seed}".encode()) % 1000) / 999.0
         left = max(0.0, W.stop - self.t)
         guess = RAIN_RADAR * left + (1.0 - RAIN_RADAR) * max(0.3 * lap_t, hunch * lap_t - (self.t - W.start))
-        wets = [W.forecast(self.t, self.t + (0.8 + a) * lap_t, guess) for a in range(n)]
+        def hunch_of(what: str, lo: float, hi: float) -> float:     # this car's pit wall's, on the day
+            return lo + (hi - lo) * (zlib.crc32(f"{what}:{c.number}:{self.seed}".encode()) % 1000) / 999.0
+
+        soak, dry, read = hunch_of("soak", *SOAK_GUESS) * lap_t, hunch_of("dry", *DRY_GUESS) * lap_t, hunch_of("read", *WET_READ)
+        # halfway round each lap to come, from here
+        wets = [min(1.0, read * W.expect(self.t, self.t + (0.8 + a) * lap_t, guess, soak, dry)) for a in range(n)]
         rate = c.tyre_rate / TYRE_LIFE_LAPS
         # nerve: this team's on the day, and how racy the driver is
-        day = (zlib.crc32(f"nerve:{c.number}:{self.seed}".encode()) % 1000) / 999.0
-        nerve = 0.65 * day + 0.35 * c.entry.driver.raciness
+        nerve = 0.65 * hunch_of("nerve", 0.0, 1.0) + 0.35 * c.entry.driver.raciness
         risk = RISK_S[1] + (RISK_S[0] - RISK_S[1]) * nerve
 
         def lap_cost(k: str, w: float, tyre: float) -> float:

@@ -6,8 +6,10 @@ replays with the same weather and dry races are untouched. After that nothing is
 track costs grip (compound by compound, see grip_loss), and the slower laps, slides, spins and pit
 calls all follow from that.
 
-Wetness runs from 0 (dry) to 1 (soaked). It builds up over most of a lap once the rain starts and
-dries out evenly over one to two laps once it stops.
+Wetness runs from 0 (dry) to 1 (soaked). It builds up over about a lap once the rain starts and
+dries out over up to about two laps once it stops: how fast, and whether it goes quickly at first or
+hangs about, differs each time. The pit walls don't know: they see how wet it is now and guess the
+rest (see expect), so when to change tyres is a gamble.
 """
 from __future__ import annotations
 
@@ -21,8 +23,9 @@ LASTS = (0.10, 0.15)          # ...and lasts this share of the laps (2 or 3 of 2
 LONG_P, LONG = 0.10, 0.20     # ...or, very occasionally, this much (4 of 20)...
 MIN_LAPS = 2.0                # ...but at least this many laps
 HEAVY = (0.80, 1.00)          # wetness it builds up to
-SOAK_LAPS = 0.45              # laps for the track to get that wet
-DRY_LAPS = (1.0, 2.0)         # laps for it to dry once the rain stops
+SOAK_LAPS = (0.35, 0.90)      # laps for the track to get that wet
+DRY_LAPS = (0.8, 2.2)         # laps for a soaked one to dry once the rain stops
+DRY_CURVE = (0.6, 1.8)        # below 1 it stays wet, then goes all at once; above, a damp patch lingers
 FADE_S = 8.0                  # the rain itself comes on and dies away over this long
 DAMP = 0.02                   # below this the track counts as dry
 
@@ -54,9 +57,10 @@ def speed_share(v: float) -> float:
 class Weather:
     """One shower. Times are race seconds."""
 
-    def __init__(self, start: float, stop: float, heavy: float, soak_s: float, dry_s: float):
+    def __init__(self, start: float, stop: float, heavy: float, soak_s: float, dry_s: float,
+                 curve: float = 1.0):
         self.start, self.stop = start, stop
-        self.heavy, self.soak_s, self.dry_s = heavy, soak_s, dry_s
+        self.heavy, self.soak_s, self.dry_s, self.curve = heavy, soak_s, dry_s, curve
         self.peak = heavy * min(1.0, (stop - start) / soak_s)   # as wet as it got when the rain stopped
         self.dry_at = stop + dry_s * self.peak
 
@@ -73,8 +77,9 @@ class Weather:
             share = LONG
         lasts = max(MIN_LAPS, share * laps) * lap_s
         # laps are slower in the wet, so a little longer in seconds
-        return cls(start, start + lasts * 1.1, rng.uniform(*HEAVY), SOAK_LAPS * lap_s,
-                   rng.uniform(*DRY_LAPS) * lap_s * 1.05)
+        heavy, dry_s = rng.uniform(*HEAVY), rng.uniform(*DRY_LAPS) * lap_s * 1.05
+        return cls(start, start + lasts * 1.1, heavy, rng.uniform(*SOAK_LAPS) * lap_s, dry_s,
+                   rng.uniform(*DRY_CURVE))
 
     def raining(self, t: float) -> bool:
         return self.start <= t < self.stop
@@ -89,17 +94,25 @@ class Weather:
             return 0.0
         if t < self.stop:
             return self.heavy * min(1.0, (t - self.start) / self.soak_s)
-        return max(0.0, self.peak - (t - self.stop) / self.dry_s)
+        return self.peak * (1.0 - (t - self.stop) / (self.dry_at - self.stop)) ** self.curve
 
-    def forecast(self, now: float, at: float, guess_left: float) -> float:
-        """Wetness a pit wall expects at time `at`, thinking the rain has guess_left s to go."""
-        if now >= self.stop:
-            return self.wetness(at)               # it has stopped: they can see how fast it's drying
+    def expect(self, now: float, at: float, rain_s: float, soak_s: float, dry_s: float) -> float:
+        """Wetness a pit wall expects at time `at`. It sees how wet the track is now; the rest is its
+        own reckoning: rain_s more of rain, soak_s for a track to get soaked and dry_s to dry."""
+        w = self.wetness(now)
         if now < self.start:
             return 0.0
-        stop = now + guess_left
-        up = lambda t: self.heavy * min(1.0, (t - self.start) / self.soak_s)
-        return up(at) if at <= stop else max(0.0, up(stop) - (at - stop) / self.dry_s)
+        if now < self.stop:
+            up = min(max(w, 0.9), w + min(at - now, rain_s) / soak_s)
+            return max(0.0, up - max(0.0, at - now - rain_s) / dry_s)
+        if w <= 0.0:
+            return 0.0
+        # the more of it has dried, the more they go by how long that took
+        gone, took = 1.0 - w / self.peak, now - self.stop
+        left = dry_s * w                                                 # by their hunch...
+        if gone > 0.05:
+            left += gone * (took * (1.0 - gone) / gone - left)           # ...and at the pace so far
+        return w * max(0.0, 1.0 - (at - now) / max(1.0, left))
 
     def state(self, t: float) -> str:
         """'dry', 'rain' (falling), 'wet' (stopped, still soaked) or 'drying'."""
