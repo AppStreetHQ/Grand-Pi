@@ -60,6 +60,9 @@ class Track:
     # the venue's own words in commentary, radio and HUD, e.g. the Moon's
     # {"SAFETY CAR": "SAFETY BUGGY", "CAR": "BUGGY", "CARS": "BUGGIES", "SC": "SB", "VSC": "VSB"}
     words: dict = field(default_factory=dict)
+    # per-venue racing tune: {"gap": share of a drawn car's length kept in slow corners,
+    # "attempt": x how often followers have a go} (so each venue keeps its overtaking)
+    racing: dict = field(default_factory=dict)
     # derived
     xs: list[float] = field(default_factory=list, repr=False)
     ys: list[float] = field(default_factory=list, repr=False)
@@ -102,6 +105,7 @@ class Track:
             default_laps=d.get("default_laps", 50), render=d.get("render", {}),
             vibe=d.get("vibe", {}), pit_lane=d.get("pit_lane"), bridge=g.get("bridge"),
             gravity=g.get("gravity", 1.0), air=g.get("air", 1.0), words=d.get("words", {}),
+            racing=d.get("racing", {}),
         )
         t.digest = hashlib.sha1(raw).hexdigest()[:16]
         t._build()

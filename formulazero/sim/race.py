@@ -73,6 +73,12 @@ STUCK_P = 0.15                 # chance a wheel nut sticks...
 STUCK_S = (2.5, 6.5)           # ...and the time it costs
 MIN_GAP_M = 12.0                # closest a car can follow without being alongside (m, at low speed)
 MIN_GAP_S = 0.45               # ...and in time at speed
+# ...and never closer than most of a car as the map draws it (8.75 px, the render's MAP_CAR 0.7):
+# drawn cars are far longer than real ones (53 m at Fulmine), so a pack squeezed to 12 m apart in a
+# slow chicane could only be drawn on top of itself (Nige: "T6 to T9 are still a nonsense")
+DRAWN_CAR_PX, FOOT_SHARE = 8.75, 0.7
+HELD_MAX_S = 3.0
+CATCH_V = 6.0                  # ...the ground that costs is made up again once there's room (m/s extra)
 DIRTY_AIR_S = 1.0              # following closer than this costs corner speed
 DIRTY_AIR_LOSS = 0.008         # max corner speed lost in dirty air
 # where cars sit across the track (drawn only): the racing line, plus a deviation for passing,
@@ -84,7 +90,8 @@ PEEK_HOLD_S = 1.5
 PULL_OUT_M = 180.0             # a follower in the tow pulls out this far before the braking point...
 TUCK_S = 0.6                   # ...having sat tucked in right behind (closer than this) until then
 TUCK_HOLD_S = 0.3              # (re-checked this often while tucked in)
-STAGGER = 0.90                 # sideways offset from the car ahead when nose to tail
+STAGGER_LINE = 0.5             # a follower pulled out to look sits this far off the racing line
+HOLD_EXIT_M = 30.0             # a pass's held line lets go this far past the corner's apex
 LAT_GAIN, LAT_ACC = 3.0, 5.0   # steering: 1/s towards the target, half-widths/s^2
 WEAVE_DEV, WEAVE_HZ = 0.40, 0.5  # tyre-warming weave under SC/VSC: size, frequency
 WEAVE_EVERY_S, WEAVE_FOR_S = 14.0, 6.0   # each car weaves for this long in every so often
@@ -120,7 +127,7 @@ LAT_MAX = 0.95                 # furthest across a car drives on purpose (half-w
 AVOID_DEV = 0.7                # swerve round a car spinning in front
 PASS_TIME_S = 2.0              # window for a committed move (cars alongside)
 PASS_BOOST = 0.025             # attacker gain / defender loss while alongside
-ATTEMPT = 0.22                 # chance per braking zone that a driver right behind has a look (x zone factor)
+ATTEMPT = 0.40                 # chance per braking zone that a driver right behind has a look (x zone factor)
 ATTEMPT_ZONE_MIN = 0.25        # zone factor for attempts = MIN + (1 - MIN) * zone rating
 
 # corner execution: entry speed error eps, as a fraction of the corner's apex speed
@@ -294,6 +301,8 @@ class CarState:
     dev_until: float = -1.0
     dev_abs: bool = False          # dev_target is a fixed lateral, not an offset from the line
     hold_line: bool = False        # ...or at least that far towards its side, else the racing line
+    hold_to: float = math.inf      # lap distance (absolute) where a held passing line lets go
+    held_s: float = 0.0            # time given up keeping a drawn car's length back, still to make up
     trailing: bool = False         # the offset is only following (tucked in / pulled out), no move on
     lane: float | None = None      # grid lane held off the start until there's room to merge
     dev_rate: float = 0.0          # how fast it is moving across (half-widths/s), for drawing
@@ -384,6 +393,9 @@ class Race:
         self._zone_time = [sum(1.0 / max(ref[i % n], 1.0) for i in range(z.brake_i, z.brake_i + (z.apex_i - z.brake_i) % n + 1))
                            for z in self.zones]
         self.zone_stats = [[0, 0] for _ in self.zones]
+        ppm = (track.render or {}).get("px_per_m")
+        self._foot_m = track.racing.get("gap", FOOT_SHARE) * DRAWN_CAR_PX / ppm if ppm else 0.0
+        self._attempt = ATTEMPT * track.racing.get("attempt", 1.0)
         self._brake_pts = sorted(z.brake_i * DS for z in self.zones)   # for followers' pull-out
         n = len(track.curvature)
         sharp = [abs(k) > BEND_CURV for k in track.curvature]
@@ -391,8 +403,13 @@ class Race:
         self._bend = [False] * n               # in or just before/after a bend
         for i, b in enumerate(sharp):
             if b:
-                for j in range(i - tail, i + lead + 1):
-                    self._bend[j % n] = True   # per zone: [attempts, successful moves]
+                for j in range(i - lead, i + tail + 1):
+                    self._bend[j % n] = True
+        for z in self.zones:                   # ...and from each braking point on: a follower that
+            j = z.brake_i                      # isn't having a go blends back while it brakes
+            while j % n != z.apex_i % n:
+                self._bend[j % n] = True
+                j += 1   # per zone: [attempts, successful moves]
         self._move_zone: dict[tuple[int, int], int] = {}
         self.exec_stats: dict[str, int] = {}
         self.control = RaceControl(self)
@@ -486,7 +503,7 @@ class Race:
                 willing *= 0.7                   # points collectors bank the result
         zone = ATTEMPT_ZONE_MIN + (1 - ATTEMPT_ZONE_MIN) * rating   # nobody fancies a move into a kink
         willing *= 1.0 + ATTEMPT_SLOW * self._slower(a, c)        # a wounded car ahead invites a move
-        return c.rng.random() < ATTEMPT * closeness * willing * zone
+        return c.rng.random() < self._attempt * closeness * willing * zone
 
     @staticmethod
     def _corner_factor(c: CarState) -> float:
@@ -783,6 +800,11 @@ class Race:
             # into a corner: the attacker has the inside, the defender is left on the outside
             # and holds that line round the corner, leaving room
             inside = self._inside(zi)
+            # ...as far as just past the apex: then both blend back towards the racing line, so
+            # through a chicane neither sits on the wrong side for the next turn
+            L = self.track.length
+            for car in (c, a):
+                car.hold_to = car.s + (self.zones[zi].apex_i * DS - car.s % L) % L + HOLD_EXIT_M
             if outside:
                 # the defender covered the inside: the move goes round the outside of it, and
                 # the defender keeps the inside line it chose (nobody swaps sides mid-corner)
@@ -837,6 +859,8 @@ class Race:
         line0 = self._line_at(s0)
         dev = c.lateral - line0
         bend = self._bend[self.track.idx(s1 % self.track.length)]
+        if c.dev_abs and self.t < c.dev_until and c.s >= c.hold_to:
+            c.dev_until, c.hold_to = self.t, math.inf        # past the apex: let the held line go
         if bend and c.trailing:
             # into a bend with no move on: back onto the racing line behind the car ahead
             # (it queues behind on the map rather than running a parallel line round the apex)
@@ -858,10 +882,9 @@ class Race:
                 side = -1.0 if self._line_at(s1 + 80.0) >= 0 else 1.0
                 if (a.lateral - line0) * side > 0.15:
                     side = -side
-                want = max(-LAT_MAX, min(LAT_MAX, a.lateral + side * STAGGER))
-                c.dev_target = want - line0
-                if abs(c.dev_target) < PEEK_DEV:
-                    c.dev_target = PEEK_DEV * side
+                # a look past, off the racing line: measured from the line, not from the car
+                # ahead, so a train doesn't fan out wider and wider car by car
+                c.dev_target = side * STAGGER_LINE
                 c.dev_until, c.dev_abs, c.trailing = self.t + PEEK_HOLD_S, False, True
         target = c.dev_target if self.t < c.dev_until else 0.0
         if c.dev_abs and self.t < c.dev_until:
@@ -955,6 +978,12 @@ class Race:
             free_v[c.number] = v
             new_v[c.number] = v
             new_s[c.number] = c.s + v_move * dt
+            if c.held_s > 0.0:
+                # making up the time given away to keep a car's length back in a slow corner (in
+                # time, not metres: held back 15 m at 20 m/s is ~50 m by the next straight)
+                extra = min(c.held_s * max(v, 1.0), CATCH_V * dt)
+                new_s[c.number] += extra
+                c.held_s -= extra / max(v, 1.0)
 
         # 2. interactions, resolved front-to-back in physical (on-track) order
         for c in running:
@@ -972,7 +1001,10 @@ class Race:
                     continue
                 dist = (new_s[a.number] - new_s[c.number]) % L
                 vc = max(new_v[c.number], 1.0)
-                gap_t = dist / vc
+                # the car's length kept back for the picture doesn't count against the follower:
+                # for the tow, dirty air and having a go it's as close as it would otherwise be
+                foot = max(0.0, self._foot_m - max(MIN_GAP_M, MIN_GAP_S * vc))
+                gap_t = (dist - min(foot, max(0.0, dist - MIN_GAP_M))) / vc
                 lap_s = new_s[c.number] % L
                 i = tr.idx(lap_s)
                 cornering = abs(tr.curvature[i]) > 0.004
@@ -995,6 +1027,8 @@ class Race:
                 min_gap = max(MIN_GAP_M, MIN_GAP_S * vc)
                 if c.s < c.hang_to:
                     min_gap = max(min_gap, HANG_GAP_S * vc)       # switchback: dropping back
+                real_gap = min_gap
+                min_gap = max(min_gap, self._foot_m)
                 if self.control.mode == SC and dist < L / 2 and c.number not in self.control.unlapping:
                     # Safety Car queue: keep a few car lengths back (so they don't overlap on screen);
                     # on the "in this lap" lap they close up again, ready for the restart
@@ -1033,7 +1067,10 @@ class Race:
                     continue
                 # blocked: hold station behind
                 if dist < min_gap:   # use the on-track distance: a may be on a different lap
-                    new_s[c.number] = max(c.s, new_s[c.number] - (min_gap - dist))
+                    pulled = max(c.s, new_s[c.number] - (min_gap - dist))
+                    # the part of that only kept for the picture's car length is owed back later
+                    c.held_s = min(HELD_MAX_S, c.held_s + max(0.0, min(new_s[c.number], new_s[c.number] - (real_gap - dist)) - pulled) / vc)
+                    new_s[c.number] = pulled
                 new_v[c.number] = min(new_v[c.number], new_v[a.number])
 
         # 3. commit motion, timing lines, incidents
