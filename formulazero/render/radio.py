@@ -50,8 +50,10 @@ LINES = {
     "held": ["{X} IS SO SLOW IN THE CORNERS", "I CAN'T GET CLOSE IN THE DIRTY AIR",
              "{X} IS ALL OVER THE PLACE"],
     "tyres": ["THESE TYRES ARE GONE, NO GRIP", "REAR TYRES ARE FINISHED", "I'M SLIDING EVERYWHERE"],
-    "crash": ["SORRY GUYS. I'M IN THE WALL", "I LOST IT. I'M OUT, SORRY"],
-    "failure": ["I'VE LOST POWER! STOPPING THE CAR", "ENGINE'S GONE. I'M STOPPING"],
+    # {G}: where it happened, by the turn numbers on screen ("AT TURN 6", "AFTER TURN 6")
+    "crash": ["SORRY GUYS. I'M IN THE WALL {G}", "I LOST IT {G}. I'M OUT, SORRY"],
+    "failure": ["I'VE LOST POWER! STOPPING {G}", "ENGINE'S GONE. I'M STOPPING {G}",
+                "NO DRIVE! PULLING OVER {G}"],
     "win": ["GET IN THERE! WHAT A RACE!", "YES! YES! WE DID IT!", "THANK YOU EVERYONE, WHAT A CAR!"],
 }
 URGENT = {"hit", "wing", "floor", "box", "boxnow", "boxtyres", "stuck", "stucksorry", "crash", "failure", "win", "teammate", "teamorder", "lastlap",
@@ -111,7 +113,9 @@ class Radio:
                 if lead.status == RUNNING:
                     self._add("sc", lead, every_s=0)
             elif e.kind == "dnf" and cars:
-                self._add("crash" if "CRASH" in e.text else "failure", cars[0], every_s=0)
+                c = race.car(cars[0])
+                self._add("crash" if "CRASH" in e.text else "failure", c, every_s=0,
+                          extra=race.track.where(c.s))
             elif e.kind == "teamask" and len(cars) == 2:
                 self._add("teammate", cars[0], cars[1], every_s=0)
             elif e.kind == "teamorder" and len(cars) == 2:

@@ -1318,7 +1318,8 @@ class Race:
         c.status = DNF
         c.dnf_reason = reason
         c.v = 0.0
-        self.emit("dnf", f"{c.code} IS OUT: {reason.upper()}", (c.number,))
+        where = "" if reason.startswith("crashed") else f" {self.track.where(c.s)}"   # a crash names its turn
+        self.emit("dnf", f"{c.code} IS OUT{where}: {reason.upper()}", (c.number,))
 
     def _update_order(self) -> None:
         """Report overtakes from order samples taken once a second, confirmed over two samples,

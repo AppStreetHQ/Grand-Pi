@@ -192,6 +192,19 @@ class Track:
                 best = (d, name)
         return best[1] if best else ""
 
+    def where(self, s: float) -> str:
+        """Where on the lap s is, by the turn numbers on screen: "AT TURN 6" in (or just
+        around) a turn, else "AFTER TURN 6" on the run from it to the next."""
+        i, cs = self.idx(s % self.length), self.corners()
+        if not cs:
+            return ""
+        pad = int(25 / DS)
+        for name, a, b, _ in cs:
+            if (i - (a - pad)) % self.n <= (b - a) + 2 * pad:
+                return f"AT TURN {name[1:]}"
+        prev = max(cs, key=lambda c: -((i - c[2]) % self.n))   # the turn most recently passed
+        return f"AFTER TURN {prev[0][1:]}"
+
     def on_bridge(self, s: float) -> bool:
         """Is lap position s on the bridge deck (the strand that crosses over)?"""
         return self._in_span(s, "over")
