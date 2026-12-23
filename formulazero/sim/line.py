@@ -16,7 +16,9 @@ from .track import Track
 
 STEPS = (120, 60, 30, 15, 8)   # metres between line points, coarse to fine
 ITERS = 300
-SWEEP_JOIN_M = 350.0   # same-way turns with apexes closer than this share one apex between them
+SWEEP_JOIN_M = 350.0   # same-way turns with apexes closer than this share one apex between them...
+SWEEP_STRAIGHT_M = 60.0   # ...unless a real straight lies between them: then each apex is clipped and
+                          # the line arcs out between them (Nige: Moneyco T3-T4 drifted to the kerb)
 PIN_FROM_M = 30     # apexes are pinned from this grid step down (coarser grids can't place them)
 PIN_MIN_DEG = 30.0   # a bend turning less than this is a fast kink: no apex pin, the line just flows through it
 LIMIT = 0.95      # how far across (in half-widths) the line may go: to the kerb at an apex
@@ -57,7 +59,8 @@ def _solve(track: Track) -> list[float]:
     # arc: it touches the inside once, between them, instead of hugging the kerb from apex to apex
     merged = []
     for apex, side in apexes:
-        if merged and merged[-1][1] == side and (apex - merged[-1][2]) % n * (track.length / n) < SWEEP_JOIN_M:
+        if (merged and merged[-1][1] == side and (apex - merged[-1][2]) % n * (track.length / n) < SWEEP_JOIN_M
+                and _straight_between(track, merged[-1][2], apex) < SWEEP_STRAIGHT_M):
             first = merged[-1][2]
             merged[-1] = ((first + ((apex - first) % n) // 2) % n, side, first)
         else:
@@ -94,6 +97,18 @@ def _solve(track: Track) -> list[float]:
     for _ in range(2):          # round off the corners of the piecewise-linear fit: the drawn
         line = _smooth(line, 8)  # heading follows the line's slope, so it must change smoothly
     return line
+
+
+def _straight_between(track: Track, i0: int, i1: int) -> float:
+    """Longest straight (metres, near-zero curvature) between two lap samples."""
+    n, run, best = track.n, 0, 0
+    for i in range(i0, i0 + (i1 - i0) % n):
+        if abs(track.curvature[i % n]) < 1 / 1000:
+            run += 1
+            best = max(best, run)
+        else:
+            run = 0
+    return best * track.length / n
 
 
 def _smooth(v: list[float], w: int) -> list[float]:
