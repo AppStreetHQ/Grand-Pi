@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 from .scene import Seat, cars_heard, encode
@@ -26,8 +27,10 @@ def available() -> str | None:
 
 
 class SoundLink:
-    def __init__(self, device: str | None = None, workers: int | None = None):
+    def __init__(self, device: str | None = None, workers: int | None = None, web=None):
         self.proc = None
+        self.web = web                 # web listeners (web.hub.AudioCast), fed from the sound process
+        self.web_on = False
         self.seat = None
         self.seat_for = None
         self.sent_at = 0.0
@@ -41,8 +44,11 @@ class SoundLink:
         if workers is not None:
             cmd += ["--workers", str(workers)]
         try:
-            self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, bufsize=0)
+            self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, bufsize=0,
+                                         stdout=subprocess.PIPE if web is not None else None)
             os.set_blocking(self.proc.stdin.fileno(), False)
+            if web is not None:
+                threading.Thread(target=self._read_web, daemon=True, name="sound-web").start()
         except OSError as e:
             print(f"sound: did not start ({e})", flush=True)
             self.proc = None
@@ -58,13 +64,30 @@ class SoundLink:
         if self.seat_for is not race.track:
             self.seat, self.seat_for = Seat(race.track, race.cars[0].profile), race.track
         cars = cars_heard(race, self.seat) if phase != "q" else []
+        msg = encode(phase, speed, cars)
+        if self.web is not None and self.web.listening() != self.web_on:
+            self.web_on = not self.web_on
+            msg = (b"L1\n" if self.web_on else b"L0\n") + msg
         try:
-            self.proc.stdin.write(encode(phase, speed, cars))
-        except BlockingIOError:
-            pass                                    # the sound process is behind: skip this one
+            self.proc.stdin.write(msg)
+        except BlockingIOError:                     # the sound process is behind: skip this one
+            if msg[:1] == b"L":
+                self.web_on = not self.web_on       # (and say the listener change again next time)
         except (BrokenPipeError, OSError):
             print("sound: the sound process has stopped", flush=True)
             self.proc = None
+
+    def _read_web(self) -> None:
+        """The sound process's chunks for web listeners, handed straight to them."""
+        from .player import WEB_FRAME
+        from .engine import CHUNK
+        size = WEB_FRAME.size + CHUNK * 4
+        out = self.proc.stdout
+        while True:
+            frame = out.read(size)
+            if not frame or len(frame) < size:
+                return
+            self.web.publish(frame)
 
     def close(self) -> None:
         if self.proc is not None:

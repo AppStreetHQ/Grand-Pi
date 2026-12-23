@@ -970,10 +970,6 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
     clock = pygame.time.Clock()
     paused = False
     muted = False
-    link = None
-    if sound:
-        from ..audio.link import SoundLink
-        link = SoundLink(sound_device, sound_workers)
     fps_font = Fonts().small
     hub = web = None
     hotspot.MONITOR = hotspot.Monitor()
@@ -984,6 +980,12 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
         hub.season = season or "season-1"
         hub.visitor = hotspot.MONITOR.web_request
         web = server.start(hub, web_port)
+    link = None
+    if sound:
+        from ..audio.link import SoundLink
+        link = SoundLink(sound_device, sound_workers, web=hub.audio if hub is not None else None)
+        if hub is not None:
+            hub.audio.available = link.proc is not None     # the race view's sound button
     # Frame pacing: a plain clock cap. present() waits for vblank where there is one (KMS/DRM
     # queues the page flip and blocks on the next frame instead), so finer tricks misfire on the
     # Pi. --max-fps 60 lets it follow a 60 Hz display if the frame fits in 16 ms.

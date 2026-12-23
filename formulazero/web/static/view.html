@@ -43,6 +43,7 @@ main.wide { max-width: 1500px; }
       <span id="flag" class="pill dim">-</span>
       <span id="paused" class="pill paused" hidden>Paused</span>
       <div class="lapbox"><small>LAP</small> <span id="lap">-</span></div>
+      <button class="btn ghost" id="sndbtn" title="Race sound, as heard in the grandstand on the TV">🔇 Sound</button>
       <button class="btn ghost" id="fsbtn" title="Full screen">⛶</button>
     </div>
   </div>
@@ -271,6 +272,67 @@ function stream(url, fn) {
 }
 stream("/api/view/stream", onFrame);
 stream("/api/live/stream", onLive);
+
+// ---------------------------------------------------------------- race sound
+// The Pi's own grandstand mix, streamed: 50 ms chunks, each stamped with when the TV plays it
+// (the same clock as the view's frames), scheduled to play as the picture shows that moment.
+const snd = { ctx: null, abort: null, next: 0, stats: { late: 0, played: 0, resync: 0 } };
+async function soundOn() {
+  const btn = document.getElementById("sndbtn");
+  snd.ctx = new (window.AudioContext || window.webkitAudioContext)();
+  snd.abort = new AbortController();
+  snd.next = 0;
+  btn.textContent = "🔊 Sound";
+  try {
+    const r = await fetch("/api/view/audio", { signal: snd.abort.signal });
+    if (!r.ok) throw new Error("no sound");
+    const reader = r.body.getReader();
+    let buf = new Uint8Array(0), head = null, size = 0;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const joined = new Uint8Array(buf.length + value.length);
+      joined.set(buf); joined.set(value, buf.length); buf = joined;
+      if (!head && buf.length >= 64) {
+        head = JSON.parse(new TextDecoder().decode(buf.slice(0, 64)).trim());
+        size = 8 + head.chunk * 4; buf = buf.slice(64);
+      }
+      while (head && buf.length >= size) {
+        playChunk(head, buf.slice(0, size)); buf = buf.slice(size);
+      }
+    }
+  } catch (e) {
+    if (snd.ctx) btn.textContent = "🔇 No sound";
+  }
+}
+function soundOff() {
+  if (snd.abort) snd.abort.abort();
+  if (snd.ctx) snd.ctx.close();
+  snd.ctx = snd.abort = null;
+  document.getElementById("sndbtn").textContent = "🔇 Sound";
+}
+function playChunk(head, frame) {
+  const ctx = snd.ctx;
+  if (!ctx || offset === null) return;
+  const dv = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
+  const heard = dv.getFloat64(0, true);
+  // when the picture shows that moment, on this page's clock, then on the audio clock
+  const atPerf = heard + offset + DELAY;
+  const ts = ctx.getOutputTimestamp ? ctx.getOutputTimestamp() : null;
+  const want = ts && ts.performanceTime ? ts.contextTime + (atPerf - ts.performanceTime / 1000)
+                                        : ctx.currentTime + (atPerf - performance.now() / 1000);
+  const n = head.chunk, ab = ctx.createBuffer(2, n, head.rate);
+  const L = ab.getChannelData(0), R = ab.getChannelData(1);
+  for (let i = 0; i < n; i++) { L[i] = dv.getInt16(8 + i * 4, true) / 32768; R[i] = dv.getInt16(10 + i * 4, true) / 32768; }
+  if (want < ctx.currentTime + 0.01) { snd.stats.late++; snd.next = 0; return; }   // too late: skip it
+  if (!snd.next || Math.abs(want - snd.next) > 0.08) { snd.next = want; snd.stats.resync++; }  // keep chunks seamless
+  const src = ctx.createBufferSource();
+  src.buffer = ab; src.connect(ctx.destination); src.start(snd.next);
+  snd.next += n / head.rate;
+  snd.stats.played++;
+  snd.stats.err = snd.next - n / head.rate - want;     // scheduled vs where the picture is (s)
+}
+document.getElementById("sndbtn").onclick = () => snd.ctx ? soundOff() : soundOn();
 
 document.getElementById("fsbtn").onclick = () => {
   const st = document.getElementById("stage");

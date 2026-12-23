@@ -16,6 +16,7 @@ GET /api/wifi, /api/wifi/scan; POST /api/wifi {ssid, password, hidden, connect},
 from __future__ import annotations
 
 import json
+import queue
 import mimetypes
 import re
 import socket
@@ -122,6 +123,8 @@ def make_handler(hub: Hub):
                     return self._stream(hub)
                 if path == "/api/view/stream":
                     return self._stream(hub.view)
+                if path == "/api/view/audio":
+                    return self._audio()
                 if path == "/api/view":
                     a = hub.view_assets
                     return self._json(a.meta() if a else {"key": None})
@@ -230,6 +233,28 @@ def make_handler(hub: Hub):
                 return self._json(fn())
             except wifi.WifiError as e:
                 return self._json({"error": str(e), "fix": wifi.FIX if e.code == 403 else None}, e.code)
+
+        def _audio(self):
+            """The race sound, as heard at the TV: a small header, then frames of (when heard,
+            monotonic seconds as the view's frames use; 50 ms of 16-bit stereo PCM)."""
+            from ..audio.engine import CHUNK, RATE
+            if not hub.audio.available:
+                return self._json({"error": "no race sound here"}, 404)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            q = hub.audio.join()
+            try:
+                self.wfile.write(json.dumps(dict(rate=RATE, channels=2, chunk=CHUNK)).encode().ljust(64) )
+                while not hub.closed:
+                    try:
+                        self.wfile.write(q.get(timeout=5.0))
+                    except queue.Empty:
+                        continue                      # quiet (paused / between races): keep waiting
+            finally:
+                hub.audio.leave(q)
 
         def _stream(self, src):
             self.send_response(200)

@@ -25,6 +25,7 @@ On the Pi the cars are also dealt out between the sound process and worker proce
 from __future__ import annotations
 
 import math
+import sys
 import os
 import zlib
 
@@ -69,7 +70,7 @@ def set_vary(spec: str | None) -> None:
             if name in VARY:
                 VARY[name] = float(val)
             else:
-                print(f"sound: no variation knob {name!r} (have: {', '.join(VARY)})", flush=True)
+                print(f"sound: no variation knob {name!r} (have: {', '.join(VARY)})", file=sys.stderr, flush=True)
 
 
 set_vary(os.environ.get("FZ_SOUND_VARY"))

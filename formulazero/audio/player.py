@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import argparse
 import os
+import queue
+import struct
 import subprocess
 import sys
 import threading
@@ -26,6 +28,36 @@ from .scene import decode
 
 MAX_EXTRAPOLATE_S = 0.2
 LATENCY_S = 0.2                 # aplay's buffer (-B 200000): the cars are placed where they will be when heard
+WEB_FRAME = struct.Struct("<d")  # web listeners: each chunk goes to the display stamped with when it is heard
+
+
+class WebOut:
+    """Chunks for the web race view, back to the display on standard output, but only while
+    someone is listening (the display says so with an "L1"/"L0" line). A thread does the
+    writing and a short queue sits in front of it: if the display is slow to take them, chunks
+    are dropped here, so the speaker's sound never waits for the web."""
+
+    def __init__(self):
+        self.on = False
+        self.q: queue.Queue = queue.Queue(maxsize=8)
+        threading.Thread(target=self._send, daemon=True, name="web-out").start()
+
+    def put(self, heard_at: float, data: bytes) -> None:
+        if self.on:
+            try:
+                self.q.put_nowait(WEB_FRAME.pack(heard_at) + data)
+            except queue.Full:
+                pass
+
+    def _send(self) -> None:
+        out = sys.stdout.buffer
+        while True:
+            frame = self.q.get()
+            try:
+                out.write(frame)
+                out.flush()
+            except (OSError, ValueError):
+                return
 
 
 def log(msg: str) -> None:
@@ -101,11 +133,15 @@ def play(device: str | None, follow_parent: int, workers: int = -1) -> None:
     stand = Grandstand(workers=workers)
     log(f"synthesising with {workers} worker process{'es' if workers != 1 else ''}" if workers else "synthesising in one process")
     live = Live()
+    web = WebOut()
     stop = threading.Event()
 
     def read():
         try:
             for line in sys.stdin:
+                if line.startswith("L"):                # web listeners: L1 someone is, L0 nobody
+                    web.on = line[1:2] == "1"
+                    continue
                 u = decode(line)
                 if u:
                     live.set(*u)
@@ -128,7 +164,9 @@ def play(device: str | None, follow_parent: int, workers: int = -1) -> None:
                 continue
         phase, cars = live.now()
         try:
-            sink.write(stand.chunk(cars, phase))
+            data = stand.chunk(cars, phase)
+            web.put(time.monotonic() + LATENCY_S, data)     # heard on the TV about then
+            sink.write(data)
         except (OSError, ValueError) as e:
             log(f"the player stopped ({e}); trying again in 3 s")
             sink = None

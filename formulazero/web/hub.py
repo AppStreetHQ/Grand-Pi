@@ -145,6 +145,38 @@ class ViewAssets:
             return self._png[name]
 
 
+class AudioCast:
+    """The race sound for web listeners: each gets its own short queue of chunks; one that
+    falls behind just misses chunks, so nobody holds up the sound process or anyone else."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._queues: set[queue.Queue] = set()
+        self.available = False         # the display has a sound process to listen to
+
+    def listening(self) -> bool:
+        return bool(self._queues)
+
+    def join(self) -> queue.Queue:
+        q: queue.Queue = queue.Queue(maxsize=10)
+        with self._lock:
+            self._queues.add(q)
+        return q
+
+    def leave(self, q: queue.Queue) -> None:
+        with self._lock:
+            self._queues.discard(q)
+
+    def publish(self, frame: bytes) -> None:
+        with self._lock:
+            qs = list(self._queues)
+        for q in qs:
+            try:
+                q.put_nowait(frame)
+            except queue.Full:
+                pass
+
+
 class Hub:
     def __init__(self):
         self._cond = threading.Condition()
@@ -157,6 +189,7 @@ class Hub:
         self.visitor = None            # called with each web visitor's IP (the display's hotspot panel)
         self.view = Channel(json.dumps({"key": None}))   # race view frames (display only, not headless)
         self.view_assets: ViewAssets | None = None
+        self.audio = AudioCast()
         self._last_view = 0.0
 
     # ---- race loop side
