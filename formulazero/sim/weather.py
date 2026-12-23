@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import random
 
-# Short, sharp showers (Nige): stop for wets, or hang on with slicks? They can come late enough
+# Short, sharp showers (Nige). Staying on slicks should nearly always lose. They can come late enough
 # for the race to finish in the rain, or on a wet track.
 START_AT = (0.08, 0.80)       # the shower starts this far through the race (share of the laps)...
 LATE_P, LATE = 0.30, (0.80, 0.95)   # ...or, this often, late: a wet finish
@@ -21,14 +21,15 @@ LASTS = (0.10, 0.15)          # ...and lasts this share of the laps (2 or 3 of 2
 LONG_P, LONG = 0.10, 0.20     # ...or, very occasionally, this much (4 of 20)...
 MIN_LAPS = 2.0                # ...but at least this many laps
 HEAVY = (0.80, 1.00)          # wetness it builds up to
-SOAK_LAPS = 0.7               # laps for the track to get that wet
+SOAK_LAPS = 0.45              # laps for the track to get that wet
 DRY_LAPS = (1.0, 2.0)         # laps for it to dry once the rain stops
 FADE_S = 8.0                  # the rain itself comes on and dies away over this long
 DAMP = 0.02                   # below this the track counts as dry
 
 # speed lost per compound on a dry track is in race.COMPOUNDS; this is what each loses, in the
-# slow corners, on a soaked one. Slicks have no grooves to clear the water.
-WET_LOSS = {"slick": 0.34, "inter": 0.15, "wet": 0.10}
+# slow corners, on a soaked one. Slicks have no grooves to clear the water: they crawl.
+WET_LOSS = {"slick": 0.64, "inter": 0.15, "wet": 0.10}
+SLICK_EARLY = 0.7
 # how much a compound slides about on a soaked track (0 = as in the dry, 1 = slicks)
 SLIDE = {"slick": 1.0, "inter": 0.30, "wet": 0.10}
 # wear on a soaked track, x a slick's in the dry (the water cools and lubricates them)
@@ -38,6 +39,8 @@ SLOW_V, FAST_V, FAST_SHARE = 40.0, 85.0, 0.45   # full loss up to SLOW_V (m/s), 
 
 def grip_loss(compound: str, wet: float, dry_loss: float) -> float:
     """Speed factor lost in slow corners on a track this wet."""
+    if compound == "slick":
+        return WET_LOSS["slick"] * wet ** SLICK_EARLY    # it doesn't take much water to upset a slick
     return dry_loss * (1.0 - wet) + WET_LOSS[compound] * wet
 
 

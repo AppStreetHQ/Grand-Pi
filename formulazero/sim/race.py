@@ -196,7 +196,12 @@ WET_SIGMA = 2.2                # wobble added at the corners on slicks on a soak
 WET_SNAP = 0.65                # ...and how much sooner a slide there turns into a spin
 RAIN_GUESS = (0.06, 0.22)      # how long each pit wall reckons a shower lasts (share of the race):
 RAIN_RADAR = 0.5               # ...its own hunch in that range, this much corrected by the radar
-RISK_S = (-6.0, 13.0)          # seconds a lap a pit wall adds for sliding about on the wrong tyres, x
+WET_REACH_M = 1100.0           # a car sliding on the water carries on this far x its overshoot (x SLIDE)
+                               # and takes with it whoever is just ahead
+WET_PUSH = 0.20                # on slicks in the wet a driver picks their poison: the raciest gives up
+                               # this share less speed than the most careful...
+WET_CARE = (0.6, 1.4)          # ...and slides about this much more (x the wobble, careful / racy)
+RISK_S = (0.0, 13.0)          # seconds a lap a pit wall adds for sliding about on the wrong tyres, x
                                # slide: gamblers with a racy driver shrug it off (and think they will
                                # lose less than the sums say), cautious ones want wets on
 
@@ -259,6 +264,7 @@ class CarState:
     best_sectors: list = field(default_factory=lambda: [None, None, None])
     pace: float = 1.0              # this lap's consistency factor
     dirty: float = 0.0             # dirty-air loss applied next tick
+    slid_at: float = -math.inf     # last time it slid into someone on a wet track
     error_until: float = 0.0
     error_factor: float = 0.55     # speed factor while recovering from a mistake
     off: bool = False              # off line (went off / spun): others drive past
@@ -490,7 +496,7 @@ class Race:
         fuel = max(0.0, FUEL_START_KG * (1 - c.laps / self.laps))
         v *= 1.0 - FUEL_PACE_PER_KG * (fuel - FUEL_START_KG / 2)
         if self.wet:
-            v *= 1.0 - tyre_loss(c.tyre) - self._grip_loss(c.compound) * speed_share(c.profile[i])
+            v *= 1.0 - tyre_loss(c.tyre) - self._wet_loss(c) * speed_share(c.profile[i])
         else:
             v *= 1.0 - tyre_loss(c.tyre) - COMPOUNDS[c.compound][0]
         if abs(self.track.curvature[i]) > 0.004:
@@ -515,6 +521,11 @@ class Race:
 
     def _grip_loss(self, compound: str) -> float:
         return grip_loss(compound, self.wet, COMPOUNDS[compound][0])
+
+    def _wet_loss(self, c: CarState) -> float:
+        """Speed given up on this wet a track: the grip, and how far the driver dares lean on it."""
+        push = WET_PUSH * SLIDE[c.compound] * self.wet * (0.5 - c.entry.driver.raciness)
+        return self._grip_loss(c.compound) * (1.0 + push)
 
     def _attempts(self, c: CarState, a: CarState, gap_t: float, rating: float = 1.0) -> bool:
         """Does the follower have a go? Racy drivers try more, especially late on or for the win."""
@@ -561,7 +572,7 @@ class Race:
             k += DIRTY_SIGMA
         k += TYRE_SIGMA * min(1.5, c.tyre) + COLD_SIGMA * (1.0 - c.warm)
         if self.wet:
-            k += WET_SIGMA * SLIDE[c.compound] * self.wet      # sliding about on the water
+            k += WET_SIGMA * SLIDE[c.compound] * self.wet * (WET_CARE[0] + (WET_CARE[1] - WET_CARE[0]) * d.raciness)      # sliding about on the water
         margin = EXEC_MARGIN * (1.2 - 0.4 * d.raciness) * (1.0 - self.push)
         if self.push:
             k += PRESSURE_SIGMA * (d.choke - 1.0)          # one lap, everything on it
@@ -601,6 +612,8 @@ class Race:
             return 0.0
         c.zone_boost = 0.0
         rng = c.rng
+        if self.wet and self._slide_into(c, z, x):
+            return x
         # on standing water there's no grip to gather a slide up with: it lets go much sooner
         hold = 1.0 - WET_SNAP * SLIDE[c.compound] * self.wet
         if x < WIDE_X * hold:
@@ -625,6 +638,21 @@ class Race:
             self.control.incident(c, "spin")
             self._hazard(c, z.name)
         return x
+
+    def _slide_into(self, c: CarState, z, x: float) -> bool:
+        """c has overcooked it on a wet track: the slide carries it on, the further the hotter it
+        went in and the less its tyres bite. Anyone close enough ahead gets collected."""
+        slip = SLIDE[c.compound] * self.wet
+        reach = (x + 0.5 * WIDE_X) * WET_REACH_M * slip * c.rng.uniform(0.5, 1.5)
+        L = self.track.length
+        near = [((o.s - c.s) % L, o.number) for o in self.cars
+                if o is not c and o.status == RUNNING and not o.in_pit and o.started]
+        dist, num = min(near, default=(math.inf, 0))
+        if dist >= reach:
+            return False
+        c.slid_at = self.t
+        self._collide(c, self.car(num), z.name, impact=min(0.6, 0.15 + 0.35 * (reach - dist) / 25.0))
+        return True
 
     def _corner(self, c: CarState, zi: int, lap_s: float) -> None:
         """c arrives at braking zone zi: attack the car ahead, defend, or just drive the corner."""
@@ -678,7 +706,7 @@ class Race:
         if c.status != RUNNING:
             return
         if x > 0.0:
-            if gap_t < CONTACT_S and c.rng.random() < 0.25 + 0.5 * dc.raciness:
+            if c.slid_at < self.t and gap_t < CONTACT_S and c.rng.random() < 0.25 + 0.5 * dc.raciness:
                 self._collide(c, a, z.name, impact=min(1.0, 0.3 + max(0.0, adv) / 15.0))
             return
         if a.off and self.t < a.error_until:
@@ -1243,6 +1271,8 @@ class Race:
             return False
         if c.plan_lap is not None and c.laps + 1 >= c.plan_lap and not c.pit_due:
             c.pit_due, c.pit_for = True, "tyres"         # the Team Principal's planned stop: in now
+        if not c.pit_due and self._weather_on(c):
+            self._weather_call(c)                        # last look at the sky: straight in, if it's worth it
         if not c.pit_due:
             if not (self.control.neutralised and c.plan_lap is None and not self._weather_on(c)
                     and self._wants_tyres(c, entry=True)):
