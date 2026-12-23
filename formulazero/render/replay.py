@@ -98,16 +98,18 @@ class Incidents:
         for e in events[self.seen:]:
             if e.kind in ("overtake", "spin") and self.action is None and e.t - self.action_at >= ACTION_GAP_S:
                 if e.kind == "spin":
-                    who = e.text.split("SPIN! ")[-1].split()[0]
-                    self.action = (e.t - SPIN_WINDOW[0], e.t + SPIN_WINDOW[1], e.cars, f"{who} SPIN")
+                    # names from the car numbers, not the text (a venue can reword the commentary:
+                    # Fulmine says SORPASSO, which left pass replays with no names)
+                    who = self.codes.get(e.cars[0], "") if e.cars else ""
+                    self.action = (e.t - SPIN_WINDOW[0], e.t + SPIN_WINDOW[1], e.cars, f"{who} SPIN".strip())
                 else:
                     try:
                         pos = int(e.text.split(" FOR P")[1].split()[0])
                     except (IndexError, ValueError):
                         pos = 99
                     if pos <= ACTION_TOP:
-                        w = e.text.split("OVERTAKE! ")[-1].split()
-                        why = f"{w[0]} ^ {w[2]}" if len(w) > 2 else "OVERTAKE"
+                        w = [self.codes[n] for n in e.cars[:2] if n in self.codes]
+                        why = f"{w[0]} ^ {w[1]}" if len(w) == 2 else "OVERTAKE"
                         self.action = (e.t - PASS_WINDOW[0], e.t + PASS_WINDOW[1], e.cars, why)
             if e.kind == "contact":
                 self.touching.append([e.t, e.cars, None])
