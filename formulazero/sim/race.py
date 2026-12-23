@@ -43,7 +43,7 @@ FUEL_PACE_PER_KG = 0.00030     # speed factor lost per kg of fuel
 # once a set is past its life (wear 1.0). Teams watch it and call a driver in when fresh tyres
 # would gain more over the laps left than the stop costs.
 TYRE_LIFE_LAPS = 15.0          # laps an average driver gets out of a set before the cliff
-TYRE_DEG = 0.045               # speed factor lost per unit of wear (0.020 until Dec 20: not stopping won too easily)
+TYRE_DEG = 0.055               # speed factor lost per unit of wear (0.020 until Dec 20, 0.045 until Dec 23: not stopping won too easily)
 TYRE_CLIFF = 0.20              # x (wear - 1)^2 on top, past the set's life (0.12 for a while: stops did not pay)
 PACE_GAP = 3.0                 # x how much quicker the follower is (car + driver, this lap): counted
                                # like a corner-speed deficit of the car ahead, so a clearly faster
