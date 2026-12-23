@@ -30,10 +30,15 @@ class ControlTests(unittest.TestCase):
         self.assertEqual(r.control.mode, SC)
         order0 = [c.number for c in r.order() if c.status == "RUN"]
         spread0 = r.order()[0].s - r.order()[9].s
+        pits0 = {c.number: c.pits for c in r.cars}
         while r.control.mode != GREEN and not r.finished:
             r.step()
-            running = [c.number for c in r.order() if c.status == "RUN" and not c.in_pit]
-            self.assertEqual(running, [n for n in order0 if n in running])
+            # (a car that stops under the SC rejoins where the stop leaves it: that's not a pass)
+            running = [c for c in r.order() if c.status == "RUN" and not c.in_pit and c.pits == pits0[c.number]]
+            rank = {n: i for i, n in enumerate(order0)}
+            for x, y in zip(running, running[1:]):     # nobody passes (two cars still side by side may swap)
+                if rank[x.number] > rank[y.number]:
+                    self.assertLess(abs(x.s - y.s), 2.0, (x.code, y.code, r.t))
         self.assertLess(r.order()[0].s - r.order()[9].s, spread0)
 
 
