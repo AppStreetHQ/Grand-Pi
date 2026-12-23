@@ -4,7 +4,7 @@ from formulazero.render.radio import Radio
 from formulazero.sim.entities import default_entries
 from formulazero.sim.race import Race
 from formulazero.sim.track import load_track
-from formulazero.sim.weather import Weather
+from formulazero.sim.weather import Forecast, Weather
 from formulazero.web.hub import snapshot
 
 
@@ -46,6 +46,22 @@ class ShowerTests(unittest.TestCase):
         self.assertTrue(all(1.99 <= n <= 4.01 for n in lasts))
         self.assertTrue(0.05 < sum(n > 3.01 for n in lasts) / 2000 < 0.15)
         self.assertGreater(late / 2000, 0.2)
+
+    def test_forecast_hints_but_is_sometimes_wrong(self):
+        lap, seen, wet, scares, dry = 80.0, 0, 0, 0, 0
+        for s in range(1000):
+            w = Weather.roll(0.5, f"airfield:{s}", 20, lap)
+            f = Forecast(0.5, w, f"airfield:{s}", 20, lap)
+            if w:
+                wet += 1
+                seen += f.at(w.start - 1.0) == "close"
+                self.assertEqual((f.at(w.start + 1.0), f.at(w.stop + 1.0)), ("rain", "clear"))
+            else:
+                dry += 1
+                scares += any(f.at(t) == "close" for t in range(0, 1600, 20))
+        self.assertTrue(0.7 < seen / wet < 0.95, seen / wet)
+        self.assertTrue(0.3 < scares / dry < 0.6, scares / dry)
+        self.assertEqual({field("neon-strip").outlook, field("moon").outlook}, {"clear", None})
 
 
 class WetRaceTests(unittest.TestCase):

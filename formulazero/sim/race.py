@@ -32,7 +32,7 @@ from .track import DS, Track
 from .control import SC, SC_IN, VSC, RaceControl
 from .zones import find_zones, reference_profile
 from .line import half_width_m, racing_line
-from .weather import SLIDE, WET_WEAR, Weather, grip_loss, speed_share
+from .weather import SLIDE, WET_WEAR, Forecast, Weather, grip_loss, speed_share
 
 POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1]
 FL_POINT = 1          # bonus for the fastest lap, if that driver finishes in the points
@@ -404,6 +404,8 @@ class Race:
         self.weather = Weather.roll(track.rain, f"{track.id}:{seed}", self.laps, L / self._v_lap) if weather is True else weather or None
         # how much of the slow-corner loss a whole lap here feels (for the pit walls' sums)
         self._wet_share = sum(speed_share(v) / max(v, 1.0) for v in ref) / sum(1.0 / max(v, 1.0) for v in ref)
+        self.forecast = Forecast(track.rain if weather is True else 0.0, self.weather, f"{track.id}:{seed}",
+                                 self.laps, L / self._v_lap)
         self.wet = 0.0                                       # how wet the track is now, 0..1
         self._sky = "dry"
         self.zones, self._zmap = find_zones(ref)
@@ -1367,6 +1369,16 @@ class Race:
     def sky(self) -> str:
         """'dry', 'rain', 'wet' (rain over, still soaked) or 'drying'."""
         return self._sky
+
+    @property
+    def outlook(self) -> str | None:
+        """The forecast symbol to show (see weather.Forecast), or None where there's no weather to
+        speak of (the Moon)."""
+        return None if self.track.gravity < 1.0 else self.forecast.at(self.t)
+
+    @property
+    def night(self) -> bool:
+        return self.track.vibe.get("time_of_day") == "night"
 
     def _wear_x(self, compound: str, wet: float) -> float:
         dry = COMPOUNDS[compound][1]

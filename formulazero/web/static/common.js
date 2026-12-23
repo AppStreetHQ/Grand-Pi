@@ -19,12 +19,31 @@ const FZ = {
     const label = s.flag_label ? `<span class="tlabel">${FZ.esc(s.flag_label)}</span>` : "";
     const wx = FZ.sky(s), sky = wx ? `<span class="tlabel wx ${s.weather.sky}">${wx}</span>` : "";
     el.className = "tstatus";
-    el.innerHTML = (note ? `<span class="tnote">${FZ.esc(note)}</span>` : "") + sky + label + `<span class="tflag ${sq}"></span>`;
+    el.innerHTML = (note ? `<span class="tnote">${FZ.esc(note)}</span>` : "") + FZ.skyIcon(s) + sky + label + `<span class="tflag ${sq}"></span>`;
   },
   // the weather, while there is any: RAIN, WET (stopped, still soaked) or DRYING
   sky(s) {
     if (!s.weather || s.phase === "finished" || s.phase === "standings") return "";
     return { rain: "RAIN", wet: "WET", drying: "DRYING" }[s.weather.sky] || "";
+  },
+  // the forecast symbol, as on the TV tower (render/skyicon.py): clear, chance, close (dark cloud), rain
+  skyIcon(s) {
+    const w = s.weather, o = w && w.outlook;
+    if (!o || s.phase === "finished" || s.phase === "standings") return "";
+    const sun = (x, y, r) => w.night
+      ? `<path d="M${x + r * .3} ${y - r * 1.2}A${r * 1.25} ${r * 1.25} 0 1 0 ${x + r * 1.2} ${y + r * .5}A${r * 1.1} ${r * 1.1} 0 0 1 ${x + r * .3} ${y - r * 1.2}Z" fill="#e1e4f5"/>`
+      : `<circle cx="${x}" cy="${y}" r="${r}" fill="#ffcd3c"/><path stroke="#ffcd3c" stroke-width=".8" d="${[...Array(8)].map((_, i) => {
+          const a = i * Math.PI / 4, p = k => `${(x + Math.cos(a) * r * k).toFixed(2)} ${(y + Math.sin(a) * r * k).toFixed(2)}`;
+          return `M${p(1.4)}L${p(1.85)}`; }).join("")}"/>`;
+    const cloud = (x, y, col, rim) => `<g fill="${col}"${rim ? ' stroke="var(--bg)" stroke-width="1.4" paint-order="stroke"' : ""}>
+      <path d="M${x + 2.3} ${y + 6.6}a2.3 2.3 0 0 1 0-4.6a2.9 2.9 0 0 1 5.6-.1a2.4 2.4 0 0 1 .7 4.7Z"/></g>`;
+    const [body, tip] = {
+      clear: [sun(6.5, 5, 2.6), "Set fair"],
+      chance: [sun(8.7, 3.7, 2) + cloud(0, 3.2, "#e1e6f2", true), "Chance of rain"],
+      close: [cloud(1, 1.7, "#707892"), "Dark clouds: rain looks close"],
+      rain: [cloud(1, 0, "#96a2c0") + '<path stroke="#5faaff" stroke-width="1" d="M4.2 7.4l-1 2.4M7.1 7.4l-1 2.4M10 7.4l-1 2.4"/>', "Raining"],
+    }[o];
+    return `<svg class="skyicon" viewBox="0 0 13 10" role="img" aria-label="Forecast: ${tip}"><title>Forecast: ${tip}</title>${body}</svg>`;
   },
   // a badge for a car on wets or inters (nothing for slicks)
   wetTyre(r) {

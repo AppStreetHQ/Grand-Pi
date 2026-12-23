@@ -92,7 +92,7 @@ function wire(el, r) {
 
 function render() {
   if (!live || !live.rows) return;
-  document.getElementById("lapbox").innerHTML = live.phase === "idle" ? "" : `<small>LAP</small> ${Math.min(live.lap, live.laps)}/${live.laps}`;
+  document.getElementById("lapbox").innerHTML = live.phase === "idle" ? "" : `${FZ.skyIcon(live)} <small>LAP</small> ${Math.min(live.lap, live.laps)}/${live.laps}`;
   const hint = document.getElementById("hint");
   const sc = live.flag === "sc" || live.flag === "vsc", wx = FZ.sky(live), wet = wx ? Math.round(live.weather.wet * 100) : 0;
   hint.hidden = !(sc || wx);

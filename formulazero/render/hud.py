@@ -7,6 +7,7 @@ from pathlib import Path
 import pygame
 
 from ..sim.race import DNF, FINISHED, Race, fmt_gap, fmt_lap
+from . import skyicon
 from .radio import Radio
 from .sprites import hex_rgb
 from .venue import TRACK_W, W, H
@@ -344,6 +345,8 @@ class Hud:
             w = c.size("bold", label) + 6
             c.rect(RAIN if sky == "rain" else WETC, (X + pw - 4 - w, 14, w, 8.5), radius=1)
             c.text("bold", label, (255, 255, 255), (X + pw - 1 - w, 0), mid=18.2)
+        if race.outlook and not race.finished:            # what the weather looks like doing
+            skyicon.draw(c, race.outlook, X + 81, 13, PANEL, race.night)
         # gaps or intervals? The leader's row says (LEADER / INTERVAL), except while it's in the pits
         if rows and rows[0].get("pit"):
             c.text("small", mode, (150, 150, 190), (X + 58, 0), mid=5.5)

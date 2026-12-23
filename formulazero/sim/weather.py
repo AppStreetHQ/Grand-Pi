@@ -107,3 +107,41 @@ class Weather:
             return "rain"
         w = self.wetness(t)
         return "dry" if w < DAMP else "wet" if w > 0.6 else "drying"
+
+
+# the forecast: a hint for the watcher, sometimes wrong
+FAIR_P = (0.10, 0.40)          # says "set fair" from the start: races that do get rain / that stay dry
+SEEN_P = 0.80                  # a shower that's coming is spotted this often...
+SEEN_LAPS = (0.7, 3.0)         # ...this many laps ahead
+SCARE_P = 0.45                 # dark clouds that come to nothing (in a wet race: before the real ones)
+SCARE_LAPS = (1.0, 2.5)        # ...hang about this long
+
+
+class Forecast:
+    """What the sky looks like doing, for the symbol by the lap count: 'clear', 'chance' (it might
+    rain), 'close' (dark clouds: rain looks near) or 'rain' (it's falling). Drawn once from a
+    random stream of its own; the race itself never looks at it."""
+
+    def __init__(self, chance: float, weather: Weather | None, key: str, laps: int, lap_s: float):
+        rng = random.Random("forecast:" + key)
+        self.weather = weather
+        self.fair = chance <= 0.0 or rng.random() < FAIR_P[0 if weather else 1]
+        self.dark: list[tuple[float, float]] = []        # when dark clouds are about
+        race_s = laps * lap_s
+        end = weather.start if weather else race_s
+        if chance > 0.0 and rng.random() < SCARE_P:
+            a = rng.uniform(0.05, 0.85) * end
+            self.dark.append((a, min(end, a + rng.uniform(*SCARE_LAPS) * lap_s)))
+        lead = rng.uniform(*SEEN_LAPS) * lap_s
+        if weather and rng.random() < SEEN_P:
+            self.dark.append((weather.start - lead, weather.start))
+
+    def at(self, t: float) -> str:
+        w = self.weather
+        if w and w.raining(t):
+            return "rain"
+        if w and t >= w.stop:
+            return "clear"                               # it has blown over
+        if any(a <= t < b for a, b in self.dark):
+            return "close"
+        return "clear" if self.fair else "chance"
