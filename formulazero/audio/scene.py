@@ -115,7 +115,7 @@ def cars_heard(race, seat: Seat, show_finished_s: float = COOL_HEARD_S) -> list[
     except ImportError:              # (no numpy: no sound anyway)
         lateral = 1.0
     tr = race.track
-    kind = "buggy" if (tr.render or {}).get("cars") == "buggy" else "f1"
+    kind = "buggy" if (tr.render or {}).get("cars") == "buggy" else "car"
     out = []
     for c in race.cars:
         if c.in_pit:

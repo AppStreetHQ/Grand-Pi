@@ -42,7 +42,7 @@ class EngineTest(unittest.TestCase):
     def _pitch(self, vx):
         st = engine.Grandstand()
         for _ in range(3):
-            st.chunk([("1", "f1", "t", -100.0, 30.0, vx, 0.0)], "r")
+            st.chunk([("1", "car", "t", -100.0, 30.0, vx, 0.0)], "r")
         return st.voices["1"].dop
 
     def test_doppler(self):
@@ -51,7 +51,7 @@ class EngineTest(unittest.TestCase):
 
     def test_chunk_and_fade_out(self):
         st = engine.Grandstand()
-        out = st.chunk([("1", "f1", "t", 0.0, 30.0, 80.0, 0.0), ("sc", "sc", "s", 50.0, 40.0, 30.0, 0.0)], "r")
+        out = st.chunk([("1", "car", "t", 0.0, 30.0, 80.0, 0.0), ("sc", "sc", "s", 50.0, 40.0, 30.0, 0.0)], "r")
         self.assertEqual(len(out), engine.CHUNK * 4)
         st.chunk([], "r")
         self.assertEqual(st.voices, {})

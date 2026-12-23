@@ -117,11 +117,11 @@ def _overlap(a, b) -> bool:
     return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
 
 
-def _car_surface(body: str, accent: str, helmet: str, scale: float, kind: str = "f1") -> pygame.Surface:
+def _car_surface(body: str, accent: str, helmet: str, scale: float, kind: str = "car") -> pygame.Surface:
     """Hi-res car sprite, cached on disk (drawing them is slow-ish on the Pi Zero).
     kind "sc" is the Safety Car (a road-going sports coupe), "buggy" a race car as a moon buggy,
     otherwise a race car."""
-    tag = "v1" if kind == "f1" else f"{kind}-v1"
+    tag = "v1" if kind == "car" else f"{kind}-v1"
     key = hashlib.sha1(f"{tag}:{body}:{accent}:{helmet}:{scale:.3f}".encode()).hexdigest()[:16]
     path = CACHE / f"{key}.png"
     try:
@@ -174,7 +174,7 @@ class Display:
         deck = track_layer(self.track, scale, deck=True) if self.track.bridge else None
         self.deck_tex = _texture(renderer, deck, smooth=False) if deck is not None else None
         cars = {e.number: _car_surface(e.team.primary, e.team.accent, e.driver.helmet, scale,
-                                       kind=self.track.render.get("cars", "f1")) for e in self.entries}
+                                       kind=self.track.render.get("cars", "car")) for e in self.entries}
         self.car_tex = {n: _texture(renderer, surf, True) for n, surf in cars.items()}
         # two frames of the Safety Car, its light bar flashing between them
         sc = [_car_surface("#d8dce2", a, a, scale, kind="sb" if self.track.render.get("cars") == "buggy" else "sc")

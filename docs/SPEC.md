@@ -1,14 +1,14 @@
 # FormulaZero v1 spec (agreed 2026-12-16)
 
 ## Concept
-Watch a fictional, F1-style season play out on screen over HDMI. Teams, drivers, tracks, seasons and races are configured and started from a web admin page. Primary target: Raspberry Pi Zero 2 W. Development and testing on macOS first.
+Watch a fictional, grand prix style season play out on screen over HDMI. Teams, drivers, tracks, seasons and races are configured and started from a web admin page. Primary target: Raspberry Pi Zero 2 W. Development and testing on macOS first.
 
 ## Data model: library + seasons
 - **Library**: teams, drivers and tracks exist independently and can be swapped in and out.
 - **Season**: 11 teams × 2 drivers (22 cars), assigned per season from the library. The calendar is picked from library tracks. Traits are snapshotted at season start, so later library edits don't rewrite history.
 - **Race**: uses the season line-up by default, with one-off swaps allowed. Races are seeded, so they are deterministic and replayable.
-- **Championship**: Drivers' and Constructors' standings with F1-style points.
-- Everything is fictional, with an F1 vibe. The seed data is 11 teams, 22 drivers and 3 original venues.
+- **Championship**: Drivers' and Constructors' standings with points for the top ten.
+- Everything is fictional, with a grand prix feel. The seed data is 11 teams, 22 drivers and 3 original venues.
 
 ## Track storage
 - Each track is a folder in `tracks/<id>/`, and the folder is the source of truth. SQLite only indexes it.

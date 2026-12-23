@@ -80,9 +80,9 @@ def _spread(x: float, knob: str) -> float:
     """A random factor x (around 1) scaled towards 1 by its knob."""
     return 1.0 + (x - 1.0) * VARY[knob]
 
-_F1_GEARS = [12500 / v for v in (31, 40, 50, 59, 68, 77, 86, 97)]       # rpm per m/s, 1st to 8th
+_CAR_GEARS = [12500 / v for v in (31, 40, 50, 59, 68, 77, 86, 97)]       # rpm per m/s, 1st to 8th
 KINDS = {
-    "f1": dict(redline=12500, idle=4200, gears=_F1_GEARS, formant=(650, 1500, 3000), rasp=0.32, gain=1.0),
+    "car": dict(redline=12500, idle=4200, gears=_CAR_GEARS, formant=(650, 1500, 3000), rasp=0.32, gain=1.0),
     # the Safety Car: a flat-six road car, lower and growlier, never revving like the racers
     "sc": dict(redline=8200, idle=1100, gears=[8200 / v for v in (25, 36, 48, 60, 72, 84, 95)],
                formant=(300, 800, 1900), rasp=0.45, gain=0.8),
@@ -125,7 +125,7 @@ class Voice:
     """One car's engine: its gearbox and the state carried from chunk to chunk."""
 
     def __init__(self, key: str, kind: str, team: str):
-        self.key, self.kind = key, kind if kind in KINDS else "f1"
+        self.key, self.kind = key, kind if kind in KINDS else "car"
         self.spec = sp = KINDS[self.kind]
         rng = np.random.default_rng(zlib.crc32(f"{team}".encode()))     # team-mates share a power unit
         self.phases = np.exp(1j * rng.uniform(0, 2 * np.pi, _K.size)).astype(np.complex64)
@@ -283,7 +283,7 @@ class Bank:
         if phase != "q":
             for key, kind, team, lx, ly, vx, vy in cars:
                 vo = self.voices.get(key)
-                if vo is None or vo.kind != (kind if kind in KINDS else "f1"):
+                if vo is None or vo.kind != (kind if kind in KINDS else "car"):
                     vo = self.voices[key] = Voice(key, kind, team)
                 seen.add(key)
                 rows.append((vo, vo.step(lx, ly, vx, vy, phase, dt)))

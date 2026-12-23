@@ -376,7 +376,7 @@ class Hud:
             c.text("mono", fmt_lap(ft), (200, 200, 220), (X + 26 + cw, 0), mid=261.5)
 
     def _sector_blocks(self, c, car, x, y):
-        """Three small blocks, one per sector (F1 style): white = done, green = the driver's
+        """Three small blocks, one per sector (as on a TV timing tower): white = done, green = the driver's
         personal best, purple = fastest of anyone; dark = not reached yet. The finished lap stays
         up until sector 1 of the next one is done, so its last sector can be seen."""
         best = self.race.best_sector_overall

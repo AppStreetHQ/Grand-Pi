@@ -255,7 +255,7 @@ class RaceControl:
                 if not self.unlapping:
                     race.emit("sc", "LAPPED CARS HAVE CAUGHT UP")
             # waiting at the line for the queue to form up: if it does before the leader is
-            # through sector 2, the Safety Car can still come in at the end of this lap (as in F1)
+            # through sector 2, the Safety Car can still come in at the end of this lap
             if self.mode == SC and self._late_call and lead:
                 if (lead.s % race.track.length) >= race.track.sector_starts[2]:
                     self._late_call = False

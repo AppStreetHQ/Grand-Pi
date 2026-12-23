@@ -8,7 +8,7 @@ a championship in progress:
 
 Each finished round is stored with its seed, so any round can be replayed exactly with --seed.
 Standings are worked out from the stored rounds every time (nothing to get out of step).
-Ties are split F1-style on countback: most wins, then most 2nd places, and so on.
+Ties are split on countback: most wins, then most 2nd places, and so on.
 """
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
 # FormulaZero
 
-A fictional, F1-style motor racing season that plays itself out on your TV, from a Raspberry Pi.
+A fictional single-seater motor racing season that plays itself out on your TV, from a Raspberry Pi.
 You don't drive: you watch 22 cars race in pixel art over HDMI, with a live timing tower, commentary,
 team radio, crash replays and the sound from the grandstand. Phones and laptops on the same Wi-Fi can
 follow the timing, rename the teams, run a championship and call the pit stops from a web page.
@@ -174,11 +174,11 @@ After editing the service file, run `sudo systemctl daemon-reload && sudo system
 
 ## Licence
 
-Copyright (C) 2026 AppStreetHQ. FormulaZero is free software under the [GNU General Public License, version 3](LICENSE):
+Copyright (C) 2026 Nigel Street. FormulaZero is free software under the [GNU General Public License, version 3](LICENSE):
 you can use, change and share it, and if you distribute your own version, its source must be available under the
 same licence. It comes with no warranty.
 
 The fonts in `assets/fonts` (Inter, JetBrains Mono and Silkscreen) are under the SIL Open Font License, included beside them.
 
 FormulaZero is an independent project with invented teams, drivers and circuits. It is not associated with
-Formula 1 or any racing series, team or circuit.
+any real racing series, team or circuit.
