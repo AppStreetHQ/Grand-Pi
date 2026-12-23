@@ -77,7 +77,8 @@ EDGE_RATE = 0.3        # the limit closes back in at this rate as it rejoins (ha
 BACK_MAX_PX = 30.0     # most a car is drawn dropped back to clear the car ahead (world px)
 BACK_STEP_PX = 1.0
 SPIN_DRAW_S = 1.6      # a spinning car is drawn turning one full circle over this long (race s)
-CRAB_MAX = 0.3         # sideways on screen never more than this x forward speed (~17 degrees)
+CRAB_MAX = 0.1         # sideways on screen never more than this x forward distance (~6 degrees): a car
+                       # eases across the track as it goes, never darts across it (Nige: "perpendicular")
 BACK_FWD_SHARE = 0.4   # dropping back never takes more than this share of the car's forward speed
 BACK_LOOK_M = 120.0    # cars this far ahead (m, drawn) are checked
 BACK_OMEGA = 5.0       # spring rate of the drop-back (1/s)...
@@ -359,7 +360,7 @@ class Display:
             return s2, ln
         return s2, ln + self.drawn_lateral(s2, ln + dev) - self.drawn_lateral(s2, ln)
 
-    def _calm(self, key, dev: float, dt: float) -> float:
+    def _calm(self, key, dev: float, dt: float, free: bool = False) -> float:
         """The car's drawn move off the racing line, smoothed: the sim's small, quick lateral
         adjustments (peeks, stagger, tow, a twitch of defence) would read on screen as cars
         sliding side to side. A steady move (a pass, a defensive line) still comes through."""
@@ -368,7 +369,7 @@ class Display:
             new, rate = dev, self.dev_rate_drawn.get(key, 0.0) if cur is not None else 0.0
         else:
             want = cur + (dev - cur) * (1.0 - math.exp(-dt / DEV_TAU_S))
-            step = min(DEV_RATE, self._crab(key)) * dt
+            step = (DEV_RATE * 3 if free else min(DEV_RATE, self._crab(key))) * dt   # free: sliding off
             new = cur + max(-step, min(step, want - cur))
             rate = (new - cur) / dt
         self.dev_drawn[key] = new
@@ -514,7 +515,7 @@ class Display:
                     and frozenset((c.number, p[4].number)) not in touched]
             hd_car = self.heading.get(c.number)                     # as it's drawn: turned on its path
             while near:
-                x, y, hd = self.proj.at(s2 - b / ppm, lat)
+                x, y, hd = self.proj.at(s2 - b / ppm, lat - race.line_at(s2) + race.line_at(s2 - b / ppm))
                 hd = hd if hd_car is None else hd_car
                 if not any(_rects_overlap(x, y, hd, p[0], p[1], p[2]) for p in near):
                     break
@@ -522,7 +523,7 @@ class Display:
                     break
                 b += BACK_STEP_PX
             target[c.number] = b
-            x, y, hd = self.proj.at(s2 - b / ppm, lat)
+            x, y, hd = self.proj.at(s2 - b / ppm, lat - race.line_at(s2) + race.line_at(s2 - b / ppm))
             hd = hd if hd_car is None else hd_car
             placed.append((x, y, hd, s2 - b / ppm, c))
         w = BACK_OMEGA                               # a critically damped spring, speed capped:
@@ -592,7 +593,7 @@ class Display:
         def pose(key, s, lateral, dev_rate, v, edge=ON_EDGE):
             """Position, and heading along the car's actual path: the racing line's curve plus
             any move across the track, eased a little so it flows and never flickers."""
-            dev = self._calm(key, lateral - race.line_at(s), dt)
+            dev = self._calm(key, lateral - race.line_at(s), dt, free=edge > ON_EDGE)
             # the car points where it's actually going on screen: the drawn (smoothed) move
             # across plus any easing over to make room, not the sim's raw steering
             across = self.dev_rate_drawn.get(key, 0.0) + self.room_v.get(key, 0.0)
@@ -603,16 +604,18 @@ class Display:
             # bend is very short and swings wildly: cars spun in place at Fulmine T8)
             room = self.room.get(key, 0.0)
             back = self.back.get(key, 0.0) / self.proj.ppm   # dropped back to clear the car ahead (m)
-            s2, lat = self.place(s, dev)
-            sa, la = self.place(s - PATH_DS, dev - slope * PATH_DS)
-            sb, lb = self.place(s + PATH_DS, dev + slope * PATH_DS)
+            # a car dropped back to clear the one ahead is drawn on the racing line where it's
+            # drawn, not shifted back with the line's offset from further up the road (through
+            # a chicane that put queued cars across the track, veering at right angles: Nige)
+            s2, lat = self.place(s - back, dev)
+            sa, la = self.place(s - back - PATH_DS, dev - slope * PATH_DS)
+            sb, lb = self.place(s - back + PATH_DS, dev + slope * PATH_DS)
             # never drawn off the road (or, sliding off, over the spectators); the limit eases
             # back in as a car rejoins, so it never snaps across
             e = self.edges.get(key, edge)
             e = edge if edge >= e else max(edge, e - EDGE_RATE * dt)
             self.edges[key] = e
             lat, la, lb = (max(-e, min(e, q + room)) for q in (lat, la, lb))
-            s2, sa, sb = s2 - back, sa - back, sb - back
             x, y, hd_c = self.proj.at(s2, lat)
             along = ((sb - sa) % self.track.length) * self.proj.ppm
             want = hd_c + math.atan2((lb - la) * self.proj.half_w, max(along, 1e-6))
