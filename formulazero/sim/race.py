@@ -275,6 +275,7 @@ class CarState:
     manoeuvre: tuple | None = None  # (defender number, time the move must be done by)
     slip: float = 0.0
     pass_extra: float = 0.0
+    gift_m: float = 0.0         # metres gained this lap from committed-move closing speed
     zone: int = -1                 # braking zone the car is in (-1 = none)
     exec_zone: int = -1            # zone of the last corner execution, and its entry-speed error
     eps: float = 0.0
@@ -1040,6 +1041,7 @@ class Race:
                 v = target
             if c.manoeuvre and self.t < c.manoeuvre[1]:
                 v_move = v + c.pass_extra   # extra closing speed to complete a committed move
+                c.gift_m += c.pass_extra * dt
             else:
                 v_move = v
             free_v[c.number] = v
@@ -1465,6 +1467,11 @@ class Race:
     def _lap_done(self, c: CarState, tc: float) -> None:
         lap_t = tc - c.lap_start
         c.lap_start = tc
+        # Lap times are the car's own pace: the extra closing speed that completes a pass is a
+        # race device, not speed, so the metres it gave are timed at the lap's average speed.
+        if c.gift_m > 0.0 and lap_t > 0.0:
+            lap_t *= 1.0 + c.gift_m / self.track.length
+        c.gift_m = 0.0
         c.laps += 1
         while len(self.lap_cross) < c.laps:
             self.lap_cross.append([])
