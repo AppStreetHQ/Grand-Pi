@@ -113,9 +113,12 @@ class Radio:
                 if lead.status == RUNNING:
                     self._add("sc", lead, every_s=0)
             elif e.kind == "dnf" and cars:
-                c = race.car(cars[0])
-                self._add("crash" if "CRASH" in e.text else "failure", c, every_s=0,
-                          extra=race.track.where(c.s))
+                c = cars[0]                      # already the car (cars are looked up above)
+                where = race.track.where(c.s)
+                turn = e.text.split("CRASHED AT T")[-1].split()[0] if "CRASHED AT T" in e.text else ""
+                if turn.isdigit():
+                    where = f"AT TURN {turn}"    # a crash goes off into the turn it named
+                self._add("crash" if "CRASH" in e.text else "failure", c, every_s=0, extra=where)
             elif e.kind == "teamask" and len(cars) == 2:
                 self._add("teammate", cars[0], cars[1], every_s=0)
             elif e.kind == "teamorder" and len(cars) == 2:

@@ -1,6 +1,7 @@
 """HUD: venue banner, timing tower, commentary ticker, start lights and results overlay."""
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 import pygame
@@ -9,6 +10,8 @@ from ..sim.race import DNF, FINISHED, Race, fmt_gap, fmt_lap
 from .radio import Radio
 from .sprites import hex_rgb
 from .venue import TRACK_W, W, H
+
+log = logging.getLogger(__name__)
 
 ASSETS = Path(__file__).resolve().parents[2] / "assets"
 
@@ -204,7 +207,15 @@ class Hud:
         return best[1]
 
     def radio_msg(self, now_real):
-        return self.radio.update(now_real)
+        # the team radio is an extra: a fault in it is logged and skipped (the events it choked
+        # on are passed over) rather than stopping the race on the TV
+        try:
+            return self.radio.update(now_real)
+        except Exception:
+            log.exception("team radio failed; skipping its pending events")
+            self.radio.seen = len(self.race.events)
+            self.radio.queue.clear()
+            return None
 
     def radio_rect(self):
         x, y = self.radio_xy
