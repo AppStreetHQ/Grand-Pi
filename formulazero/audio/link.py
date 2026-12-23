@@ -26,6 +26,18 @@ def available() -> str | None:
     return None
 
 
+def read_exact(out, size: int):
+    """Exactly size bytes from a raw pipe, which hands over whatever has arrived (often less);
+    None at the end of the stream."""
+    buf = bytearray()
+    while len(buf) < size:
+        part = out.read(size - len(buf))
+        if not part:
+            return None
+        buf += part
+    return bytes(buf)
+
+
 class SoundLink:
     def __init__(self, device: str | None = None, workers: int | None = None, web=None):
         self.proc = None
@@ -84,10 +96,14 @@ class SoundLink:
         size = WEB_FRAME.size + CHUNK * 4
         out = self.proc.stdout
         while True:
-            frame = out.read(size)
-            if not frame or len(frame) < size:
+            frame = read_exact(out, size)
+            if frame is None:            # the sound process has gone
+                self.web.available = False
                 return
-            self.web.publish(frame)
+            try:
+                self.web.publish(frame)
+            except Exception as e:       # a listener's trouble must never stop the feed for the rest
+                print(f"sound: web listener error ({e})", flush=True)
 
     def close(self) -> None:
         if self.proc is not None:

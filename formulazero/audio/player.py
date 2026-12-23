@@ -92,7 +92,7 @@ class AplaySink:
         cmd = ["aplay", "-q", "-t", "raw", "-f", "S16_LE", "-r", str(RATE), "-c", "2", "-B", "200000"]
         if device:
             cmd += ["-D", device]
-        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, bufsize=0)
+        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, bufsize=0)  # stdout carries the web feed
         try:
             import fcntl
             fcntl.fcntl(self.proc.stdin.fileno(), 1031, 4096)   # F_SETPIPE_SZ: small, so the sound keeps up with the picture

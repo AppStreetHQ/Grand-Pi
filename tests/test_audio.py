@@ -173,3 +173,26 @@ class PitLaneTest(unittest.TestCase):
         stop = ("p5-1", "guns", "t", 1.0, 40.0, 0.125, 2.25, 6.5)
         _, _, back = decode(encode("r", 1.0, [stop]).decode())
         self.assertEqual(back[0], stop)
+
+
+def test_web_feed_survives_short_reads():
+    """A raw pipe hands over whatever has arrived; frames must still come through whole and in step."""
+    import os, threading, time
+    from formulazero.audio.link import read_exact
+    r, w = os.pipe()
+    out = os.fdopen(r, "rb", buffering=0)
+    size = 8 + 1102 * 4
+    frames = [bytes([i]) * size for i in range(5)]
+    blob = b"".join(frames)
+
+    def writer():
+        for i in range(0, len(blob), 1000):      # dribbled out in pieces that straddle frames
+            os.write(w, blob[i:i + 1000])
+            time.sleep(0.001)
+        os.close(w)
+
+    threading.Thread(target=writer, daemon=True).start()
+    got = []
+    while (f := read_exact(out, size)) is not None:
+        got.append(f)
+    assert got == frames

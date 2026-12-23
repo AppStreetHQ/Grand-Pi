@@ -17,6 +17,8 @@ main.wide { max-width: 1500px; }
 #msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
        color: var(--dim); font-weight: 700; text-align: center; padding: 20px; }
 #tower { flex: 0 0 290px; font-size: 13px; }
+#sndbtn { font-weight: 800; letter-spacing: .06em; font-size: 12px; }
+#sndbtn.on { background: var(--accent); color: #111; }
 #tower .secs i { width: 11px; height: 6px; }
 #ticker { position: absolute; left: 1.2%; bottom: 1.6%; max-width: 96%; background: #0e0e1c; border: 1px solid #3cdcff;
           color: #78f0ff; font-family: var(--mono); font-weight: 700; font-size: clamp(10px, 1.3vw, 15px);
@@ -43,7 +45,7 @@ main.wide { max-width: 1500px; }
       <span id="flag" class="pill dim">-</span>
       <span id="paused" class="pill paused" hidden>Paused</span>
       <div class="lapbox"><small>LAP</small> <span id="lap">-</span></div>
-      <button class="btn ghost" id="sndbtn" title="Race sound, as heard in the grandstand on the TV">🔇 Sound</button>
+      <button class="btn ghost" id="sndbtn" title="Race sound, as heard in the grandstand on the TV">SOUND OFF</button>
       <button class="btn ghost" id="fsbtn" title="Full screen">⛶</button>
     </div>
   </div>
@@ -276,16 +278,38 @@ stream("/api/live/stream", onLive);
 // ---------------------------------------------------------------- race sound
 // The Pi's own grandstand mix, streamed: 50 ms chunks, each stamped with when the TV plays it
 // (the same clock as the view's frames), scheduled to play as the picture shows that moment.
-const snd = { ctx: null, abort: null, next: 0, stats: { late: 0, played: 0, resync: 0 } };
-async function soundOn() {
-  const btn = document.getElementById("sndbtn");
-  snd.ctx = new (window.AudioContext || window.webkitAudioContext)();
-  snd.abort = new AbortController();
-  snd.next = 0;
-  btn.textContent = "🔊 Sound";
+const snd = { ctx: null, abort: null, next: 0, got: 0, stats: { late: 0, played: 0, resync: 0 } };
+function sndLabel(text, on) {
+  const b = document.getElementById("sndbtn");
+  b.textContent = text;
+  b.classList.toggle("on", !!on);
+}
+function soundOn() {
+  // Made and unlocked inside the tap itself: Safari only lets a page start sound from a tap
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const blip = ctx.createBufferSource();
+  blip.buffer = ctx.createBuffer(1, 1, 22050); blip.connect(ctx.destination); blip.start(0);
+  if (ctx.resume) ctx.resume();
+  snd.ctx = ctx; snd.abort = new AbortController(); snd.next = 0; snd.got = 0;
+  sndLabel("SOUND: CONNECTING", true);
+  snd.watch = setInterval(soundStatus, 1000);
+  stream_sound(ctx, snd.abort.signal);
+}
+function soundStatus() {
+  const ctx = snd.ctx;
+  if (!ctx) return;
+  const age = performance.now() / 1000 - snd.got;
+  if (ctx.state !== "running") sndLabel("SOUND: TAP AGAIN", false);         // the browser is holding it back
+  else if (!snd.got || age > 2) sndLabel(snd.got ? "SOUND: NO AUDIO" : "SOUND: WAITING", false);
+  else if (offset === null) sndLabel("SOUND: NO PICTURE", false);
+  else sndLabel("SOUND ON", true);
+  document.getElementById("sndbtn").title = `played ${snd.stats.played}, late ${snd.stats.late}, ` +
+    `state ${ctx.state}, offset ${snd.stats.err != null ? (snd.stats.err * 1000).toFixed(0) + " ms" : "-"}`;
+}
+async function stream_sound(ctx, signal) {
   try {
-    const r = await fetch("/api/view/audio", { signal: snd.abort.signal });
-    if (!r.ok) throw new Error("no sound");
+    const r = await fetch("/api/view/audio", { signal });
+    if (!r.ok) { soundOff("NO SOUND HERE"); return; }
     const reader = r.body.getReader();
     let buf = new Uint8Array(0), head = null, size = 0;
     for (;;) {
@@ -298,18 +322,21 @@ async function soundOn() {
         size = 8 + head.chunk * 4; buf = buf.slice(64);
       }
       while (head && buf.length >= size) {
+        snd.got = performance.now() / 1000;
         playChunk(head, buf.slice(0, size)); buf = buf.slice(size);
       }
     }
+    if (snd.ctx === ctx) soundOff("SOUND: LOST");
   } catch (e) {
-    if (snd.ctx) btn.textContent = "🔇 No sound";
+    if (snd.ctx === ctx) soundOff("SOUND: LOST");
   }
 }
-function soundOff() {
+function soundOff(label) {
   if (snd.abort) snd.abort.abort();
   if (snd.ctx) snd.ctx.close();
+  clearInterval(snd.watch);
   snd.ctx = snd.abort = null;
-  document.getElementById("sndbtn").textContent = "🔇 Sound";
+  sndLabel(label || "SOUND OFF", false);
 }
 function playChunk(head, frame) {
   const ctx = snd.ctx;
@@ -319,8 +346,11 @@ function playChunk(head, frame) {
   // when the picture shows that moment, on this page's clock, then on the audio clock
   const atPerf = heard + offset + DELAY;
   const ts = ctx.getOutputTimestamp ? ctx.getOutputTimestamp() : null;
-  const want = ts && ts.performanceTime ? ts.contextTime + (atPerf - ts.performanceTime / 1000)
-                                        : ctx.currentTime + (atPerf - performance.now() / 1000);
+  let want = ctx.currentTime + (atPerf - performance.now() / 1000);
+  if (ts && ts.performanceTime) {           // finer, when the browser's answer is believable (Safari's isn't always)
+    const fine = ts.contextTime + (atPerf - ts.performanceTime / 1000);
+    if (Math.abs(fine - want) < 0.25) want = fine;
+  }
   const n = head.chunk, ab = ctx.createBuffer(2, n, head.rate);
   const L = ab.getChannelData(0), R = ab.getChannelData(1);
   for (let i = 0; i < n; i++) { L[i] = dv.getInt16(8 + i * 4, true) / 32768; R[i] = dv.getInt16(10 + i * 4, true) / 32768; }
@@ -332,7 +362,10 @@ function playChunk(head, frame) {
   snd.stats.played++;
   snd.stats.err = snd.next - n / head.rate - want;     // scheduled vs where the picture is (s)
 }
-document.getElementById("sndbtn").onclick = () => snd.ctx ? soundOff() : soundOn();
+document.getElementById("sndbtn").onclick = () => {
+  if (snd.ctx && snd.ctx.state !== "running") { snd.ctx.resume(); return; }   // a second tap to unblock it
+  snd.ctx ? soundOff() : soundOn();
+};
 
 document.getElementById("fsbtn").onclick = () => {
   const st = document.getElementById("stage");
