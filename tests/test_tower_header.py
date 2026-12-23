@@ -56,6 +56,33 @@ class TowerHeaderTests(unittest.TestCase):
                                      (venue, sky, mode, chequered, pit, a, b))
                     self.assertLessEqual(max(a[3], b[3]), W)
 
+    def test_tyre_letter_clears_its_neighbours(self):
+        """The W for wets, against the sector blocks and the widest things in the gap column."""
+        pygame.font.init()
+        race = Race(load_track("airfield"), default_entries(), laps=20, seed=1, grid="pace", weather=False)
+        for car in race.cars:
+            car.compound = "wet"
+        hud = Hud(race)
+        for race.t in (30.0, 90.0):                       # LEADER, INTERVAL
+            seen = {}
+
+            class Row(Canvas):
+                def text(self, font, s, colour, pos, right=False, mid=None):
+                    w = super().text(font, s, colour, pos, right=right, mid=mid)
+                    if mid == 33.5:
+                        seen[s] = (pos[0] - w, pos[0]) if right else (pos[0], pos[0] + w)
+                    return w
+
+                def rect(self, colour, r, width=0, radius=0):
+                    super().rect(colour, r, width, radius)
+                    if r[2] == 3.5 and r[1] < 40:
+                        seen["sectors"] = (r[0], r[0] + r[2])
+
+            hud.tower(Row(pygame.Surface(((W - TRACK_W) * 4, H * 4)), 4.0, TRACK_W, 0))
+            head = seen["LEADER" if race.t < 60 else "INTERVAL"]
+            self.assertLess(seen["sectors"][1], seen["W"][0])
+            self.assertLess(seen["W"][1] + 0.5, head[0], seen)
+
 
 if __name__ == "__main__":
     unittest.main()

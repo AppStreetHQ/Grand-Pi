@@ -386,10 +386,10 @@ class Hud:
                 c.rect(PURPLE, (X + 64, y + 2.5, 15, 8), radius=1.5)
                 c.text("bold", "FL", (255, 255, 255), (X + 71.5 - c.size("bold", "FL") / 2, y), mid=m)
             if not out:
-                self._sector_blocks(c, car, X + 83, y + 4)
+                self._sector_blocks(c, car, X + 80.5, y + 4)
                 if car.compound != "slick":                         # on wets (blue W) or inters (green I)
                     wets = car.compound == "wet"
-                    c.text("bold", "W" if wets else "I", TYRE_WET if wets else TYRE_INTER, (X + (97.5 if wets else 99.5), y), mid=m)
+                    c.text("bold", "W" if wets else "I", TYRE_WET if wets else TYRE_INTER, (X + (94 if wets else 96), y), mid=m)
             g = fmt_gap(r, interval)
             col = RED if out else (ORANGE if r.get("pit") else YELLOW if r["pos"] == 1 else ((160, 160, 180) if r["laps_down"] else (200, 200, 220)))
             c.text("small" if g[:1].isalpha() else "mono", g, col, (X + pw - 5, y), right=True, mid=m)

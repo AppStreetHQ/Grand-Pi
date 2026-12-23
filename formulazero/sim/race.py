@@ -194,10 +194,11 @@ COMPOUNDS = {"slick": (0.0, 1.0), "inter": (0.03, 3.0), "wet": (0.06, 5.0)}
 WET_SIGMA = 2.2                # wobble added at the corners on slicks on a soaked track (x SLIDE for
                                # the others): the slides, offs and spins come out of that
 WET_SNAP = 0.65                # ...and how much sooner a slide there turns into a spin
-WET_LAP_SHARE = 0.75           # share of the slow-corner loss a whole lap feels (pit wall sums)
-RAIN_GUESS_LAPS = (1.5, 4.5)   # with rain falling, how much longer each pit wall reckons it lasts:
+RAIN_GUESS = (0.06, 0.22)      # how long each pit wall reckons a shower lasts (share of the race):
 RAIN_RADAR = 0.5               # ...its own hunch in that range, this much corrected by the radar
-RISK_S = 10.0                  # seconds a lap a pit wall counts for the risk of sliding off, x slide
+RISK_S = (-6.0, 13.0)          # seconds a lap a pit wall adds for sliding about on the wrong tyres, x
+                               # slide: gamblers with a racy driver shrug it off (and think they will
+                               # lose less than the sums say), cautious ones want wets on
 
 
 def tyre_loss(wear: float) -> float:
@@ -395,6 +396,8 @@ class Race:
         self._lane_m = min(0.4 * L, loss / (1.0 / PIT_V - 1.0 / self._v_lap))   # pit lane, entry to exit
         # one shower at most, at venues where it rains (True = roll for it, False = dry)
         self.weather = Weather.roll(track.rain, f"{track.id}:{seed}", self.laps, L / self._v_lap) if weather is True else weather or None
+        # how much of the slow-corner loss a whole lap here feels (for the pit walls' sums)
+        self._wet_share = sum(speed_share(v) / max(v, 1.0) for v in ref) / sum(1.0 / max(v, 1.0) for v in ref)
         self.wet = 0.0                                       # how wet the track is now, 0..1
         self._sky = "dry"
         self.zones, self._zmap = find_zones(ref)
@@ -1356,16 +1359,20 @@ class Race:
             return
         W, team = self.weather, c.entry.team.id
         lap_t = self.track.length / self._v_lap
-        lo, hi = RAIN_GUESS_LAPS
+        lo, hi = (max(1.5, g * self.laps) for g in RAIN_GUESS)
         hunch = lo + (hi - lo) * (zlib.crc32(f"rain:{team}:{self.seed}".encode()) % 1000) / 999.0
         left = max(0.0, W.stop - self.t)
-        guess = RAIN_RADAR * left + (1.0 - RAIN_RADAR) * hunch * lap_t
+        guess = RAIN_RADAR * left + (1.0 - RAIN_RADAR) * max(0.3 * lap_t, hunch * lap_t - (self.t - W.start))
         wets = [W.forecast(self.t, self.t + (0.8 + a) * lap_t, guess) for a in range(n)]
         rate = c.tyre_rate / TYRE_LIFE_LAPS
+        # nerve: this team's on the day, and how racy the driver is
+        day = (zlib.crc32(f"nerve:{c.number}:{self.seed}".encode()) % 1000) / 999.0
+        nerve = 0.65 * day + 0.35 * c.entry.driver.raciness
+        risk = RISK_S[1] + (RISK_S[0] - RISK_S[1]) * nerve
 
         def lap_cost(k: str, w: float, tyre: float) -> float:
-            loss = grip_loss(k, w, COMPOUNDS[k][0]) * WET_LAP_SHARE + tyre_dread(tyre)
-            return lap_t * loss / (1.0 - min(0.6, loss)) + RISK_S * SLIDE[k] * w
+            loss = grip_loss(k, w, COMPOUNDS[k][0]) * self._wet_share + tyre_dread(tyre)
+            return lap_t * loss / (1.0 - min(0.6, loss)) + risk * SLIDE[k] * w
 
         stop = (self.track.pit_lane or {}).get("loss_s", PIT_LOSS_S) + sum(TYRE_STOP_S) / 2 + STUCK_P * sum(STUCK_S) / 2
         # best[a] = (cost of the laps from a on, starting with a stop just before lap a; tyres fitted)

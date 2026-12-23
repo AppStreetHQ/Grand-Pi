@@ -13,8 +13,12 @@ from __future__ import annotations
 
 import random
 
-START_AT = (0.08, 0.62)       # the shower starts this far through the race (share of the laps)
-LASTS = (0.20, 0.40)          # ...and lasts this share of the laps...
+# Short, sharp showers (Nige): stop for wets, or hang on with slicks? They can come late enough
+# for the race to finish in the rain, or on a wet track.
+START_AT = (0.08, 0.80)       # the shower starts this far through the race (share of the laps)...
+LATE_P, LATE = 0.30, (0.80, 0.95)   # ...or, this often, late: a wet finish
+LASTS = (0.10, 0.15)          # ...and lasts this share of the laps (2 or 3 of 20)...
+LONG_P, LONG = 0.10, 0.20     # ...or, very occasionally, this much (4 of 20)...
 MIN_LAPS = 2.0                # ...but at least this many laps
 HEAVY = (0.80, 1.00)          # wetness it builds up to
 SOAK_LAPS = 0.7               # laps for the track to get that wet
@@ -59,8 +63,12 @@ class Weather:
         rng = random.Random("weather:" + key)
         if rng.random() >= chance:
             return None
-        start = rng.uniform(*START_AT) * laps * lap_s
-        lasts = max(MIN_LAPS, rng.uniform(*LASTS) * laps) * lap_s
+        late = rng.random() < LATE_P
+        start = rng.uniform(*(LATE if late else START_AT)) * laps * lap_s
+        share = rng.uniform(*LASTS)
+        if rng.random() < LONG_P:
+            share = LONG
+        lasts = max(MIN_LAPS, share * laps) * lap_s
         # laps are slower in the wet, so a little longer in seconds
         return cls(start, start + lasts * 1.1, rng.uniform(*HEAVY), SOAK_LAPS * lap_s,
                    rng.uniform(*DRY_LAPS) * lap_s * 1.05)

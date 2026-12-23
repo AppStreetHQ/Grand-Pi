@@ -8,11 +8,11 @@ from formulazero.sim.weather import Weather
 from formulazero.web.hub import snapshot
 
 
-def shower(start=100.0, stop=400.0):
+def shower(start=100.0, stop=560.0):           # long enough that nobody sane stays on slicks
     return Weather(start, stop, heavy=0.9, soak_s=60.0, dry_s=120.0)
 
 
-def field(venue="airfield", laps=9, seed=3, **kw):
+def field(venue="airfield", laps=12, seed=3, **kw):
     return Race(load_track(venue), default_entries(), laps=laps, seed=seed, hz=25, grid="pace", **kw)
 
 
@@ -37,6 +37,16 @@ class ShowerTests(unittest.TestCase):
             self.assertEqual(w.wetness(w.dry_at), 0.0)
             self.assertTrue(0.8 <= (w.dry_at - w.stop) / 80.0 <= 2.2)
 
+    def test_short_showers_that_can_run_to_the_flag(self):
+        lasts, late = [], 0
+        for s in range(2000):
+            w = Weather.roll(1.0, f"airfield:{s}", 20, 1.0)
+            lasts.append((w.stop - w.start) / 1.1)             # laps
+            late += w.dry_at > 21.0
+        self.assertTrue(all(1.99 <= n <= 4.01 for n in lasts))
+        self.assertTrue(0.05 < sum(n > 3.01 for n in lasts) / 2000 < 0.15)
+        self.assertGreater(late / 2000, 0.2)
+
 
 class WetRaceTests(unittest.TestCase):
     @classmethod
@@ -56,7 +66,7 @@ class WetRaceTests(unittest.TestCase):
 
     def test_the_field_goes_to_wets_and_back(self):
         went = [c for c in self.race.cars if any(k == "wet" for _, k in c.stop_laps)]
-        self.assertGreater(len(went), 15)
+        self.assertGreater(len(went), 11)              # most of them: a few always gamble on slicks
         done = [c for c in went if c.status == "FIN"]
         self.assertGreater(sum(c.compound == "slick" for c in done), 0.8 * len(done))
 
