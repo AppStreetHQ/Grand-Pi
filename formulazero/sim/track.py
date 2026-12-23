@@ -63,6 +63,9 @@ class Track:
     # per-venue racing tune: {"gap": share of a drawn car's length kept in slow corners,
     # "attempt": x how often followers have a go} (so each venue keeps its overtaking)
     racing: dict = field(default_factory=dict)
+    # chance of a shower in a race, from weather.json beside track.json (a file of its own, so the
+    # caches and shipped pictures keyed on track.json stay good); no file = always dry
+    rain: float = 0.0
     # derived
     xs: list[float] = field(default_factory=list, repr=False)
     ys: list[float] = field(default_factory=list, repr=False)
@@ -107,6 +110,9 @@ class Track:
             gravity=g.get("gravity", 1.0), air=g.get("air", 1.0), words=d.get("words", {}),
             racing=d.get("racing", {}),
         )
+        weather = path.parent / "weather.json"
+        if weather.exists():
+            t.rain = float(json.loads(weather.read_text()).get("rain", 0.0))
         t.digest = hashlib.sha1(raw).hexdigest()[:16]
         t._build()
         return t

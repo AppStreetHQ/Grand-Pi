@@ -73,6 +73,7 @@ def snapshot(race: Race, phase: str, paused: bool = False, speed: float = 1.0, e
                    safety=race.track.venue_text("SAFETY CAR").capitalize()),
         lap=race.leader_lap(), laps=race.laps, t=round(race.t, 1), seed=race.seed,
         phase=phase, paused=paused, speed=speed, flag=flag, yellow=bool(yellow), flag_label=label, fastest=fl, rows=rows, chart=race.lap_chart(),
+        weather=dict(sky=race.sky, wet=round(race.wet, 2)),
         events=[dict(t=e.t, kind=e.kind, text=e.text) for e in race.events[-12:]][::-1],
     )
     if extra:
@@ -118,6 +119,7 @@ class ViewAssets:
 
     def __init__(self, key: str, k: float, world, deck, cars: dict, sc: list):
         self.key, self.k = key, k
+        self.rain: dict | None = None      # how to draw rain (render/rain.py), at venues that get it
         self._surfs = {"track": world, **({"deck": deck} if deck is not None else {}),
                        **{f"car{n}": s for n, s in cars.items()}, **{f"sc{i}": s for i, s in enumerate(sc)}}
         self._png: dict[str, bytes] = {}
@@ -134,7 +136,7 @@ class ViewAssets:
                 self._png.pop(old, None)
 
     def meta(self) -> dict:
-        return dict(key=self.key, k=self.k, sizes=self.sizes)
+        return dict(key=self.key, k=self.k, sizes=self.sizes, rain=self.rain)
 
     def png(self, name: str) -> bytes | None:
         with self._lock:

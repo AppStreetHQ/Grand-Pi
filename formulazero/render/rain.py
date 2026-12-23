@@ -1,0 +1,54 @@
+"""Pixel-art rain over the circuit: slanted stripes, a world pixel wide, falling across the map.
+
+Cheap enough for the Pi Zero 2 W: one small texture (a pair of stripes) drawn a few dozen times,
+batched by the GPU, so only the stripes themselves cost fill rate (a full-screen sheet of rain
+would blend the whole picture every frame). Where each pair is depends only on the clock: nothing
+is kept between frames. view.html draws the same thing from the same numbers.
+"""
+from __future__ import annotations
+
+import random
+
+import pygame
+
+from .venue import TRACK_W, H
+
+PAIRS = 110                # pairs of stripes in the heaviest rain
+SPR_W, SPR_H = 9, 12       # the sprite, world px
+FALL = (190.0, 270.0)      # world px per second
+SLANT = 0.34               # px blown left per px fallen
+# (x, y) of each stripe's pixels: two stripes, slanted the way they fall
+STRIPES = [(8, 0), (8, 1), (7, 2), (7, 3), (7, 4), (6, 5), (6, 6),
+           (3, 6), (3, 7), (2, 8), (2, 9), (2, 10), (1, 11)]
+COLOUR = (196, 220, 255)
+ALPHA = 215
+
+
+def _drops() -> list[tuple[float, float, float]]:
+    rng = random.Random(7)
+    return [(rng.uniform(0, TRACK_W), rng.uniform(0, H), rng.uniform(*FALL)) for _ in range(PAIRS)]
+
+
+DROPS = _drops()
+
+
+def sprite() -> pygame.Surface:
+    s = pygame.Surface((SPR_W, SPR_H), pygame.SRCALPHA)
+    s.fill((*COLOUR, 0))
+    for x, y in STRIPES:
+        s.set_at((x, y), (*COLOUR, ALPHA))
+    return s
+
+
+def places(t: float, strength: float):
+    """Top-left of each pair of stripes at time t (s), in whole world px."""
+    span_y, span_x = H + SPR_H, TRACK_W - SPR_W
+    for x0, y0, v in DROPS[:round(PAIRS * min(1.0, strength))]:
+        fall = y0 + v * t
+        yield int((x0 - SLANT * fall) % span_x), int(fall % span_y) - SPR_H
+
+
+def web_config() -> dict:
+    """What the browser needs to draw the same rain."""
+    return dict(drops=[[round(v, 2) for v in d] for d in DROPS], stripes=STRIPES, slant=SLANT,
+                size=[SPR_W, SPR_H], colour="rgba(%d,%d,%d,%.2f)" % (*COLOUR, ALPHA / 255))

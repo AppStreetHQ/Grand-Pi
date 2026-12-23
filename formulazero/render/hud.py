@@ -22,6 +22,8 @@ PURPLE = (150, 60, 230)
 RED = (240, 80, 80)
 ORANGE = (255, 150, 40)
 GREEN = (60, 230, 120)
+RAIN, WETC = (40, 110, 230), (50, 80, 140)            # weather label: raining / wet or drying
+TYRE_WET, TYRE_INTER = (90, 160, 255), (60, 210, 120)
 PANEL = (14, 15, 30)
 STRIPE = (18, 19, 38)
 HILITE = (20, 60, 50)
@@ -75,7 +77,7 @@ class Ticker:
                 self.seen += 1
                 if ev.kind == "teamask":
                     continue           # heard on the team radio instead
-                if race.t - ev.t <= TICKER_STALE_S or ev.kind in ("chequered", "result", "dnf", "stuck"):
+                if race.t - ev.t <= TICKER_STALE_S or ev.kind in ("chequered", "result", "dnf", "stuck", "rain"):
                     self.current, self.shown_at = ev.text, now_real
                     break
         if self.current and now_real - self.shown_at > TICKER_MAX_S and not race.finished:
@@ -336,6 +338,12 @@ class Hud:
                 for b in range(4):
                     if (a + b) % 2:
                         c.rect((10, 10, 10), (X + pw - 12 + a * 2, 4 + b * 2, 2, 2))
+        sky = race.sky                                    # the weather, while there is any
+        if sky != "dry" and not race.finished:
+            label = {"rain": "RAIN", "wet": "WET", "drying": "DRYING"}[sky]
+            w = c.size("bold", label) + 6
+            c.rect(RAIN if sky == "rain" else WETC, (X + 74, 13, w, 8.5), radius=1)
+            c.text("bold", label, (255, 255, 255), (X + 77, 0), mid=17.2)
         c.text("small", mode, (150, 150, 190), (X + pw - 5, 0), right=True, mid=19)
         c.line((50, 52, 80), (X + 4, 24), (X + pw - 4, 24))
         y0, rh = 27, 10
@@ -377,6 +385,9 @@ class Hud:
                 c.text("bold", "FL", (255, 255, 255), (X + 71.5 - c.size("bold", "FL") / 2, y), mid=m)
             if not out:
                 self._sector_blocks(c, car, X + 83, y + 4)
+                if car.compound != "slick":                         # on wets (blue W) or inters (green I)
+                    wets = car.compound == "wet"
+                    c.text("bold", "W" if wets else "I", TYRE_WET if wets else TYRE_INTER, (X + (97.5 if wets else 99.5), y), mid=m)
             g = fmt_gap(r, interval)
             col = RED if out else (ORANGE if r.get("pit") else YELLOW if r["pos"] == 1 else ((160, 160, 180) if r["laps_down"] else (200, 200, 220)))
             c.text("small" if g[:1].isalpha() else "mono", g, col, (X + pw - 5, y), right=True, mid=m)

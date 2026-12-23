@@ -1,0 +1,103 @@
+import unittest
+
+from formulazero.render.radio import Radio
+from formulazero.sim.entities import default_entries
+from formulazero.sim.race import Race
+from formulazero.sim.track import load_track
+from formulazero.sim.weather import Weather
+from formulazero.web.hub import snapshot
+
+
+def shower(start=100.0, stop=400.0):
+    return Weather(start, stop, heavy=0.9, soak_s=60.0, dry_s=120.0)
+
+
+def field(venue="airfield", laps=9, seed=3, **kw):
+    return Race(load_track(venue), default_entries(), laps=laps, seed=seed, hz=25, grid="pace", **kw)
+
+
+class ShowerTests(unittest.TestCase):
+    def test_only_the_rainy_venues_get_rain(self):
+        for venue in ("grauwald-ring", "airfield"):
+            chance = load_track(venue).rain
+            wet = sum(Weather.roll(chance, f"{venue}:{s}", 20, 80.0) is not None for s in range(1000))
+            self.assertAlmostEqual(wet / 1000, chance, delta=0.05)
+        for venue in ("neon-strip", "harbour", "moon"):
+            self.assertTrue(all(field(venue, seed=s).weather is None for s in range(3)))
+
+    def test_same_seed_same_weather(self):
+        a, b = (Weather.roll(1.0, "airfield:7", 20, 80.0) for _ in range(2))
+        self.assertEqual(vars(a), vars(b))
+
+    def test_track_soaks_then_dries_in_one_to_two_laps(self):
+        for s in range(200):
+            w = Weather.roll(1.0, f"airfield:{s}", 20, 80.0)
+            self.assertEqual(w.wetness(w.start), 0.0)
+            self.assertAlmostEqual(w.wetness(w.stop), w.heavy)
+            self.assertEqual(w.wetness(w.dry_at), 0.0)
+            self.assertTrue(0.8 <= (w.dry_at - w.stop) / 80.0 <= 2.2)
+
+
+class WetRaceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        """A full wet race with the real team radio and web snapshot running alongside."""
+        cls.race = r = field(weather=shower())
+        radio, cls.heard, cls.skies, n = Radio(r), set(), set(), 0
+        while not r.finished:
+            r.step()
+            n += 1
+            if n % 5 == 0:
+                msg = radio.update(r.t)
+                if msg:
+                    cls.heard.add(msg[2])
+            if n % 50 == 0:
+                cls.skies.add(snapshot(r, "racing")["weather"]["sky"])
+
+    def test_the_field_goes_to_wets_and_back(self):
+        went = [c for c in self.race.cars if any(k == "wet" for _, k in c.stop_laps)]
+        self.assertGreater(len(went), 15)
+        done = [c for c in went if c.status == "FIN"]
+        self.assertGreater(sum(c.compound == "slick" for c in done), 0.8 * len(done))
+
+    def test_everyone_hears_about_it(self):
+        self.assertEqual(self.skies, {"dry", "rain", "wet", "drying"})
+        self.assertTrue(any("WETS" in m for m in self.heard), self.heard)
+        self.assertEqual(sum(e.kind == "rain" for e in self.race.events), 3)
+
+    def test_wrong_tyres_are_slow_and_slippery(self):
+        r = field(weather=shower())
+        r.run(until=350)
+        c = r.cars[0]
+        slowest = c.profile.index(min(c.profile)) * r.track.length / r.track.n
+        speed, wobble = {}, {}
+        for k in ("slick", "inter", "wet"):
+            c.compound = k
+            speed[k], wobble[k] = r._target(c, slowest), r._sigma(c, "normal")[1]
+        self.assertLess(speed["slick"], 0.9 * speed["wet"])
+        self.assertGreater(wobble["slick"], 2 * wobble["wet"])
+
+    def test_wets_are_ruined_by_a_dry_track(self):
+        r = field(weather=False)
+        self.assertGreater(r._wear_x("wet", 0.0), 4 * r._wear_x("wet", 1.0))
+
+    def test_team_principal_has_the_last_word(self):
+        r = field(weather=shower())
+        r.set_strategy(1, plan_lap=7)               # a set lap: no strategist's stop for the rain
+        r.run(until=130)
+        r.set_strategy(2, tyre="inter", pit_now=True)
+        r.run()
+        self.assertEqual([lap for lap, _ in r.car(1).stop_laps][:1], [7])
+        self.assertEqual(r.car(2).stop_laps[0][1], "inter")
+
+    def test_rewind_replays_the_same_rain(self):
+        r = field(weather=shower())
+        r.run(until=200)
+        back = r.snapshot()
+        r.run(until=260)
+        back.run(until=260)
+        self.assertEqual([(c.number, c.s, c.compound) for c in r.cars], [(c.number, c.s, c.compound) for c in back.cars])
+
+
+if __name__ == "__main__":
+    unittest.main()

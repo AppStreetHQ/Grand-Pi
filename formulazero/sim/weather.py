@@ -1,0 +1,98 @@
+"""Rain: when it falls, and how wet the track is.
+
+A venue with a tracks/<id>/weather.json ({"rain": chance per race}) may get one shower in a race.
+Whether, when, how long and how hard are drawn once, from a random stream of its own, so a seed
+replays with the same weather and dry races are untouched. After that nothing is rolled: the wet
+track costs grip (compound by compound, see grip_loss), and the slower laps, slides, spins and pit
+calls all follow from that.
+
+Wetness runs from 0 (dry) to 1 (soaked). It builds up over most of a lap once the rain starts and
+dries out evenly over one to two laps once it stops.
+"""
+from __future__ import annotations
+
+import random
+
+START_AT = (0.08, 0.62)       # the shower starts this far through the race (share of the laps)
+LASTS = (0.20, 0.40)          # ...and lasts this share of the laps...
+MIN_LAPS = 2.0                # ...but at least this many laps
+HEAVY = (0.80, 1.00)          # wetness it builds up to
+SOAK_LAPS = 0.7               # laps for the track to get that wet
+DRY_LAPS = (1.0, 2.0)         # laps for it to dry once the rain stops
+FADE_S = 8.0                  # the rain itself comes on and dies away over this long
+DAMP = 0.02                   # below this the track counts as dry
+
+# speed lost per compound on a dry track is in race.COMPOUNDS; this is what each loses, in the
+# slow corners, on a soaked one. Slicks have no grooves to clear the water.
+WET_LOSS = {"slick": 0.34, "inter": 0.15, "wet": 0.10}
+# how much a compound slides about on a soaked track (0 = as in the dry, 1 = slicks)
+SLIDE = {"slick": 1.0, "inter": 0.30, "wet": 0.10}
+# wear on a soaked track, x a slick's in the dry (the water cools and lubricates them)
+WET_WEAR = {"slick": 0.6, "inter": 0.9, "wet": 0.8}
+SLOW_V, FAST_V, FAST_SHARE = 40.0, 85.0, 0.45   # full loss up to SLOW_V (m/s), this share of it from FAST_V
+
+
+def grip_loss(compound: str, wet: float, dry_loss: float) -> float:
+    """Speed factor lost in slow corners on a track this wet."""
+    return dry_loss * (1.0 - wet) + WET_LOSS[compound] * wet
+
+
+def speed_share(v: float) -> float:
+    """How much of the wet loss is felt at this speed: all of it in the slow stuff, less flat out
+    (it eases off smoothly, so cars never slow in a step)."""
+    u = (v - SLOW_V) / (FAST_V - SLOW_V)
+    return 1.0 - (1.0 - FAST_SHARE) * max(0.0, min(1.0, u))
+
+
+class Weather:
+    """One shower. Times are race seconds."""
+
+    def __init__(self, start: float, stop: float, heavy: float, soak_s: float, dry_s: float):
+        self.start, self.stop = start, stop
+        self.heavy, self.soak_s, self.dry_s = heavy, soak_s, dry_s
+        self.peak = heavy * min(1.0, (stop - start) / soak_s)   # as wet as it got when the rain stopped
+        self.dry_at = stop + dry_s * self.peak
+
+    @classmethod
+    def roll(cls, chance: float, key: str, laps: int, lap_s: float) -> "Weather | None":
+        """The race's shower, or None if it stays dry. key (venue and seed) picks it."""
+        rng = random.Random("weather:" + key)
+        if rng.random() >= chance:
+            return None
+        start = rng.uniform(*START_AT) * laps * lap_s
+        lasts = max(MIN_LAPS, rng.uniform(*LASTS) * laps) * lap_s
+        # laps are slower in the wet, so a little longer in seconds
+        return cls(start, start + lasts * 1.1, rng.uniform(*HEAVY), SOAK_LAPS * lap_s,
+                   rng.uniform(*DRY_LAPS) * lap_s * 1.05)
+
+    def raining(self, t: float) -> bool:
+        return self.start <= t < self.stop
+
+    def rain(self, t: float) -> float:
+        """How hard it is raining, 0..1 (for the picture)."""
+        up, down = (t - self.start) / FADE_S, (self.stop + FADE_S - t) / FADE_S
+        return self.heavy * max(0.0, min(1.0, up, down))
+
+    def wetness(self, t: float) -> float:
+        if t <= self.start or t >= self.dry_at:
+            return 0.0
+        if t < self.stop:
+            return self.heavy * min(1.0, (t - self.start) / self.soak_s)
+        return max(0.0, self.peak - (t - self.stop) / self.dry_s)
+
+    def forecast(self, now: float, at: float, guess_left: float) -> float:
+        """Wetness a pit wall expects at time `at`, thinking the rain has guess_left s to go."""
+        if now >= self.stop:
+            return self.wetness(at)               # it has stopped: they can see how fast it's drying
+        if now < self.start:
+            return 0.0
+        stop = now + guess_left
+        up = lambda t: self.heavy * min(1.0, (t - self.start) / self.soak_s)
+        return up(at) if at <= stop else max(0.0, up(stop) - (at - stop) / self.dry_s)
+
+    def state(self, t: float) -> str:
+        """'dry', 'rain' (falling), 'wet' (stopped, still soaked) or 'drying'."""
+        if self.raining(t):
+            return "rain"
+        w = self.wetness(t)
+        return "dry" if w < DAMP else "wet" if w > 0.6 else "drying"

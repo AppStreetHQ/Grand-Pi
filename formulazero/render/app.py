@@ -28,7 +28,7 @@ from pygame._sdl2 import video
 from ..sim.entities import default_entries
 from ..sim.race import DNF, RUNNING, Race
 from ..sim.track import load_track
-from . import hotspot, standings
+from . import hotspot, rain, standings
 from .canvas import Canvas, reset as canvas_reset
 from .hud import Fonts, Hud
 from .sprites import buggy_hires_pixel, car_hires_pixel, make_car_hires, sb_hires_pixel, sc_hires_pixel
@@ -183,10 +183,13 @@ class Display:
         tri = pygame.Surface((5, 3), pygame.SRCALPHA)
         pygame.draw.polygon(tri, (255, 230, 90), [(0, 0), (4, 0), (2, 2)])
         self.lead_tex = _texture(renderer, tri, smooth=False)
+        self.rain_tex = _texture(renderer, rain.sprite(), smooth=False) if self.track.rain else None
         self.burst_tex = _texture(renderer, burst_surface(max(8, round(BURST_PX * scale))), True)
         # the same pictures for the web race view (the browser draws its own copy)
         Display._view_n += 1
         self.view_assets = ViewAssets(f"{os.getpid():x}x{Display._view_n}", scale, world, deck, cars, sc)
+        if self.track.rain:
+            self.view_assets.rain = rain.web_config()
         self.layers: dict = {}       # hi-res HUD pieces: name -> [key, texture, world rect]
         self.hud_at = -1.0
 
@@ -711,8 +714,15 @@ class Display:
         for bt, bx, by in inc.live_bursts(race.t):
             self._burst(ox + bx * k, oy + by * k, (race.t - bt) / BURST_S)
             vbursts.append([round(bx, 1), round(by, 1), round((race.t - bt) / BURST_S, 2)])
+        # rain falls over the whole map (the tower, radio and commentary stay dry on top)
+        wx = race.weather
+        falling = wx.rain(race.t) if wx is not None and self.rain_tex and not race.finished else 0.0
+        if falling > 0.0:
+            tex, rw, rh = self.rain_tex, rain.SPR_W * k, rain.SPR_H * k
+            for x, y in rain.places(now_real % 3600.0, falling):
+                tex.draw(dstrect=(ox + x * k, oy + y * k, rw, rh))
         if view:
-            self.view_frame = dict(t=round(now_real, 3), cars=vcars, parked=vparked, flags=vflags,
+            self.view_frame = dict(t=round(now_real, 3), rain=round(falling, 2), cars=vcars, parked=vparked, flags=vflags,
                                    lead=vlead, bursts=vbursts, track=TRACK_W, mapcar=MAP_CAR, w=W, h=H,
                                    **getattr(self, "view_text", {}))
         rt = inc.replay_time(now_real) if self._replay_ready() else None

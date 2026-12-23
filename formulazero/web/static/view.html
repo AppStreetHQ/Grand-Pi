@@ -52,7 +52,7 @@ main.wide { max-width: 1500px; }
   <div id="stage">
     <div id="canvasbox"><canvas id="cv"></canvas><div id="radio" hidden></div><div id="ticker"></div><div id="msg">Connecting…</div></div>
     <div id="tower" class="panel" style="padding:4px"><table class="fixed"><colgroup><col style="width:26px"><col style="width:9px"><col style="width:40px"><col style="width:14px">
-      <col style="width:10px"><col style="width:16px"><col style="width:26px"><col style="width:46px"><col></colgroup><tbody id="rows"></tbody></table></div>
+      <col style="width:10px"><col style="width:16px"><col style="width:26px"><col style="width:44px"><col style="width:18px"><col></colgroup><tbody id="rows"></tbody></table></div>
   </div>
 </main>
 <script>
@@ -60,7 +60,7 @@ FZ.nav("/view");
 const DELAY = 0.2;                 // s behind the newest frame, so there's always a pair to blend
 const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
 const msg = document.getElementById("msg");
-let assets = null, loadingKey = null;
+let assets = null, loadingKey = null, RAIN = null;
 let frames = [], offset = null;
 
 // ---------------------------------------------------------------- pictures
@@ -70,6 +70,7 @@ async function loadAssets(key) {
   frames = [];
   const meta = await (await fetch("/api/view")).json();
   if (meta.key !== key) { loadingKey = null; return; }
+  RAIN = meta.rain || null;
   const imgs = {};
   await Promise.all(Object.keys(meta.sizes).map(name => new Promise(ok => {
     const im = new Image();
@@ -198,6 +199,15 @@ function draw() {
     ctx.lineTo(lead[1] * s, (lead[2] - 11) * s); ctx.fill();
   }
   for (const [x, y, age] of f.bursts) burst(x * s, y * s, age, 1);
+  if (f.rain > 0 && RAIN) {                    // pixel stripes over the whole map, as on the TV
+    const t = (performance.now() / 1000 - offset - DELAY) % 3600, [rw, rh] = RAIN.size;
+    ctx.fillStyle = RAIN.colour;
+    for (const [x0, y0, v] of RAIN.drops.slice(0, Math.round(RAIN.drops.length * Math.min(1, f.rain)))) {
+      const fall = y0 + v * t, wrap = (a, n) => ((a % n) + n) % n;
+      const x = Math.floor(wrap(x0 - RAIN.slant * fall, f0.track - rw)), y = Math.floor(wrap(fall, f0.h + rh)) - rh;
+      for (const [px, py] of RAIN.stripes) ctx.fillRect((x + px) * s, (y + py) * s, s, s);
+    }
+  }
   if (f.replay && track) {                     // slow-motion replay inset, as on the TV
     const rp = f.replay, [bx, by] = rp.box, [bw, bh] = rp.size, z = rp.zoom;
     const X = x => (bx + (x - rp.src[0]) * z) * s, Y = y => (by + (y - rp.src[1]) * z) * s;
@@ -261,6 +271,7 @@ function onLive(s) {
     <td class="c"><span class="pitn" title="Pit stops" style="margin:0">${r.pits || ""}</span></td>
     <td class="c">${r.fastest ? '<span class="fl" style="margin:0">FL</span>' : ""}</td>
     <td class="c"><span class="secs">${r.sectors.map(k => `<i class="${k}"></i>`).join("")}</span></td>
+    <td class="c">${FZ.wetTyre(r)}</td>
     <td class="r num">${FZ.gap(r, iv)}</td></tr>`).join("");
 }
 

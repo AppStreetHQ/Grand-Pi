@@ -32,6 +32,7 @@ from .track import DS, Track
 from .control import SC, SC_IN, VSC, RaceControl
 from .zones import find_zones, reference_profile
 from .line import half_width_m, racing_line
+from .weather import SLIDE, WET_WEAR, Weather, grip_loss, speed_share
 
 POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1]
 FL_POINT = 1          # bonus for the fastest lap, if that driver finishes in the points
@@ -186,9 +187,17 @@ QUALI_NOISE = 0.0025             # std-dev of the 'qualifying' pace grid
 
 RUNNING, FINISHED, DNF = "RUN", "FIN", "DNF"
 
-# tyre compounds on a DRY track (no weather yet): (speed lost, wear x). Intermediates and wets are
-# soft, grooved rubber: slower and they overheat and wear away fast; with rain they will pay.
-COMPOUNDS = {"slick": (0.0, 1.0), "inter": (0.03, 1.8), "wet": (0.06, 2.6)}
+# tyre compounds on a DRY track: (speed lost, wear x). Intermediates and wets are soft, grooved
+# rubber: slower, and they overheat and wear away fast (a set of wets is gone in ~3 dry laps).
+# In the rain they pay: see weather.py for what each compound does on a wet track.
+COMPOUNDS = {"slick": (0.0, 1.0), "inter": (0.03, 3.0), "wet": (0.06, 5.0)}
+WET_SIGMA = 2.2                # wobble added at the corners on slicks on a soaked track (x SLIDE for
+                               # the others): the slides, offs and spins come out of that
+WET_SNAP = 0.65                # ...and how much sooner a slide there turns into a spin
+WET_LAP_SHARE = 0.75           # share of the slow-corner loss a whole lap feels (pit wall sums)
+RAIN_GUESS_LAPS = (1.5, 4.5)   # with rain falling, how much longer each pit wall reckons it lasts:
+RAIN_RADAR = 0.5               # ...its own hunch in that range, this much corrected by the radar
+RISK_S = 10.0                  # seconds a lap a pit wall counts for the risk of sliding off, x slide
 
 
 def tyre_loss(wear: float) -> float:
@@ -289,6 +298,7 @@ class CarState:
     next_compound: str = "slick"   # tyres to fit at the next stop
     plan_lap: int | None = None    # come in at the end of this lap (None = the team's strategists decide)
     stop_laps: list = field(default_factory=list)   # (lap, compound fitted) of each stop made
+    tyre_call: bool = False        # next_compound was picked by them (the strategists leave it alone)
     pit_now: bool = False          # this stop was the Team Principal's Pit now (radio: BOX! BOX! BOX!)
 
     @property
@@ -326,7 +336,8 @@ def _profile(track, phys, mass, corner_skill, brake_skill) -> list[float]:
 
 class Race:
     def __init__(self, track: Track, entries: list[Entry], laps: int | None = None, seed: int | None = None,
-                 grid: list[int] | str = "pace", hz: int = 50, push: float = 0.0):
+                 grid: list[int] | str = "pace", hz: int = 50, push: float = 0.0,
+                 weather: Weather | bool = True):
         self.track = track
         self.laps = laps or track.default_laps
         if seed is None:
@@ -382,6 +393,10 @@ class Race:
         self._raw = {e.number: lap_time(ref) / lap_time(profiles[e.number]) for e in entries}
         loss = (track.pit_lane or {}).get("loss_s", PIT_LOSS_S)
         self._lane_m = min(0.4 * L, loss / (1.0 / PIT_V - 1.0 / self._v_lap))   # pit lane, entry to exit
+        # one shower at most, at venues where it rains (True = roll for it, False = dry)
+        self.weather = Weather.roll(track.rain, f"{track.id}:{seed}", self.laps, L / self._v_lap) if weather is True else weather or None
+        self.wet = 0.0                                       # how wet the track is now, 0..1
+        self._sky = "dry"
         self.zones, self._zmap = find_zones(ref)
         for z in self.zones:                     # name braking zones after the turn they lead into
             z.name = track.corner_at(z.apex_i) or z.name
@@ -444,6 +459,8 @@ class Race:
             c.next_compound = tyre
             if not c.started:
                 c.compound = tyre
+            else:
+                c.tyre_call = True         # stands until the stop, or until the weather turns
         if plan_lap != "keep":
             c.plan_lap = None if plan_lap is None else max(1, min(self.laps - 1, int(plan_lap)))
         if pit_now is True and not c.pit_due and not c.in_pit:
@@ -469,7 +486,10 @@ class Race:
         v = c.profile[i] * c.pace * c.form
         fuel = max(0.0, FUEL_START_KG * (1 - c.laps / self.laps))
         v *= 1.0 - FUEL_PACE_PER_KG * (fuel - FUEL_START_KG / 2)
-        v *= 1.0 - tyre_loss(c.tyre) - COMPOUNDS[c.compound][0]
+        if self.wet:
+            v *= 1.0 - tyre_loss(c.tyre) - self._grip_loss(c.compound) * speed_share(c.profile[i])
+        else:
+            v *= 1.0 - tyre_loss(c.tyre) - COMPOUNDS[c.compound][0]
         if abs(self.track.curvature[i]) > 0.004:
             floor = BODY_SPEED[0] * c.body
             if floor:
@@ -490,6 +510,9 @@ class Race:
             v *= c.error_factor
         return v * self.control.speed_factor(c, i)
 
+    def _grip_loss(self, compound: str) -> float:
+        return grip_loss(compound, self.wet, COMPOUNDS[compound][0])
+
     def _attempts(self, c: CarState, a: CarState, gap_t: float, rating: float = 1.0) -> bool:
         """Does the follower have a go? Racy drivers try more, especially late on or for the win."""
         d = c.entry.driver
@@ -505,12 +528,11 @@ class Race:
         willing *= 1.0 + ATTEMPT_SLOW * self._slower(a, c)        # a wounded car ahead invites a move
         return c.rng.random() < self._attempt * closeness * willing * zone
 
-    @staticmethod
-    def _corner_factor(c: CarState) -> float:
+    def _corner_factor(self, c: CarState) -> float:
         # a typical corner: between the slow- and fast-corner effect of floor damage, and the
         # grip the tyres have left (a car on fresh tyres can follow through the turns and attack)
         return (1.0 - WING_SPEED * c.wing - BODY_SPEED[0] * c.body * (1 + BODY_SLOW_CORNER) / 2
-                - TYRE_GRIP_GAP * tyre_loss(c.tyre))
+                - TYRE_GRIP_GAP * tyre_loss(c.tyre) - (self._grip_loss(c.compound) if self.wet else 0.0))
 
     def _slower(self, a: CarState, c: CarState) -> float:
         """How much slower through the corners a is than c because of damage or worn tyres (0 = no worse)."""
@@ -535,6 +557,8 @@ class Race:
         if c.dirty > 0:
             k += DIRTY_SIGMA
         k += TYRE_SIGMA * min(1.5, c.tyre) + COLD_SIGMA * (1.0 - c.warm)
+        if self.wet:
+            k += WET_SIGMA * SLIDE[c.compound] * self.wet      # sliding about on the water
         margin = EXEC_MARGIN * (1.2 - 0.4 * d.raciness) * (1.0 - self.push)
         if self.push:
             k += PRESSURE_SIGMA * (d.choke - 1.0)          # one lap, everything on it
@@ -574,17 +598,19 @@ class Race:
             return 0.0
         c.zone_boost = 0.0
         rng = c.rng
-        if x < WIDE_X:
+        # on standing water there's no grip to gather a slide up with: it lets go much sooner
+        hold = 1.0 - WET_SNAP * SLIDE[c.compound] * self.wet
+        if x < WIDE_X * hold:
             c.error_until, c.error_factor, c.off = self.t + rng.uniform(0.6, 1.2), 0.80, False
             self.emit("error", f"{c.code} RUNS WIDE AT {z.name}", (c.number,))
-        elif x < OFF_X:
+        elif x < OFF_X * hold:
             c.error_until, c.error_factor, c.off = self.t + rng.uniform(1.5, 3.0), 0.50, True
             rng.random()                                    # (keeps the dice stream as it was)
             c.off_to = -1.3 * self._inside(zi)              # slides off on the outside of the turn
             self.emit("error", f"{c.code} GOES OFF AT {z.name}", (c.number,))
             self.control.incident(c, "off")
         else:
-            crash = min(0.9, (CRASH_BASE + CRASH_PER_X * (x - OFF_X)) * z.v_apex / 70.0)
+            crash = min(0.9, (CRASH_BASE + CRASH_PER_X * (x - OFF_X * hold)) * z.v_apex * (1.0 - (self._grip_loss(c.compound) if self.wet else 0.0)) / 70.0)
             if rng.random() < crash:
                 self._retire(c, f"crashed at {z.name}")
                 self.control.incident(c, "crash")
@@ -929,6 +955,8 @@ class Race:
         dt, L, rng, tr = self.dt, self.track.length, self.rng, self.track
         t_prev = self.t
         self.t += dt
+        if self.weather:
+            self._weather_now()
         for c in self.cars:
             if not c.in_pit:
                 continue
@@ -968,7 +996,7 @@ class Race:
             if c.number in defenders:
                 target *= 1.0 - PASS_BOOST / 2
             if target >= c.v:
-                v = min(target, c.v + c.entry.team.physics().accel(c.v, 850.0, tr.grip, tr.gravity, tr.air) * dt)
+                v = min(target, c.v + c.entry.team.physics().accel(c.v, 850.0, tr.grip * self._traction(c), tr.gravity, tr.air) * dt)
             else:
                 v = target
             if c.manoeuvre and self.t < c.manoeuvre[1]:
@@ -1084,7 +1112,7 @@ class Race:
             if s1 <= s0:
                 continue
             if s1 > 0:
-                wear = c.tyre_rate / TYRE_LIFE_LAPS * COMPOUNDS[c.compound][1]
+                wear = c.tyre_rate / TYRE_LIFE_LAPS * self._wear_x(c.compound, self.wet)
                 if self.control.neutralised:
                     wear *= TYRE_SLOW
                 else:
@@ -1153,6 +1181,8 @@ class Race:
                 c.cur_sectors[prev] = sec_t
                 if c.laps >= 1 or prev > 0 or k >= 1:
                     self._sector_done(c, prev, sec_t)
+                if si == 2 and self._weather_on(c):
+                    self._weather_call(c)            # wets or slicks? In at the end of this lap if so
                 if si == 0:
                     self._lap_done(c, tc)
                     if c.status != RUNNING:
@@ -1190,13 +1220,14 @@ class Race:
             c.wing = 0.0
         c.tyre, c.tyre_laps, c.stuck_said, c.warm = 0.0, 0, False, 0.0
         c.pit_due, c.pit_now, c.pits = False, False, c.pits + 1
-        c.compound = c.next_compound
+        was = c.compound
+        c.compound, c.tyre_call = c.next_compound, False
         c.stop_laps.append((c.laps + 1, c.compound))   # (in at the end of the lap it is on)
         if c.plan_lap is not None and c.plan_lap <= c.laps + 2:
             c.plan_lap = None                         # that planned stop is done (or overtaken by this one)
         c.v, c.manoeuvre, c.error_until, c.off = PIT_V, None, 0.0, False
-        self.emit("pit", f"{c.code} PITS FOR A NEW NOSE AND TYRES" if nose else f"{c.code} PITS FOR FRESH TYRES" if c.next_compound == "slick" else
-                  f"{c.code} PITS FOR {'INTERMEDIATES' if c.next_compound == 'inter' else 'WETS'}",
+        self.emit("pit", f"{c.code} PITS FOR A NEW NOSE AND TYRES" if nose else f"{c.code} PITS FOR {'FRESH TYRES' if was == 'slick' else 'SLICKS'}" if c.compound == "slick" else
+                  f"{c.code} PITS FOR {'INTERMEDIATES' if c.compound == 'inter' else 'WETS'}",
                   (c.number,))
 
     def _pit_entry(self, c: CarState, s0: float, s1: float, t_prev: float) -> bool:
@@ -1210,7 +1241,8 @@ class Race:
         if c.plan_lap is not None and c.laps + 1 >= c.plan_lap and not c.pit_due:
             c.pit_due, c.pit_for = True, "tyres"         # the Team Principal's planned stop: in now
         if not c.pit_due:
-            if not (self.control.neutralised and c.plan_lap is None and self._wants_tyres(c, entry=True)):
+            if not (self.control.neutralised and c.plan_lap is None and not self._weather_on(c)
+                    and self._wants_tyres(c, entry=True)):
                 return False
             c.pit_for = "tyres"
         tc = t_prev + self.dt * (b - s0) / (s1 - s0)
@@ -1277,6 +1309,100 @@ class Race:
         self.emit("box", f"{c.entry.team.short.upper()} CALL {c.code} IN FOR TYRES{why}", (c.number,))
         return False
 
+    # ------------------------------------------------------------------ weather
+    def _weather_now(self) -> None:
+        """The sky and the track, this step; says so when it turns."""
+        w = self.weather
+        self.wet = w.wetness(self.t)
+        sky = w.state(self.t)
+        if sky == self._sky:
+            return
+        was, self._sky = self._sky, sky
+        if sky == "rain":
+            self.emit("rain", "RAIN! THE TRACK IS GETTING WET")
+        elif was == "rain":
+            self.emit("rain", "THE RAIN HAS STOPPED: THE TRACK WILL START TO DRY")
+        elif sky == "dry":
+            self.emit("rain", "THE TRACK IS DRY AGAIN")
+        for c in self.cars:
+            if sky == "rain" or was == "rain":
+                c.tyre_call = False                # tyres picked before it turned no longer stand
+            if sky in ("rain", "dry") and not c.tyre_call:
+                c.next_compound = "wet" if sky == "rain" else "slick"
+
+    @property
+    def sky(self) -> str:
+        """'dry', 'rain', 'wet' (rain over, still soaked) or 'drying'."""
+        return self._sky
+
+    def _wear_x(self, compound: str, wet: float) -> float:
+        dry = COMPOUNDS[compound][1]
+        return dry + (WET_WEAR[compound] - dry) * wet if wet else dry
+
+    def _traction(self, c: CarState) -> float:
+        return (1.0 - self._grip_loss(c.compound)) ** 2 if self.wet else 1.0
+
+    def _weather_on(self, c: CarState) -> bool:
+        """Is this car's next stop about the weather (rather than plain tyre wear)?"""
+        return self.weather is not None and (self._sky != "dry" or (c.compound != "slick" and self.t > self.weather.start))
+
+    def _weather_call(self, c: CarState) -> None:
+        """The pit wall's sums in the last sector, with the track wet or the wrong tyres on: over the
+        laps left, is it quicker to come in at the end of this lap (and for what), a lap or more
+        later, or not at all? Each lap is costed from the wetness they expect by then: the grip of
+        the tyres on it, their wear, and the risk of sliding off."""
+        n = self.laps - c.laps - 1                       # laps left after this one
+        if n < 1 or c.in_pit or self.chequered:
+            return
+        W, team = self.weather, c.entry.team.id
+        lap_t = self.track.length / self._v_lap
+        lo, hi = RAIN_GUESS_LAPS
+        hunch = lo + (hi - lo) * (zlib.crc32(f"rain:{team}:{self.seed}".encode()) % 1000) / 999.0
+        left = max(0.0, W.stop - self.t)
+        guess = RAIN_RADAR * left + (1.0 - RAIN_RADAR) * hunch * lap_t
+        wets = [W.forecast(self.t, self.t + (0.8 + a) * lap_t, guess) for a in range(n)]
+        rate = c.tyre_rate / TYRE_LIFE_LAPS
+
+        def lap_cost(k: str, w: float, tyre: float) -> float:
+            loss = grip_loss(k, w, COMPOUNDS[k][0]) * WET_LAP_SHARE + tyre_dread(tyre)
+            return lap_t * loss / (1.0 - min(0.6, loss)) + RISK_S * SLIDE[k] * w
+
+        stop = (self.track.pit_lane or {}).get("loss_s", PIT_LOSS_S) + sum(TYRE_STOP_S) / 2 + STUCK_P * sum(STUCK_S) / 2
+        # best[a] = (cost of the laps from a on, starting with a stop just before lap a; tyres fitted)
+        best: list[tuple[float, str]] = [(0.0, "slick")] * (n + 1)
+        for a in range(n - 1, -1, -1):
+            best[a] = (math.inf, "slick")
+            for k in ("slick", "wet"):
+                cost, tyre = stop, 0.0
+                for b in range(a, n):
+                    r = rate * self._wear_x(k, wets[b])
+                    cost += lap_cost(k, wets[b], tyre + r / 2)
+                    tyre += r
+                    total = cost + (best[b + 1][0] if b + 1 < n else 0.0)
+                    if total < best[a][0]:
+                        best[a] = (total, k)
+        now, fit = best[0]
+        if self.control.neutralised:                     # the lane is cheap while the field crawls
+            now += self._lane_m * (1.0 / PIT_V - 1.0 / (self._v_lap * SC_FIELD_PACE)) - (stop - sum(TYRE_STOP_S) / 2 - STUCK_P * sum(STUCK_S) / 2)
+        later, tyre = math.inf, c.tyre                   # carrying on: stop after 1, 2, ... laps, or never
+        cost = 0.0
+        for a in range(n):
+            r = rate * self._wear_x(c.compound, wets[a])
+            cost += lap_cost(c.compound, wets[a], tyre + r / 2)
+            tyre += r
+            later = min(later, cost + (best[a + 1][0] if a + 1 < n else 0.0))
+        if not c.tyre_call:
+            c.next_compound = fit                        # (what a new nose comes with, too)
+        elif (c.next_compound == "slick") != (fit == "slick"):
+            return                                       # the Team Principal wants other tyres: theirs to call
+        if c.pit_due or c.plan_lap is not None:
+            return
+        if later - now < 0.5 * pit_margin(team):
+            return
+        c.pit_due, c.pit_for = True, "tyres"
+        name = {"slick": "SLICKS", "inter": "INTERS", "wet": "WETS"}[c.next_compound]
+        self.emit("box", f"{c.entry.team.short.upper()} CALL {c.code} IN FOR {name}", (c.number,))
+
     def _lap_done(self, c: CarState, tc: float) -> None:
         lap_t = tc - c.lap_start
         c.lap_start = tc
@@ -1304,7 +1430,7 @@ class Race:
             c.finish_time = tc
             return
         c.tyre_laps += 1
-        if not c.in_pit and not c.pit_due and c.plan_lap is None:
+        if not c.in_pit and not c.pit_due and c.plan_lap is None and not self._weather_on(c):
             self._wants_tyres(c)                     # the pit wall's call: box next time by (see _pit_entry)
         if c is leader:
             self.control.leader_line()

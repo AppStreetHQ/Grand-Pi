@@ -135,6 +135,9 @@ table.edit td.bar i { height: 30px; }
   font-weight: 900; font-size: 12px; background: #111; border: 3px solid; }
 .tyre.slick { border-color: #e5484d; } .tyre.inter { border-color: #2fc274; } .tyre.wet { border-color: #3c8cff; }
 .stop { display: inline-flex; align-items: center; gap: 5px; background: var(--row); border-radius: 6px; padding: 3px 8px; margin: 0 6px 4px 0; font-size: 13px; }
+.wt { font-weight: 900; font-size: 12px; } .wt.wet { color: #5aa0ff; } .wt.inter { color: #3cd278; }
+td .code ~ .wt { margin-left: 6px; }
+.tlabel.wx { background: #324f8c; color: #fff; } .tlabel.wx.rain { background: #286ee6; }
 .stop .tyre { width: 18px; height: 18px; font-size: 10px; border-width: 2px; }
 .pwplan { display: flex; align-items: center; gap: 10px; }
 .pwplan input[type=range] { flex: 1; padding: 0; accent-color: var(--accent); }

@@ -113,6 +113,9 @@ tracks/<id>/track.json       one folder per venue (art layers to follow)
 - Each car+driver gets a speed profile: corner speed from grip and downforce, straights from
   power vs drag, braking zones from deceleration limits. Driver skill varies by corner speed
   class (slow/medium/fast) and braking.
+- Rain (`sim/weather.py`): venues with a `weather.json` (`{"rain": chance per race}`) may get one
+  shower, fixed by the seed. It sets how wet the track is; grip, slides, spins and the pit walls'
+  tyre calls follow from that. It's drawn by `render/rain.py` (and by `view.html` on the web).
 - Per-lap variation: driver consistency, fuel burn-off, tyre wear. Mistakes, crashes and
   mechanical failures come from driver composure and team reliability.
 - Following cars lose grip in dirty air and gain in the tow. At each braking zone a close

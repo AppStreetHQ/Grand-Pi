@@ -26,7 +26,9 @@
     <div class="panel" id="hint" hidden style="margin-bottom:12px"></div>
     <div class="pw" id="cars"></div>
     <div class="note">The strategists decide when to stop unless you set a lap. Pit now beats any plan; you can stop as often as you like
-      (damage, Safety Car, and later the weather). Inters and wets are slower and wear fast on a dry track.</div>
+      (damage, Safety Car, the weather). In the rain slicks have next to no grip: wets are much quicker, inters suit a damp track.
+      Inters and wets are slower and wear out fast on a dry one. Left to the team, the strategists switch tyres for you; if you set a lap,
+      the call is yours. When the rain starts or stops, your tyre choice for the next stop goes back to the team's: pick again if you disagree.</div>
     <div id="msg" class="msg err" hidden></div>
   </div>
 </main>
@@ -92,8 +94,12 @@ function render() {
   if (!live || !live.rows) return;
   document.getElementById("lapbox").innerHTML = live.phase === "idle" ? "" : `<small>LAP</small> ${Math.min(live.lap, live.laps)}/${live.laps}`;
   const hint = document.getElementById("hint");
-  hint.hidden = !(live.flag === "sc" || live.flag === "vsc");
-  hint.innerHTML = `<b>${live.flag === "sc" ? "Safety Car" : "Virtual Safety Car"}:</b> the field is slow, so a stop costs less now.`;
+  const sc = live.flag === "sc" || live.flag === "vsc", wx = FZ.sky(live), wet = wx ? Math.round(live.weather.wet * 100) : 0;
+  hint.hidden = !(sc || wx);
+  hint.innerHTML = (wx ? `<div><span class="tlabel wx ${live.weather.sky}">${wx}</span> <b>Track ${wet}% wet.</b> ${
+    { rain: "It's raining: slicks slide, wets grip.", wet: "The rain has stopped, but the track is still soaked.",
+      drying: "The track is drying: wets will soon overheat, slicks are coming back." }[live.weather.sky]}</div>` : "")
+    + (!sc ? "" : `<b>${live.flag === "sc" ? "Safety Car" : "Virtual Safety Car"}:</b> the field is slow, so a stop costs less now.`);
   const rows = live.rows.filter(r => r.team_id === teamId);
   const box = document.getElementById("cars");
   if (!rows.length) { box.innerHTML = '<div class="panel empty">This team isn\'t in the race running now.</div>'; return; }

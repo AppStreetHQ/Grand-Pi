@@ -20,7 +20,7 @@ def qualify(track: Track, entries: list[Entry], seed: int, hz: int = QUALI_HZ):
     times: dict[int, float | None] = {}
     for e in entries:
         # a stream of its own, so qualifying doesn't echo the race's own dice
-        r = Race(track, [e], laps=3, seed=seed * 31 + 17, grid=[e.number], hz=hz, push=QUALI_PUSH)
+        r = Race(track, [e], laps=3, seed=seed * 31 + 17, grid=[e.number], hz=hz, push=QUALI_PUSH, weather=False)
         c = r.cars[0]
         c.form = 1.0 + c.rng.gauss(0.0, FORM_SIGMA * (1.5 - e.driver.consistency / 100.0))
         while c.status == RUNNING and c.laps < 2 and r.t < 600.0:

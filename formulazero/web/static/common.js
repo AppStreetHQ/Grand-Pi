@@ -17,8 +17,19 @@ const FZ = {
   trackFlag(el, s, note) {
     const sq = s.flag === "chequered" ? "chequered" : s.yellow || s.flag_label ? "yellow" : "green";
     const label = s.flag_label ? `<span class="tlabel">${FZ.esc(s.flag_label)}</span>` : "";
+    const wx = FZ.sky(s), sky = wx ? `<span class="tlabel wx ${s.weather.sky}">${wx}</span>` : "";
     el.className = "tstatus";
-    el.innerHTML = (note ? `<span class="tnote">${FZ.esc(note)}</span>` : "") + label + `<span class="tflag ${sq}"></span>`;
+    el.innerHTML = (note ? `<span class="tnote">${FZ.esc(note)}</span>` : "") + sky + label + `<span class="tflag ${sq}"></span>`;
+  },
+  // the weather, while there is any: RAIN, WET (stopped, still soaked) or DRYING
+  sky(s) {
+    if (!s.weather || s.phase === "finished" || s.phase === "standings") return "";
+    return { rain: "RAIN", wet: "WET", drying: "DRYING" }[s.weather.sky] || "";
+  },
+  // a badge for a car on wets or inters (nothing for slicks)
+  wetTyre(r) {
+    const k = r.tyre && r.tyre.compound;
+    return k === "wet" ? '<span class="wt wet" title="On wets">W</span>' : k === "inter" ? '<span class="wt inter" title="On intermediates">I</span>' : "";
   },
   esc(s) {
     return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

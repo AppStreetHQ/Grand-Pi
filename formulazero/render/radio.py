@@ -31,6 +31,11 @@ LINES = {
     "box": ["BOX! BOX! BOX!", "BOX THIS LAP. WE'LL CHANGE THE NOSE", "BOX, BOX. NEW NOSE READY"],
     "boxnow": ["BOX! BOX! BOX!"],
     "boxtyres": ["BOX THIS LAP FOR TYRES", "BOX, BOX. FRESH TYRES READY", "BOX THIS LAP. TYRES ARE READY"],
+    "boxwets": ["BOX THIS LAP FOR WETS", "BOX, BOX. WET TYRES READY", "IT'S TOO WET FOR SLICKS. BOX NOW"],
+    "boxslicks": ["BOX THIS LAP FOR SLICKS", "TRACK'S DRYING. BOX, BOX FOR SLICKS", "BOX, BOX. SLICKS ARE READY"],
+    "rain": ["IT'S RAINING OUT HERE!", "RAIN ON MY VISOR. THE TRACK'S GOING", "IT'S GETTING REALLY SLIPPERY"],
+    "aqua": ["I'VE GOT NO GRIP ON SLICKS! I NEED WETS", "THIS IS UNDRIVABLE ON SLICKS", "IT'S LIKE ICE OUT HERE! GET ME WETS"],
+    "wetsdone": ["THE WETS ARE OVERHEATING", "THESE WETS ARE FALLING APART, IT'S TOO DRY"],
     "stuck": ["COME ON GUYS! WHAT HAPPENED?", "WHAT WAS THAT?! I SAT THERE FOREVER",
               "THE WHEEL WOULDN'T COME OFF? UNBELIEVABLE"],
     "stucksorry": ["SORRY, STUCK WHEEL. PUSH NOW", "WHEEL NUT STUCK, SORRY. KEEP PUSHING"],
@@ -56,9 +61,10 @@ LINES = {
                 "NO DRIVE! PULLING OVER {G}"],
     "win": ["GET IN THERE! WHAT A RACE!", "YES! YES! WE DID IT!", "THANK YOU EVERYONE, WHAT A CAR!"],
 }
-URGENT = {"hit", "wing", "floor", "box", "boxnow", "boxtyres", "stuck", "stucksorry", "crash", "failure", "win", "teammate", "teamorder", "lastlap",
+URGENT = {"hit", "wing", "floor", "box", "boxnow", "boxtyres", "boxwets", "boxslicks", "rain", "stuck", "stucksorry", "crash", "failure", "win", "teammate", "teamorder", "lastlap",
           "sc", "manage"}
-TEAM = {"box", "boxnow", "boxtyres", "stucksorry", "teamorder", "push", "defend", "fastest", "lastlap", "sc", "manage"}   # pit wall speaking
+BOX = {"box", "boxnow", "boxtyres", "boxwets", "boxslicks"}    # calls that stand until the car is in
+TEAM = BOX | {"stucksorry", "teamorder", "push", "defend", "fastest", "lastlap", "sc", "manage"}   # pit wall speaking
 PUSH_GAIN_S = 0.3         # catching: the gap to the car ahead shrank by this much...
 PUSH_OVER_S = 20.0        # ...over this many race seconds
 DEFEND_S = 15.0           # race seconds with a car under DEFEND_GAP_S behind before warning
@@ -76,6 +82,7 @@ class Radio:
         self.said: dict = {}                  # (kind, number) -> race time last said
         self.held_since: dict[int, tuple] = {}  # number -> (car ahead number, race t)
         self.tyre_moans = 0
+        self.wet_moans = 0
         self.airing: tuple | None = None      # (kind, car, other) behind self.current
         self.gaps: list[tuple] = []           # (race t, {number: (car ahead number, interval)})
         self.follow: dict[int, object] = {}   # asker number -> team-mate told to let them by
@@ -124,6 +131,10 @@ class Radio:
             elif e.kind == "teamorder" and len(cars) == 2:
                 # the answer only goes out right after its request has been heard (below)
                 self.follow[cars[1].number] = cars[0]
+            elif e.kind == "rain" and race.sky == "rain":
+                out = [c for c in race.order() if c.status == RUNNING and not c.in_pit]
+                if out:
+                    self._add("rain", self.rng.choice(out[:8]), every_s=0)
             elif e.kind == "stuck" and cars:
                 self._add("stuck" if self.rng.random() < 0.6 else "stucksorry", cars[0], every_s=0)
             elif e.kind == "chequered" and cars:
@@ -143,7 +154,15 @@ class Radio:
             if c.status != RUNNING or c.in_pit:
                 continue
             if c.pit_due and not getattr(c, "pit_now", False):
-                self._add("boxtyres" if getattr(c, "pit_for", "nose") == "tyres" else "box", c, every_s=600)
+                kind = "box" if getattr(c, "pit_for", "nose") != "tyres" else "boxtyres" if c.next_compound == c.compound \
+                    else "boxwets" if c.next_compound == "wet" else "boxslicks" if c.next_compound == "slick" else "boxtyres"
+                self._add(kind, c, every_s=600)
+            if race.weather is not None and self.wet_moans < 4 and c.v > 0:
+                on_slicks = c.compound == "slick" and race.wet > 0.4
+                cooked = c.compound == "wet" and race.wet < 0.1 and c.tyre > 0.8
+                if (on_slicks or cooked) and self.rng.random() < 0.0015:
+                    self.wet_moans += 1
+                    self._add("aqua" if on_slicks else "wetsdone", c, every_s=10_000)
             ah = c.ahead
             if ah and ah[1] < HELD_GAP_S and ah[0].status == RUNNING:
                 a = ah[0]
@@ -206,7 +225,9 @@ class Radio:
     def _still_true(kind, car, other) -> bool:
         """Being-held-up moans only make sense while the car is still right behind `other`:
         a queued one that is no longer true is dropped, an aired one is taken down."""
-        if kind in ("box", "boxnow", "boxtyres"):     # the call stands until the car comes in
+        if kind == "aqua":
+            return car.status == RUNNING and car.compound == "slick" and not car.in_pit
+        if kind in BOX:     # the call stands until the car comes in
             return car.status == RUNNING and car.pit_due and not car.in_pit
         if kind not in ("teammate", "held"):
             return True
@@ -220,7 +241,7 @@ class Radio:
         self._state()
         self._catching()
         race = self.race
-        keep = [q for q in self.queue if (race.t - q[0] <= STALE_S or q[1] in ("win", "box", "boxnow", "boxtyres"))
+        keep = [q for q in self.queue if (race.t - q[0] <= STALE_S or q[1] == "win" or q[1] in BOX)
                 and self._still_true(*q[1:4])]
         for q in self.queue:
             if q not in keep and q[1] == "teammate":
