@@ -5,11 +5,11 @@
     "short": "VAN",
     "primary": "#dc1e28",
     "accent": "#fadc3c",
-    "power": 90,
-    "aero_efficiency": 88,
-    "downforce": 94,
-    "grip": 90,
-    "braking": 88,
+    "power": 80,
+    "aero_efficiency": 80,
+    "downforce": 93,
+    "grip": 88,
+    "braking": 84,
     "reliability": 80
   },
   {
@@ -18,12 +18,12 @@
     "short": "HAL",
     "primary": "#1ec8be",
     "accent": "#14141e",
-    "power": 86,
-    "aero_efficiency": 90,
-    "downforce": 86,
-    "grip": 88,
-    "braking": 86,
-    "reliability": 90
+    "power": 88,
+    "aero_efficiency": 88,
+    "downforce": 87,
+    "grip": 87,
+    "braking": 88,
+    "reliability": 92
   },
   {
     "id": "kestrel",
@@ -31,11 +31,11 @@
     "short": "KES",
     "primary": "#fa8214",
     "accent": "#1e3c8c",
-    "power": 84,
+    "power": 82,
     "aero_efficiency": 80,
-    "downforce": 90,
-    "grip": 86,
-    "braking": 84,
+    "downforce": 86,
+    "grip": 97,
+    "braking": 97,
     "reliability": 84
   },
   {
@@ -44,12 +44,12 @@
     "short": "ARD",
     "primary": "#1e3cc8",
     "accent": "#fa3c3c",
-    "power": 94,
-    "aero_efficiency": 86,
-    "downforce": 84,
+    "power": 99,
+    "aero_efficiency": 98,
+    "downforce": 83,
     "grip": 84,
     "braking": 86,
-    "reliability": 78
+    "reliability": 80
   },
   {
     "id": "morrow",
@@ -57,11 +57,11 @@
     "short": "MOR",
     "primary": "#148c46",
     "accent": "#e6e6e6",
-    "power": 78,
-    "aero_efficiency": 82,
-    "downforce": 80,
-    "grip": 80,
-    "braking": 80,
+    "power": 88,
+    "aero_efficiency": 86,
+    "downforce": 84,
+    "grip": 84,
+    "braking": 82,
     "reliability": 86
   },
   {
@@ -70,12 +70,12 @@
     "short": "SOL",
     "primary": "#f0f0f0",
     "accent": "#3c3c46",
-    "power": 74,
-    "aero_efficiency": 70,
-    "downforce": 72,
-    "grip": 74,
-    "braking": 72,
-    "reliability": 88
+    "power": 82,
+    "aero_efficiency": 90,
+    "downforce": 80,
+    "grip": 82,
+    "braking": 78,
+    "reliability": 90
   },
   {
     "id": "ironvale",
@@ -83,12 +83,12 @@
     "short": "IRV",
     "primary": "#6e6e7d",
     "accent": "#f0be28",
-    "power": 80,
-    "aero_efficiency": 66,
-    "downforce": 62,
-    "grip": 68,
-    "braking": 70,
-    "reliability": 74
+    "power": 92,
+    "aero_efficiency": 82,
+    "downforce": 72,
+    "grip": 76,
+    "braking": 74,
+    "reliability": 72
   },
   {
     "id": "lumen",
@@ -96,11 +96,11 @@
     "short": "LUM",
     "primary": "#fadc28",
     "accent": "#141414",
-    "power": 70,
+    "power": 74,
     "aero_efficiency": 76,
-    "downforce": 78,
-    "grip": 76,
-    "braking": 74,
+    "downforce": 88,
+    "grip": 84,
+    "braking": 80,
     "reliability": 82
   },
   {
@@ -109,11 +109,11 @@
     "short": "COR",
     "primary": "#1e1e24",
     "accent": "#e6328c",
-    "power": 62,
-    "aero_efficiency": 60,
-    "downforce": 64,
-    "grip": 62,
-    "braking": 64,
+    "power": 80,
+    "aero_efficiency": 78,
+    "downforce": 74,
+    "grip": 74,
+    "braking": 70,
     "reliability": 70
   },
   {
@@ -122,12 +122,12 @@
     "short": "PEL",
     "primary": "#2878e6",
     "accent": "#fafafa",
-    "power": 72,
-    "aero_efficiency": 74,
-    "downforce": 70,
-    "grip": 72,
-    "braking": 76,
-    "reliability": 80
+    "power": 78,
+    "aero_efficiency": 78,
+    "downforce": 78,
+    "grip": 88,
+    "braking": 88,
+    "reliability": 82
   },
   {
     "id": "ember",
@@ -135,11 +135,11 @@
     "short": "EMB",
     "primary": "#b428a0",
     "accent": "#ffaa3c",
-    "power": 66,
-    "aero_efficiency": 64,
-    "downforce": 66,
-    "grip": 64,
-    "braking": 62,
-    "reliability": 72
+    "power": 72,
+    "aero_efficiency": 72,
+    "downforce": 80,
+    "grip": 80,
+    "braking": 72,
+    "reliability": 76
   }
 ]
