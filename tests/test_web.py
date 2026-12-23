@@ -38,6 +38,7 @@ def test_snapshot_rows_and_sectors():
 def test_pages_and_api(tmp_path, monkeypatch):
     monkeypatch.setenv("FZ_DATA", str(tmp_path))
     hub = Hub()
+    hub.trust_loopback = True
     web = WebServer(hub, port=0, host="127.0.0.1").start()
     try:
         port = web.port
@@ -70,6 +71,7 @@ def test_setup_names_and_new_championship(tmp_path, monkeypatch):
     monkeypatch.setenv("FZ_DATA", str(tmp_path))
     from formulazero.sim.championship import Championship
     hub = Hub()
+    hub.trust_loopback = True
     web = WebServer(hub, port=0, host="127.0.0.1").start()
     try:
         port = web.port
@@ -111,5 +113,65 @@ def test_setup_names_and_new_championship(tmp_path, monkeypatch):
         s3 = _post(port, "/api/setup/reset", {})[1]
         assert not s3["customised"] and s3["teams"][0]["name"] == t0["default"]["name"]
         assert Championship.load("season-1").season.name == "Season 1"
+    finally:
+        web.stop()
+
+
+def test_outside_visitors_watch_only(tmp_path, monkeypatch):
+    """Loopback without trust_loopback = outside (a proxy or tunnel on the Pi)."""
+    monkeypatch.setenv("FZ_DATA", str(tmp_path))
+    from formulazero.web import teamkeys
+    from formulazero.web.server import is_home
+    hub = Hub()
+    web = WebServer(hub, port=0, host="127.0.0.1").start()
+    try:
+        port = web.port
+        race = Race(load_track("harbour"), default_entries(), laps=1, seed=5)
+        hub.publish(snapshot(race, "racing"))
+        for page in ("/live", "/view", "/championship", "/api/live", "/api/championship", "/team/vantor", "/api/setup"):
+            assert _get(port, page)[0] == 200, page
+        assert json.loads(_get(port, "/api/whoami")[2]) == {"home": False}
+        for page in ("/race", "/setup", "/settings", "/api/wifi", "/api/teamkeys"):
+            try:
+                _get(port, page)
+                raise AssertionError(page)
+            except urllib.error.HTTPError as e:
+                assert e.code == 403, page
+        assert _post(port, "/api/control", {"action": "pause"})[0] == 403
+        assert _post(port, "/api/race", {"track": "harbour"})[0] == 403
+        assert _post(port, "/api/teamkeys/reset", {"team": "vantor"})[0] == 403
+        car = next(r for r in snapshot(race, "racing")["rows"] if r["team_id"] == "vantor")["number"]
+        other = next(r for r in snapshot(race, "racing")["rows"] if r["team_id"] != "vantor")["number"]
+        key = teamkeys.all_keys(["vantor"])["vantor"]
+        assert _post(port, "/api/strategy", {"number": car, "pit_now": True})[0] == 403
+        assert _post(port, "/api/strategy", {"number": other, "pit_now": True, "key": key})[0] == 403
+        assert _post(port, "/api/strategy", {"number": car, "pit_now": True, "key": key})[0] == 200
+        assert hub.commands() == [dict(cmd="strategy", number=car, pit_now=True)]
+        for _ in range(12):                      # wrong guesses lock the visitor out, even with the right key
+            _post(port, "/api/strategy", {"number": car, "pit_now": True, "key": "nope"})
+        assert _post(port, "/api/strategy", {"number": car, "pit_now": True, "key": key})[0] == 429
+    finally:
+        web.stop()
+        teamkeys._fails.clear()
+    assert is_home("192.168.1.20", {}) and not is_home("192.168.1.20", {"X-Forwarded-For": "8.8.8.8"})
+    assert not is_home("127.0.0.1", {}) and not is_home("81.2.3.4", {})
+
+
+def test_public_listener_is_always_outside(tmp_path, monkeypatch):
+    monkeypatch.setenv("FZ_DATA", str(tmp_path))
+    hub = Hub()
+    hub.trust_loopback = True                   # even then: the proxy's listener never counts as home
+    web = WebServer(hub, port=0, host="127.0.0.1")
+    web.add_port(0, "127.0.0.1", public=True)
+    web.start(quiet=True)
+    try:
+        pub = web.also[0].server_address[1]
+        assert _post(web.port, "/api/control", {"action": "pause"})[0] == 200
+        keys = json.loads(_get(web.port, "/api/teamkeys")[2])
+        assert len(keys) == 11 and all(len(k["key"]) >= 16 for k in keys)
+        assert _post(web.port, "/api/teamkeys/reset", {"team": keys[0]["id"]})[0] == 200
+        assert json.loads(_get(web.port, "/api/teamkeys")[2])[0]["key"] != keys[0]["key"]
+        assert _post(pub, "/api/control", {"action": "pause"})[0] == 403
+        assert json.loads(_get(pub, "/api/whoami")[2]) == {"home": False}
     finally:
         web.stop()

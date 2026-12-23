@@ -28,6 +28,15 @@
 <main>
   <h1>Settings</h1>
 
+  <h2>Pit wall links</h2>
+  <div class="panel">
+    <div class="sub" style="margin-bottom:10px">Send each friend their own team's link. From outside your home network it's the only
+      way to make calls on the pit wall, and only for that team. Reset a link to stop it working.</div>
+    <label for="pubaddr">Address friends use</label>
+    <input id="pubaddr" style="max-width:420px;margin-bottom:10px">
+    <table><tbody id="keys"></tbody></table>
+  </div>
+
   <h2>Wi-Fi</h2>
   <div class="sub">Tell the Pi about your Wi-Fi. It joins a saved network by itself whenever it's in range, and starts its own FormulaZero hotspot when none is.</div>
 
@@ -70,6 +79,28 @@
 </main>
 <script>
 FZ.nav("/settings");
+const pub = document.getElementById("pubaddr");
+pub.value = localStorage.getItem("fzPublicAddress") || location.origin;
+pub.onchange = () => { localStorage.setItem("fzPublicAddress", pub.value.trim().replace(/\/+$/, "")); loadKeys(); };
+async function loadKeys() {
+  const teams = await fetch("/api/teamkeys").then(r => r.json());
+  const base = (pub.value.trim() || location.origin).replace(/\/+$/, "");
+  document.getElementById("keys").innerHTML = teams.map(t => {
+    const link = `${base}/team/${t.id}?key=${encodeURIComponent(t.key)}`;
+    return `<tr><td class="bar"><i style="background:${t.primary}"></i></td>
+      <td><b>${FZ.esc(t.name)}</b>${t.owner ? ` <span class="muted">${FZ.esc(t.owner)}</span>` : ""}</td>
+      <td class="mono" style="white-space:normal;word-break:break-all;font-size:12px">${FZ.esc(link)}</td>
+      <td class="r"><button class="btn ghost" data-copy="${FZ.esc(link)}">Copy</button>
+        <button class="btn ghost" data-reset="${t.id}">Reset</button></td></tr>`;
+  }).join("");
+  document.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.copy)
+    .then(() => { b.textContent = "Copied"; setTimeout(() => b.textContent = "Copy", 1500); }));
+  document.querySelectorAll("[data-reset]").forEach(b => b.onclick = async () => {
+    if (!window.confirm("Make a new link for this team? The old one stops working.")) return;
+    await FZ.post("/api/teamkeys/reset", { team: b.dataset.reset }); loadKeys();
+  });
+}
+loadKeys();
 let st = null, polling = null;
 
 function show(text, err) {

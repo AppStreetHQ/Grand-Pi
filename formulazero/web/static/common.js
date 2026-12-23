@@ -36,9 +36,17 @@ const FZ = {
   nav(active) {
     const items = [["/live", "Live timing"], ["/view", "Race view"], ["/championship", "Championship"], ["/race", "Start a race"], ["/team", "Pit wall"],
                    ["/setup", "Teams &amp; drivers"], ["/settings", "Settings"]];
-    document.getElementById("nav").innerHTML = items.map(([h, t]) =>
-      `<a href="${h}" class="${h === active || (h === "/team" && active.startsWith("/team")) ? "on" : ""}">${t}</a>`).join("");
+    const draw = guest => document.getElementById("nav").innerHTML = items
+      .filter(([h]) => !guest || FZ.GUEST_PAGES.includes(h) || (h === "/team" && active.startsWith("/team/")))
+      .map(([h, t]) =>
+      `<a href="${h === "/team" && guest ? location.pathname + location.search : h}" class="${h === active || (h === "/team" && active.startsWith("/team")) ? "on" : ""}">${t}</a>`).join("");
+    draw(false);
+    FZ.whoami.then(w => { if (!w.home) { document.body.classList.add("guest"); draw(true); } });
   },
+  // Visitors from outside the home network can only watch (the server refuses the rest); controls
+  // marked .home-only, or listed in style.css under .guest, are hidden for them.
+  GUEST_PAGES: ["/live", "/view", "/championship"],
+  whoami: fetch("/api/whoami").then(r => r.json()).catch(() => ({ home: false })),
 };
 
 // Lap chart: position (1 at the top) against lap, one line per driver in team colour (second team-mate

@@ -16,12 +16,14 @@ GET /api/wifi, /api/wifi/scan; POST /api/wifi {ssid, password, hidden, connect},
 from __future__ import annotations
 
 import errno
+import ipaddress
 import json
 import queue
 import mimetypes
 import re
 import socket
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -32,6 +34,75 @@ from .hub import Hub
 STATIC = Path(__file__).parent / "static"
 PAGES = {"/": "live.html", "/live": "live.html", "/championship": "championship.html", "/race": "race.html",
          "/setup": "setup.html", "/settings": "settings.html", "/wifi": "settings.html", "/view": "view.html"}
+# Visitors from outside the home network (port forward, tunnel) only watch. These GETs are all they get;
+# every other page and POST (start a race, teams, settings, Wi-Fi) is refused, except a pit wall call
+# carrying that team's key (teamkeys.py).
+GUEST_GETS = {"/", "/live", "/championship", "/view", "/api/live", "/api/live/stream", "/api/view",
+              "/api/view/stream", "/api/view/audio", "/api/tracks", "/api/championship", "/api/whoami",
+              "/api/setup"}
+GUEST_GET_RE = re.compile(r"/team/[\w-]+|/static/[\w.-]+|/api/view/\w+/\w+\.png|/tracks/[\w-]+/preview\.png")
+# Headers a reverse proxy or tunnel adds (Cloudflare Tunnel connects from the Pi itself, so its
+# requests look local): any of them means the visitor came in from outside.
+PROXY_HEADERS = ("X-Forwarded-For", "Forwarded", "X-Real-IP", "CF-Connecting-IP", "CF-Ray", "True-Client-IP",
+                 "X-Forwarded-Host", "Via")
+# Outside viewers at once, per stream, so the TV can't be slowed down (home viewers aren't counted).
+GUEST_LIMITS = {"live": 20, "view": 10, "audio": 4}
+
+
+_gw_cache: tuple[float, set[str]] = (0.0, set())
+
+
+def gateways() -> set[str]:
+    """The router's address(es) on this network. A router that rewrites port-forwarded visitors to its own
+    address would make them look local, so requests from the router count as outside."""
+    global _gw_cache
+    now = time.monotonic()
+    if now - _gw_cache[0] < 60:
+        return _gw_cache[1]
+    gws = set()
+    try:
+        for line in Path("/proc/net/route").read_text().splitlines()[1:]:
+            f = line.split()
+            if len(f) > 2 and f[2] != "00000000":
+                gws.add(socket.inet_ntoa(int(f[2], 16).to_bytes(4, "little")))
+    except (OSError, ValueError):
+        pass
+    _gw_cache = (now, gws)
+    return gws
+
+
+def is_home(client_ip: str, headers) -> bool:
+    """A visitor on the home network: a private LAN address, not the router itself, and no proxy/tunnel
+    headers. Loopback counts as outside (a proxy or tunnel on the Pi arrives from there), and so does
+    anything unsure."""
+    if any(headers.get(h) for h in PROXY_HEADERS):
+        return False
+    try:
+        ip = ipaddress.ip_address(client_ip)
+    except ValueError:
+        return False
+    if getattr(ip, "ipv4_mapped", None):
+        ip = ip.ipv4_mapped
+    return (ip.is_private or ip.is_link_local) and not ip.is_loopback and str(ip) not in gateways()
+
+
+class _Slots:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.used = {k: 0 for k in GUEST_LIMITS}
+
+    def take(self, kind: str) -> bool:
+        with self.lock:
+            if self.used[kind] >= GUEST_LIMITS[kind]:
+                return False
+            self.used[kind] += 1
+            return True
+
+    def give(self, kind: str) -> None:
+        with self.lock:
+            self.used[kind] -= 1
+
+
 ACTIONS = {"pause", "resume", "faster", "slower", "rewind", "next_round", "skip", "restart"}
 
 _track_cache: dict[str, dict] = {}
@@ -62,7 +133,13 @@ def championship(season_id: str) -> dict:
     return s
 
 
-def make_handler(hub: Hub):
+PUBLIC_PORT = 8090    # localhost only: for an https proxy on the Pi (deploy/Caddyfile); always "outside"
+_slots = _Slots()
+
+
+def make_handler(hub: Hub, public: bool = False):
+    slots = _slots          # one count across every listener
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "FormulaZero"
 
@@ -108,10 +185,40 @@ def make_handler(hub: Hub):
             if hub.visitor is not None:
                 hub.visitor(self.client_address[0])
 
+        def _home(self) -> bool:
+            if public:                           # the internet-facing listener: never home
+                return False
+            return hub.trust_loopback and self.client_address[0] in ("127.0.0.1", "::1") \
+                or is_home(self.client_address[0], self.headers)
+
+        def _refuse(self):
+            return self._json({"error": "view only from outside the home network"}, 403)
+
+        def _limited(self, kind: str, fn, *args):
+            """Run a long-lived stream; outside visitors share a fixed number of places."""
+            if self._home():
+                return fn(*args)
+            if not slots.take(kind):
+                return self._json({"error": "too many viewers right now, try again shortly"}, 503)
+            try:
+                return fn(*args)
+            finally:
+                slots.give(kind)
+
         def do_GET(self):
             self._seen()
             path = self.path.split("?", 1)[0]
+            if not self._home() and path not in GUEST_GETS and not GUEST_GET_RE.fullmatch(path):
+                return self._refuse()
             try:
+                if path == "/api/whoami":
+                    return self._json({"home": self._home()})
+                if path == "/api/teamkeys":             # home only (not in GUEST_GETS)
+                    from . import teamkeys
+                    teams = setup.current(hub.season)["teams"]
+                    keys = teamkeys.all_keys([t["id"] for t in teams])
+                    return self._json([dict(id=t["id"], name=t["name"], owner=t.get("owner"), primary=t.get("primary"),
+                                            key=keys[t["id"]]) for t in teams])
                 if re.fullmatch(r"/team(/[\w-]+)?", path):
                     return self._file(STATIC / "team.html")
                 if path in PAGES:
@@ -121,11 +228,11 @@ def make_handler(hub: Hub):
                 if path == "/api/live":
                     return self._send(200, hub.latest()[1].encode(), "application/json")
                 if path == "/api/live/stream":
-                    return self._stream(hub)
+                    return self._limited("live", self._stream, hub)
                 if path == "/api/view/stream":
-                    return self._stream(hub.view)
+                    return self._limited("view", self._stream, hub.view)
                 if path == "/api/view/audio":
-                    return self._audio()
+                    return self._limited("audio", self._audio)
                 if path == "/api/view":
                     a = hub.view_assets
                     return self._json(a.meta() if a else {"key": None})
@@ -153,9 +260,23 @@ def make_handler(hub: Hub):
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
+        def _visitor(self) -> str:
+            fwd = self.headers.get("CF-Connecting-IP") or (self.headers.get("X-Forwarded-For") or "").split(",")[0]
+            return fwd.strip() or self.client_address[0]
+
+        def _car_team(self, number: int) -> str | None:
+            try:
+                rows = json.loads(hub.latest()[1]).get("rows") or []
+            except ValueError:
+                return None
+            return next((r.get("team_id") for r in rows if r.get("number") == number), None)
+
         def do_POST(self):
-            self._seen()
             path = self.path.split("?", 1)[0]
+            home = self._home()
+            if not home and path != "/api/strategy":
+                return self._refuse()
+            self._seen()
             body = self._body()
             if path == "/api/race":
                 track = body.get("track")
@@ -212,7 +333,21 @@ def make_handler(hub: Hub):
                         cmd["pit_now"] = bool(body["pit_now"])
                 except (KeyError, TypeError, ValueError):
                     return self._json({"error": "bad strategy call"}, 400)
+                if not home:
+                    from . import teamkeys
+                    team = self._car_team(cmd["number"])
+                    if teamkeys.blocked(self._visitor()):
+                        return self._json({"error": "too many wrong team links, try again later"}, 429)
+                    if team is None or not teamkeys.check(team, str(body.get("key") or ""), self._visitor()):
+                        return self._json({"error": "this pit wall link isn't valid for that car (ask for your team's link)"}, 403)
                 hub.send(cmd)
+                return self._json({"ok": True})
+            if path == "/api/teamkeys/reset":          # home only (guests were refused above)
+                from . import teamkeys
+                team = str(body.get("team") or "")
+                if team not in {t["id"] for t in setup.current(hub.season)["teams"]}:
+                    return self._json({"error": "unknown team"}, 400)
+                teamkeys.reset(team)
                 return self._json({"ok": True})
             if path == "/api/control":
                 action = body.get("action")
@@ -298,9 +433,9 @@ class WebServer:
         self.port = self.httpd.server_address[1]
         self.also: list[ThreadingHTTPServer] = []
 
-    def add_port(self, port: int, host: str = "0.0.0.0") -> bool:
+    def add_port(self, port: int, host: str = "0.0.0.0", public: bool = False) -> bool:
         try:
-            h = ThreadingHTTPServer((host, port), make_handler(self.hub))
+            h = ThreadingHTTPServer((host, port), make_handler(self.hub, public))
         except OSError:
             return False
         h.daemon_threads = True
@@ -311,7 +446,8 @@ class WebServer:
         for h in [self.httpd] + self.also:
             threading.Thread(target=h.serve_forever, name="fz-web", daemon=True).start()
         if not quiet:
-            extra = "".join(f" (also :{h.server_address[1]})" for h in self.also)
+            extra = "".join(f" (also :{h.server_address[1]}" + (", view only, for the https proxy)"
+                            if h.server_address[1] == PUBLIC_PORT else ")") for h in self.also)
             print(f"Web pages: {address(self.port)}{extra}  (live timing, championship, start a race)", flush=True)
         return self
 
@@ -337,9 +473,13 @@ def start(hub: Hub, port: int | None = None) -> WebServer | None:
                       f"run once: {PORT80_FIX}", flush=True)
             return start(hub, 8080)
         web.add_port(8080)
+        web.add_port(PUBLIC_PORT, "127.0.0.1", public=True)
         return web.start()
     try:
-        return WebServer(hub, port).start()
+        web = WebServer(hub, port)
+        if port != PUBLIC_PORT:
+            web.add_port(PUBLIC_PORT, "127.0.0.1", public=True)
+        return web.start()
     except OSError as e:
         print(f"Web pages not started (port {port}: {e.strerror})", flush=True)
         return None

@@ -112,8 +112,11 @@ Open `http://formulazero.local/` (use your own hostname; `http://formulazero.loc
 live timing, a view of the race, championship standings, a one-off race at any circuit, names for teams and
 drivers, and a pit wall for each team.
 
-**There is no login.** Anyone on your network can use these pages, so keep them on a home network and don't
-open ports 80 or 8080 to the internet. Add `--no-web` to the service's `ExecStart` line to turn them off.
+**There is no login at home.** Anyone on your home network can use every page, so never open ports 80 or
+8080 to the internet. Visitors from outside (see "Friends and family over the internet" below) can only
+watch: live timing, the race view with sound, standings, lap charts and results. The one thing they can do
+is run their own team on the pit wall, with that team's private link from Settings > Pit wall links.
+Add `--no-web` to the service's `ExecStart` line to turn the pages off.
 
 ## Optional extras
 
@@ -144,6 +147,23 @@ echo '{"password": "your-password"}' > ~/.local/share/formulazero/hotspot.json
 
 The second file is what the TV shows, so the two passwords must match. Phones on the hotspot use
 `http://10.42.0.1/`.
+
+**Friends and family over the internet.** This puts the view-only pages on https at a name of your own
+(say `race.example.com`, pointing at your home's address, e.g. with a dynamic DNS service). Caddy, a small
+web server, handles https and renews the certificate by itself. FormulaZero serves outside visitors on a
+separate port (8090) that only Caddy on the Pi can reach, and treats everyone arriving there as outside.
+
+```sh
+sudo apt install -y caddy
+sed "s/race.example.com/your.name.here/" ~/FormulaZero/deploy/Caddyfile | sudo tee /etc/caddy/Caddyfile
+sudo systemctl restart caddy
+```
+
+Then on your router, forward **TCP port 443 only** to the Pi's address. Don't forward 80 or 8080. From a phone
+on mobile data (Wi-Fi off), open `https://your.name.here/`: live timing should load, and the menu should
+show only Live timing, Race view and Championship. The first visit can take a minute while the certificate
+is fetched; `journalctl -u caddy` shows how that went. Send each friend their team's link from
+Settings > Pit wall links, with the "Address friends use" box set to `https://your.name.here`.
 
 ## Updating
 

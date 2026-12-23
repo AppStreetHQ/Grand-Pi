@@ -189,6 +189,7 @@ class Hub:
         self._version = 0
         self._cmds: queue.Queue = queue.Queue()
         self._last_publish = 0.0
+        self.trust_loopback = False    # tests and dev only: treat 127.0.0.1 as home
         self.season = "season-1"       # the championship the pages show and "next round" continues
         self.closed = False
         self.visitor = None            # called with each web visitor's IP (the display's hotspot panel)

@@ -5,6 +5,13 @@ import pytest
 from formulazero.web import wifi
 
 
+def _home_hub():
+    from formulazero.web.hub import Hub
+    h = Hub()
+    h.trust_loopback = True
+    return h
+
+
 class FakeNM:
     """Just enough nmcli for the Wi-Fi page: a home network, the hotspot, an imager profile."""
 
@@ -155,7 +162,7 @@ def test_web_routes(nm):
     from tests.test_web import _get, _post
     from formulazero.web.hub import Hub
     from formulazero.web.server import WebServer
-    web = WebServer(Hub(), port=0, host="127.0.0.1").start()
+    web = WebServer(_home_hub(), port=0, host="127.0.0.1").start()
     try:
         code, ctype, body = _get(web.port, "/settings")
         assert code == 200 and b"Add a Wi-Fi network" in body and _get(web.port, "/wifi")[2] == body
