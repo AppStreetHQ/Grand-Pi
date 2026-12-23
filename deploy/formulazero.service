@@ -1,7 +1,5 @@
 # Raspberry Pi: run the race display on HDMI at boot (no desktop needed).
-# Pi OS Lite also needs:  sudo apt-get install -y libgbm1 libegl1 libgles2 libgl1-mesa-dri
-# Change User= and the paths if your login isn't pi.
-# Install:  sudo cp deploy/formulazero.service /etc/systemd/system/ && sudo systemctl enable --now formulazero
+# README.md has the install steps, including the command that swaps in your own login and path.
 [Unit]
 Description=FormulaZero race display
 After=multi-user.target

@@ -1,7 +1,7 @@
 [project]
 name = "formulazero"
 version = "0.1.0"
-description = "Pixel-art F1-style race simulator for the Raspberry Pi Zero 2 W"
+description = "Pixel-art motor racing season simulator for the Raspberry Pi Zero 2 W and newer"
 requires-python = ">=3.10"
 dependencies = []   # the sim core is pure Python
 

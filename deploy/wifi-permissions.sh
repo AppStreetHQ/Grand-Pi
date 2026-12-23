@@ -1,7 +1,7 @@
 #!/bin/bash
 # Once, with sudo, on the Pi: let FormulaZero's web page add, switch and forget Wi-Fi networks.
 #
-#   ssh -t formulazero@formulazero.local 'sudo bash ~/FormulaZero/deploy/wifi-permissions.sh'
+#   sudo bash ~/FormulaZero/deploy/wifi-permissions.sh        (as the user the display runs as)
 #
 # The race display runs as an ordinary user with no desktop session, so NetworkManager asks
 # polkit, which says no by default. This adds a rule that allows only that user, and only the

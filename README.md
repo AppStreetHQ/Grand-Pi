@@ -1,130 +1,168 @@
 # FormulaZero
 
-A fictional, F1-style season simulator that plays races out on screen in pixel art over HDMI,
-configured from a web admin page. Primary target: **Raspberry Pi Zero 2 W**; developed on macOS.
+A fictional, F1-style motor racing season that plays itself out on your TV, from a Raspberry Pi.
+You don't drive: you watch 22 cars race in pixel art over HDMI, with a live timing tower, commentary,
+team radio, crash replays and the sound from the grandstand. Phones and laptops on the same Wi-Fi can
+follow the timing, rename the teams, run a championship and call the pit stops from a web page.
 
-See [docs/SPEC.md](docs/SPEC.md) for the agreed v1 scope.
+![A race at Moneyco](docs/images/race.png)
 
-## Status
+- 8 circuits, 11 teams and 22 drivers, all invented
+- Races are simulated live, not scripted: pace, tyres, slipstream, mistakes and nerves decide them
+- Starts at boot and needs no keyboard, desktop or internet connection once installed
 
-- [x] Sim core: metre-based tracks, point-mass car model, 50 Hz race engine, timing, overtakes, errors, DNFs
-- [x] Headless harness: live terminal leaderboard, results, batch balancing runs, track checks
-- [x] Renderer: pygame-ce, 480x270 pixel art scaled to the screen, KMS/DRM on the Pi
-- [ ] Web admin + live timing page (FastAPI, Jinja, htmx, SQLite)
+## What you need
 
-## Quick start
+| Raspberry Pi | Status |
+|---|---|
+| **Zero 2 W** | **Tested.** This is what it was built for |
+| 3A+, 3B, 3B+, 4B, 400, 5, 500 | Should work, as they are at least as fast and run the same 64-bit system. **Not tested yet**: reports welcome |
+| Original Zero, Zero W, Pi 1, Pi 2 | Not supported |
 
-Python 3.10+ and no dependencies for the sim:
+You also need:
+
+- a microSD card (8 GB or more) and a good power supply
+- an HDMI screen, 1080p for preference. It has only been tested at 1080p. The Zero 2 W needs a mini HDMI adapter; the Pi 4, 400, 5 and 500 use micro HDMI
+- Wi-Fi or Ethernet for the installation
+
+Sound comes out of the HDMI screen, so there is nothing to wire up.
+
+## Install
+
+### 1. Write the SD card
+
+In [Raspberry Pi Imager](https://www.raspberrypi.com/software/), choose your Pi, then
+**Raspberry Pi OS (other) > Raspberry Pi OS Lite (64-bit)**. Lite matters: FormulaZero draws straight to
+the screen and would compete with a desktop for it. 64-bit matters too, because the graphics and sound
+libraries are ready-built for it.
+
+In Imager's settings, set a hostname (this guide uses `formulazero`), a username and password, your Wi-Fi,
+and turn on SSH. Start the Pi with the screen connected, then log in from your computer:
 
 ```sh
-python3 -m formulazero sim                      # Neon Strip, full distance, live tower at 20x real time
-python3 -m formulazero sim --track grauwald-ring --laps 10 --seed 42 --speed 50
-python3 -m formulazero sim --track harbour       # Moneyco GP: tight harbour street circuit
-python3 -m formulazero sim --track boulevard     # Blaze Bay GP: long seafront straight, twisty old town
-python3 -m formulazero sim --track airfield      # Drizzleton GP: fast old-airfield circuit
-python3 -m formulazero sim --track hills         # Hanami Hills GP: figure-eight with a crossover bridge
-python3 -m formulazero sim --track moon          # Moonaco GP: on the Moon, low gravity and thin air
-python3 -m formulazero sim --track park          # Gran Premio Fulmine: temple of speed in a wooded royal park, chicanes, the old banked oval in the trees
-python3 -m formulazero sim --fast --quiet       # just the results
-python3 -m formulazero batch --races 20 --laps 15   # balancing: points/wins/podiums over many seeds
-python3 -m formulazero season                   # championship standings so far
-python3 -m formulazero season next              # race the next round headless and record it (run = all the rest)
-python3 -m formulazero season reset             # start the championship again
-python3 -m formulazero track check              # validate every track folder
-python3 -m formulazero track info               # lengths, ideal lap times, car spread
-python3 -m unittest discover -s tests
+ssh <username>@formulazero.local
 ```
 
-### The race display
+Run everything below on the Pi, as that user.
+
+### 2. Install the system packages
 
 ```sh
-python3 -m venv .venv && .venv/bin/pip install pygame-ce numpy
-.venv/bin/python -m formulazero display                     # Neon Strip in a window, real time
-.venv/bin/python -m formulazero display --track grauwald-ring --laps 10 --speed 4 --fps
-.venv/bin/python -m formulazero display --fullscreen --loop  # what the Pi runs: race after race
-.venv/bin/python -m formulazero display --fullscreen --season  # the championship, round after round
+sudo apt update
+sudo apt install -y git python3-venv alsa-utils libgbm1 libegl1 libgles2 libgl1-mesa-dri
 ```
 
-Keys: SPACE pause, UP/DOWN double/halve the speed, M mute, R new race, N next screen (season), F fullscreen, Q quit.
+The `lib...` packages are the graphics drivers' libraries, which the Lite system leaves out. Without them the
+screen stays blank.
 
-### Sound
-The race as heard from a seat in the grandstand at the start/finish line (`FZ_SOUND_SEAT=exit` moves it
-beside a slow corner's exit, or give a lap distance in metres) (`formulazero/audio/`):
-every car's engine is synthesised live (no samples), with its own 8-speed gearbox, Doppler shift
-from its speed towards or away from the seat, stereo position, distance loss (far cars are a duller
-hum) and a slap-back echo off the stand roof. Grid idle and throttle blips, revs held for the lights,
-the launch. The Safety Car is a lower flat-six. On the Moon (no air) only a low ground-borne rumble as buggies pass, felt through the stand, and the spectator dome's faint hum.
-It runs as its own process (like PicoTank's sound) and plays through `aplay` (alsa-utils: HDMI on the
-Pi), or pygame's mixer on a Mac. Needs numpy. `--no-sound` turns it off; `--sound-device` picks an ALSA
-device. `python -m formulazero sound --wav race.wav --track neon-strip --seconds 60` writes what the
-seat hears of a headless race to a file, for tuning by ear. The knobs are at the top of `audio/engine.py`;
-the variation ones (`VARY`: team_timbre, team_ratios, shift_points, wander, lifts, lateral; 0 = off, the default; 1 = full)
-can be set without editing: `FZ_SOUND_VARY="lifts=0,wander=0.5"` (display too) or `fz sound --vary ...`.
+### 3. Get FormulaZero
 
-### Web pages
-The display also serves web pages on the LAN at port 8080 (on the Pi: http://formulazero.local:8080/):
-- **Live timing**: the timing tower in the browser (gap/interval, last and best lap, sector blocks,
-  fastest lap, race control messages), pushed about twice a second. Pause and speed buttons.
-- **Championship**: Drivers' and Constructors' standings, calendar and each round's results, and a
-  button to start the next round.
-- **Start a race**: a one-off race at any venue (laps, seed, grid order). It never counts for the
-  championship; the next round carries on when it's started from the web page (or `--season` at boot).
-
-`--port N` changes the port and `--no-web` turns them off. `python -m formulazero web` serves the same
-pages with races run headless (no screen or pygame needed), handy for working on the pages.
-Standard library only (no web framework), to stay light on the Pi Zero 2 W.
-
-### Championship
-`data/seasons/season-1.json` holds the line-up and calendar (all eight venues, in order). Points are
-25-18-15-12-10-8-6-4-2-1 plus 1 for the fastest lap if that driver finishes in the top ten; ties are
-split on countback (most wins, then most 2nds...). Progress is saved after every round to
-`~/.local/share/formulazero/seasons/<id>.json` (outside the repo, so updates never wipe it; `FZ_DATA`
-overrides), with each round's seed so it can be replayed. In `--season` mode each round shows its
-results for 30 s, then the Drivers' and Constructors' standings for 30 s, then the next venue; after
-the last round the final standings and champions stay up. Pages and code can read it all with
-`Championship.load("season-1").summary()` (formulazero/sim/championship.py).
-Venue art is baked once to `tracks/<id>/background.png` (`python -m formulazero bake` to redo it);
-drop in a hand-drawn PNG of the same size to replace it. On the Pi, `deploy/formulazero.service`
-starts the display on HDMI at boot.
-
-Headless screenshots (for checking without a screen):
-`python -m formulazero display --shots=-3,120,600 --out /tmp`
-
-The live terminal tower toggles between GAP (to leader) and INT (to car ahead) every 60 s of race time,
-and shows fastest lap (FL), retirements and the event feed that will drive the commentary ticker.
-
-## Layout
-
-```
-formulazero/sim/track.py     track loading, 1 m resampling, curvature, sectors, validation
-formulazero/sim/physics.py   point-mass car model -> per-metre speed profile
-formulazero/sim/entities.py  library teams/drivers (0-100 ratings) -> physics/behaviour
-formulazero/sim/race.py      race engine, timing, gaps, events, results
-formulazero/cli.py           headless harness
-data/library/                teams.json, drivers.json (fictional)
-data/seasons/                season line-ups and calendars
-tracks/<id>/track.json       one folder per venue (art layers to follow)
+```sh
+git clone https://github.com/AppStreetHQ/FormulaZero.git ~/FormulaZero
+cd ~/FormulaZero
+python3 -m venv .venv
+.venv/bin/pip install pygame-ce numpy segno
 ```
 
-## Sim model in brief
+`pygame-ce` draws the race, `numpy` makes the sound and `segno` makes the QR codes for the optional hotspot.
 
-- Tracks are closed centrelines in metres (Catmull-Rom control points, S/F line first), resampled
-  every metre with smoothed curvature and three sectors.
-- Each car+driver gets a speed profile: corner speed from grip and downforce, straights from
-  power vs drag, braking zones from deceleration limits. Driver skill varies by corner speed
-  class (slow/medium/fast) and braking.
-- Per-lap variation: driver consistency, fuel burn-off, tyre wear. Mistakes, crashes and
-  mechanical failures come from driver composure and team reliability.
-- Following cars lose grip in dirty air and gain in the tow. At each braking zone a close
-  follower may have a look (more likely if racy, late in the race or fighting for the podium);
-  the move sticks based on speed advantage and attacker overtaking vs defender defending.
-  Failed moves can end in contact. Lapped cars yield to blue flags.
-- Drivers: raw pace, slow/medium/fast corner strengths, braking, consistency, overtaking,
-  defending, composure, pressure (choking when attacked or leading late), aggression
-  (raciness: going for the win vs banking points) and starts.
-- Grid: `--grid pace` (default, a noisy pace order standing in for qualifying) or `random`.
-- Races default to 20 laps and a fresh random seed each time; the seed is printed and shown on
-  the results screen. Pass `--seed N` to replay a race exactly (back-to-back testing).
+### 4. Try it
 
-Tuning constants live at the top of `formulazero/sim/race.py` and in the rating-to-physics
-mappings in `formulazero/sim/entities.py`.
+```sh
+SDL_VIDEODRIVER=kmsdrm .venv/bin/python -m formulazero display --fullscreen --loop
+```
+
+The race should appear on the screen. The first start at each circuit is the slowest, because the Pi works
+out the racing line and speeds once and keeps them. Press Ctrl+C to stop.
+
+### 5. Start it at boot
+
+This fills in your username and folder in the service file, then starts it:
+
+```sh
+sed "s#/home/pi/FormulaZero#$HOME/FormulaZero#g; s#^User=pi#User=$USER#" deploy/formulazero.service \
+  | sudo tee /etc/systemd/system/formulazero.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now formulazero
+```
+
+This shows one-off races, one after another, at the Neon Strip circuit. To run the championship instead,
+round after round, swap `--loop` for `--season`:
+
+```sh
+sudo sed -i 's/--loop/--season/' /etc/systemd/system/formulazero.service
+sudo systemctl daemon-reload && sudo systemctl restart formulazero
+```
+
+For one-off races at another circuit, add `--track` and one of `neon-strip`, `grauwald-ring`, `harbour`,
+`boulevard`, `airfield`, `hills`, `park` or `moon` after `--loop`, or start one from the web page.
+
+## The web page
+
+Open `http://formulazero.local:8080/` (use your own hostname) on a phone or laptop on the same network:
+live timing, a view of the race, championship standings, a one-off race at any circuit, names for teams and
+drivers, and a pit wall for each team.
+
+**There is no login.** Anyone on your network can use these pages, so keep them on a home network and don't
+open port 8080 to the internet. Add `--no-web` to the service's `ExecStart` line to turn them off.
+
+## Optional extras
+
+**Steadier Wi-Fi.** Wi-Fi power saving can make a Zero 2 W drop off the network for a moment. To turn it off:
+
+```sh
+printf "[connection]\nwifi.powersave = 2\n" | sudo tee /etc/NetworkManager/conf.d/99-wifi-powersave-off.conf
+sudo systemctl restart NetworkManager
+```
+
+**Change Wi-Fi from the web page.** This lets the Settings page add, switch and forget networks. It also lets
+anyone who can open that page do so:
+
+```sh
+sudo bash ~/FormulaZero/deploy/wifi-permissions.sh
+```
+
+**A hotspot for race nights away from home.** With this, the Pi makes its own Wi-Fi network when it can't find
+one it knows, and the TV shows how to join, with QR codes. Choose your own password (8 characters or more):
+
+```sh
+sudo nmcli connection add type wifi ifname wlan0 con-name FormulaZero-Hotspot ssid FormulaZero \
+  802-11-wireless.mode ap ipv4.method shared connection.autoconnect yes connection.autoconnect-priority -100 \
+  wifi-sec.key-mgmt wpa-psk wifi-sec.psk 'your-password'
+mkdir -p ~/.local/share/formulazero
+echo '{"password": "your-password"}' > ~/.local/share/formulazero/hotspot.json
+```
+
+The second file is what the TV shows, so the two passwords must match. Phones on the hotspot use
+`http://10.42.0.1:8080/`.
+
+## Updating
+
+```sh
+cd ~/FormulaZero && git pull && sudo systemctl restart formulazero
+```
+
+Championship standings and team names are kept in `~/.local/share/formulazero`, so updates don't touch them.
+A restart does abandon the race on screen.
+
+## If something goes wrong
+
+Start with the log: `journalctl -u formulazero -n 50`
+
+| Problem | Try |
+|---|---|
+| Black screen | Check the packages from step 2 are installed, and that you are on the Lite system. The service must have `SDL_VIDEODRIVER=kmsdrm`. On a Pi with two HDMI sockets, use the one marked HDMI0 |
+| It works from step 4 but not at boot, or the other way round | Only one copy can use the screen: `sudo systemctl stop formulazero` before running it by hand |
+| No sound | The log says `sound: off` and why, if a package is missing. Otherwise the Pi may be playing through another output, such as the headphone socket on a Pi 3 or 4. Run `aplay -L`, find the `sysdefault:CARD=vc4hdmi...` line, and add `--sound-device` with that name to `ExecStart` |
+| Jerky on a 4K screen | Not tested at 4K. Force 1080p by adding `video=HDMI-A-1:1920x1080@60` to the end of the single line in `/boot/firmware/cmdline.txt`, then reboot |
+| `formulazero.local` isn't found | Use the Pi's IP address (`hostname -I` on the Pi) |
+
+After editing the service file, run `sudo systemctl daemon-reload && sudo systemctl restart formulazero`.
+
+## More
+
+- [Running it on a Mac or Linux computer, command-line options, tuning and how the simulation works](docs/DEVELOPMENT.md)
+- The fonts in `assets/fonts` (Inter, JetBrains Mono and Silkscreen) are under the SIL Open Font License, included beside them
+
+FormulaZero is an independent project with invented teams, drivers and circuits. It is not associated with
+Formula 1 or any racing series, team or circuit.

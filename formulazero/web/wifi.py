@@ -13,18 +13,22 @@ back to the page.
 """
 from __future__ import annotations
 
+import getpass
 import ipaddress
 import shutil
+import socket
 import subprocess
 import threading
 import time
+from pathlib import Path
 
 from ..render.hotspot import config as hotspot_config
 
 SETTLE_S = 2.0
 PRIORITY = 10                       # ahead of the hotspot fallback and imager's "preconfigured" (0)
 WIFI_TYPES = ("802-11-wireless", "wifi")
-FIX = "ssh -t formulazero@formulazero.local 'sudo bash ~/FormulaZero/deploy/wifi-permissions.sh'"
+SCRIPT = Path(__file__).resolve().parents[2] / "deploy" / "wifi-permissions.sh"
+FIX = f"ssh -t {getpass.getuser()}@{socket.gethostname()}.local 'sudo bash {SCRIPT}'"
 
 
 class WifiError(Exception):
