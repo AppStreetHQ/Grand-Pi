@@ -2,7 +2,7 @@
 name = "formulazero"
 version = "0.1.0"
 description = "Pixel-art motor racing season simulator for the Raspberry Pi Zero 2 W and newer"
-license = {text = "GPL-3.0-only"}
+license = "GPL-3.0-only"
 requires-python = ">=3.10"
 dependencies = []   # the sim core is pure Python
 
@@ -13,7 +13,7 @@ display = ["pygame-ce>=2.5", "numpy", "segno"]   # numpy: the engine sound; segn
 fz = "formulazero.cli:main"
 
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
