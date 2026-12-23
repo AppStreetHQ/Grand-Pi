@@ -239,7 +239,7 @@ def draw(bk) -> None:
     for x0, y0, x1, y1 in scn.get("carparks_px", []):
         keep.append((x0 - 1, y0 - 1, x1 + 1, y1 + 1))
     for x0, x1, y in scn.get("marquees_px", []):
-        keep.append((x0 - 4, y - 19, x1 + 4, y + 3))
+        keep.append((x0 - 4, y - 23, x1 + 4, y + 3))
     bus = scn.get("bus_px")
     if bus:
         keep.append((bus[0] - 3, bus[1] - 14, bus[0] + 24, bus[1] + 3))
@@ -478,7 +478,7 @@ def _marquee(bk, x0, x1, y, stripe):
     flags along the ridge. Taller the wider it is."""
     s = bk.surf
     w = x1 - x0
-    wall, pitch = (7, 6) if w >= 34 else (6, 5)
+    wall, pitch = (9, 8) if w >= 56 else (7, 6) if w >= 34 else (6, 5)
     pygame.draw.rect(s, (236, 238, 240), (x0, y - wall, w, wall))
     pygame.draw.line(s, (200, 204, 210), (x1 - 1, y - wall), (x1 - 1, y - 1))
     for dx in range(4, w - 3, 7):                              # open doorways

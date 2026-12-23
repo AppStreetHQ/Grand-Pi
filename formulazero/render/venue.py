@@ -210,6 +210,8 @@ def _label_spots(track: Track, avoid, font) -> list[tuple[str, float, float]]:
     if scn.get("tower_px"):
         tx_, ty_ = scn["tower_px"]
         landmarks.append((tx_ - 10, ty_ - 68, tx_ + 26, ty_ + 2))
+    for mx0_, mx1_, my_ in scn.get("marquees_px", []):
+        landmarks.append((mx0_ - 2, my_ - 22, mx1_ + 2, my_ + 2))
     if scn.get("oval_px"):
         ox0_, oy0_, ox1_, oy1_ = scn["oval_px"]
         landmarks.append((ox0_ - 2, oy0_ - 2, ox0_ + (oy1_ - oy0_) / 2 + 8, oy1_ + 2))
