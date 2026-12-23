@@ -3,7 +3,7 @@ import unittest
 
 import pygame
 
-from formulazero.render import skyicon
+from formulazero.render import canvas, skyicon
 from formulazero.render.canvas import Canvas
 from formulazero.render.hud import Hud
 from formulazero.render.venue import TRACK_W, W, H
@@ -34,8 +34,11 @@ class Boxes(Canvas):
 
 
 class TowerHeaderTests(unittest.TestCase):
-    def test_headings_never_touch(self):
+    def setUp(self):
         pygame.font.init()
+        canvas.reset()          # an earlier test may have quit pygame, and its fonts with it
+
+    def test_headings_never_touch(self):
         for venue in ("airfield", "moon"):                # the Moon has its own words for the Safety Car
             race = Race(load_track(venue), default_entries(), laps=88, seed=1, grid="pace", weather=False)
             hud = Hud(race, 10, 10)
@@ -61,7 +64,6 @@ class TowerHeaderTests(unittest.TestCase):
                     self.assertLessEqual(max(a[3], b[3]), W)
 
     def test_symbols_stay_in_their_box(self):
-        pygame.font.init()
         for outlook in ("clear", "chance", "close", "rain"):
             for night in (False, True):
                 surf = pygame.Surface((19 * 8, 16 * 8), pygame.SRCALPHA)
@@ -71,7 +73,6 @@ class TowerHeaderTests(unittest.TestCase):
 
     def test_tyre_letter_clears_its_neighbours(self):
         """The W for wets, against the sector blocks and the widest things in the gap column."""
-        pygame.font.init()
         race = Race(load_track("airfield"), default_entries(), laps=20, seed=1, grid="pace", weather=False)
         for car in race.cars:
             car.compound = "wet"
