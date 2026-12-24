@@ -126,3 +126,16 @@ FZ.visible = function (hex) {
   const k = 0.55, mix = ch => Math.round(ch + (150 - ch) * k);
   return `rgb(${mix(r)},${mix(g)},${mix(b)})`;
 };
+
+// Copy text. navigator.clipboard only exists on https (Safari has none on http://formulazero.local), so
+// fall back to a selected textarea + execCommand, which works over plain http from a button press.
+FZ.copy = function (text) {
+  if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+  const t = document.createElement("textarea");
+  t.value = text; t.setAttribute("readonly", ""); t.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+  document.body.appendChild(t);
+  t.focus(); t.select(); t.setSelectionRange(0, text.length);          // iOS needs the range
+  const ok = document.execCommand("copy");
+  t.remove();
+  return ok ? Promise.resolve() : Promise.reject(new Error("copy failed"));
+};
