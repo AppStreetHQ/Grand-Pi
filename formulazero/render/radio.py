@@ -72,6 +72,15 @@ DEFEND_S = 15.0           # race seconds with a car under DEFEND_GAP_S behind be
 DEFEND_GAP_S = 0.6
 
 
+
+def _called(car) -> str:
+    """How the radio names another driver: by surname, as teams do. Three-letter codes can read
+    as words in a sentence ("GOOD PACE. BUT IS 2.2S UP THE ROAD")."""
+    if car is None:
+        return ""
+    words = car.entry.driver.name.split()
+    return words[-1].upper() if words else car.code
+
 class Radio:
     def __init__(self, race: Race):
         self.race = race
@@ -259,7 +268,7 @@ class Radio:
                 q = (urgent or self.queue)[0]
                 self.queue.remove(q)
                 _, kind, car, other, extra = q
-                line = self.race.track.venue_text(self.rng.choice(LINES[kind])).replace("{X}", other.code if other else "")
+                line = self.race.track.venue_text(self.rng.choice(LINES[kind])).replace("{X}", _called(other))
                 line = line.replace("{G}", extra)
                 self.current = (car.code, car.entry.team.primary, line, kind in TEAM)
                 self.airing = (kind, car, other)
