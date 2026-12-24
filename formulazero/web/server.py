@@ -292,6 +292,11 @@ def make_handler(hub: Hub, public: bool = False):
                 grid = body.get("grid") if body.get("grid") in ("quali", "pace", "random") else "quali"
                 hub.send(dict(cmd="start", track=track, laps=laps, seed=seed, grid=grid))
                 return self._json({"ok": True})
+            if path == "/api/circuits":
+                try:
+                    return self._json(setup.save_circuits(hub.season, body))
+                except (TypeError, ValueError) as e:
+                    return self._json({"error": str(e) or "bad circuits"}, 400)
             if path == "/api/setup":
                 try:
                     return self._json(setup.save(hub.season, body))

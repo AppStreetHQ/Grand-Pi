@@ -109,6 +109,11 @@ def test_setup_names_and_new_championship(tmp_path, monkeypatch):
         assert (tmp_path / "seasons" / r["archived"]).exists()
         assert Championship.load("season-1").done == 0
         assert hub.commands() == [dict(cmd="next_round")]
+        # circuits for the next season: at least one, surprise count within the ticks
+        assert _post(port, "/api/circuits", {"tracks": []})[0] == 400
+        assert _post(port, "/api/circuits", {"tracks": ["oval"], "random": 3})[0] == 400
+        code, cir = _post(port, "/api/circuits", {"tracks": ["oval", "harbour", "nope"], "random": None})
+        assert code == 200 and sorted(cir["chosen"]) == ["harbour", "oval"] and cir["random"] is None
         # reset puts the original names back
         s3 = _post(port, "/api/setup/reset", {})[1]
         assert not s3["customised"] and s3["teams"][0]["name"] == t0["default"]["name"]

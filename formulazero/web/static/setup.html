@@ -33,6 +33,17 @@
     <table class="edit"><thead id="dhead"></thead><tbody id="drivers"></tbody></table>
   </div>
 
+  <h2>Circuits for the next season</h2>
+  <div class="panel">
+    <div class="circs" id="circs"></div>
+    <div class="surprise">
+      <label class="chk"><input type="checkbox" id="surprise"> Surprise me: pick</label>
+      <input type="number" id="surprisen" min="1" style="width:70px">
+      <span class="muted">of the ticked circuits at random</span>
+    </div>
+    <div class="note" id="circnote"></div>
+  </div>
+
   <div class="panel setup-bar">
     <div id="status" class="muted"></div>
     <div class="controls">
@@ -89,7 +100,7 @@ function render(d) {
       <td class="bar"><i style="background:${t.primary}"></i></td>
       <td><span class="dcell"><i class="helmet big" style="background:${dr.helmet}"></i><input class="dname" maxlength="20" value="${FZ.esc(dr.name)}" placeholder="${FZ.esc(dr.default.name)}"></span></td>
       <td class="w3"><input class="dcode mono" maxlength="3" value="${FZ.esc(dr.code)}" placeholder="${FZ.esc(dr.default.code)}"></td>
-      <td class="team tlabel" data-team="${t.id}">${FZ.esc(t.name)}</td>
+      <td class="team tmname" data-team="${t.id}">${FZ.esc(t.name)}</td>
       <td>${chips(dr.traits, d.traits.driver)}</td>
     </tr>`).join("")).join("");
   // typing a name suggests the 3-letter code until the code is typed by hand
@@ -101,7 +112,7 @@ function render(d) {
       ci.addEventListener("input", () => { ci.dataset.manual = "1"; ci.value = ci.value.toUpperCase(); });
     }
     const tn = row.querySelector(".tname");     // keep the drivers table's team names in step
-    if (tn) tn.addEventListener("input", () => document.querySelectorAll(`.tlabel[data-team="${row.dataset.id}"]`)
+    if (tn) tn.addEventListener("input", () => document.querySelectorAll(`.tmname[data-team="${row.dataset.id}"]`)
       .forEach(el => el.textContent = tn.value || tn.placeholder));
   });
 }
@@ -117,6 +128,28 @@ function collect() {
         id: x.dataset.id, name: x.querySelector(".dname").value, code: x.querySelector(".dcode").value })),
     })),
   };
+}
+
+let tracks = {};
+function renderCircuits(c) {
+  document.getElementById("circs").innerHTML = c.all.map(id => `<label class="chk">
+    <input type="checkbox" value="${id}" ${c.chosen.includes(id) ? "checked" : ""}> ${FZ.esc(tracks[id] || id)}</label>`).join("");
+  const sp = document.getElementById("surprise"), n = document.getElementById("surprisen");
+  sp.checked = c.random != null;
+  n.value = c.random ?? Math.min(5, c.chosen.length); n.max = c.chosen.length; n.disabled = !sp.checked;
+  const rounds = sp.checked ? Number(n.value) : c.chosen.length;
+  document.getElementById("circnote").textContent = `Next season: ${rounds} round${rounds === 1 ? "" : "s"}, in a random order. `
+    + "Your choice is kept; the season under way keeps its own circuits.";
+  document.querySelectorAll("#circs input, #surprise, #surprisen").forEach(el => el.onchange = saveCircuits);
+}
+async function saveCircuits() {
+  const ticked = [...document.querySelectorAll("#circs input:checked")].map(x => x.value);
+  const sp = document.getElementById("surprise").checked;
+  try {
+    data.circuits = await FZ.post("/api/circuits", { tracks: ticked,
+      random: sp ? Math.min(Number(document.getElementById("surprisen").value) || 1, ticked.length) : null });
+    renderCircuits(data.circuits);
+  } catch (e) { show(e.message, true); renderCircuits(data.circuits); }
 }
 
 function status() {
@@ -154,6 +187,8 @@ document.getElementById("start").onclick = async () => {
     const [s, c] = await Promise.all([fetch("/api/setup").then(r => r.json()),
                                       fetch("/api/championship").then(r => r.json()).catch(() => null)]);
     champ = c; render(s); status();
+    (await fetch("/api/tracks").then(r => r.json()).catch(() => [])).forEach(t => tracks[t.id] = t.name);
+    renderCircuits(s.circuits);
     if (c && !c.done) document.getElementById("start").textContent = "Start championship";
   } catch (e) { show("Couldn't load the teams.", true); }
 })();

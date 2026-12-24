@@ -114,3 +114,20 @@ def test_added_venue_waits_for_next_season(tmp_path, monkeypatch):
     assert mid.season.calendar == started                 # the season under way is unchanged
     mid.reset(shuffle=True)
     assert "extra-venue" in mid.season.calendar and len(mid.season.calendar) == len(started) + 1
+
+
+def test_circuits_for_next_season(tmp_path, monkeypatch):
+    monkeypatch.setenv("FZ_DATA", str(tmp_path))
+    from formulazero.sim.championship import Championship, save_circuits
+    c = Championship.load("season-1")
+    c.reset(shuffle=True)
+    running = list(c.season.calendar)
+    save_circuits(["harbour", "oval", "moon"], None)        # picked mid-season: this season is unchanged
+    assert Championship.load("season-1").season.calendar == running
+    c = Championship.load("season-1")
+    c.reset(shuffle=True)                                     # any new season uses the saved pick
+    assert sorted(Championship.load("season-1").season.calendar) == ["harbour", "moon", "oval"]
+    save_circuits(["harbour", "oval", "moon"], 2)            # surprise me: 2 of them
+    c.reset()
+    cal = Championship.load("season-1").season.calendar
+    assert len(cal) == 2 and set(cal) <= {"harbour", "moon", "oval"}

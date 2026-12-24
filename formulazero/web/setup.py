@@ -75,7 +75,7 @@ def current(season_id: str) -> dict:
                           default=dict(name=base.drivers[d].name, code=base.drivers[d].code), traits=drv_lv[d])
                      for d in driver_ids]))
     return dict(season=season.id, name=str(custom.get("season_name") or "").strip() or season.name,
-                default_name=season.name, customised=bool(custom), teams=teams,
+                default_name=season.name, customised=bool(custom), teams=teams, circuits=circuits(season_id),
                 traits=dict(team=[dict(key=k, label=l, about=a) for k, l, a in TEAM_TRAITS],
                             driver=[dict(key=k, label=l, about=a) for k, l, a in DRIVER_TRAITS]))
 
@@ -138,3 +138,25 @@ def save(season_id: str, body: dict) -> dict:
 def reset(season_id: str) -> dict:
     reset_custom()
     return current(season_id)
+
+
+def circuits(season_id: str) -> dict:
+    """The circuits on offer for the next season, which are ticked, and the 'surprise me' count."""
+    from ..sim.championship import Championship, load_circuits
+    champ = Championship.load(season_id)
+    n = load_circuits().get("random")
+    return dict(all=champ.calendar_all, chosen=champ.next_calendar(), random=int(n) if n else None)
+
+
+def save_circuits(season_id: str, body: dict) -> dict:
+    from ..sim.championship import Championship, save_circuits as store
+    offered = Championship.load(season_id).calendar_all
+    tracks = [t for t in offered if t in (body.get("tracks") or [])]
+    if not tracks:
+        raise ValueError("Pick at least one circuit")
+    n = body.get("random")
+    n = int(n) if n not in (None, "", False) else None
+    if n is not None and not 1 <= n <= len(tracks):
+        raise ValueError(f"Surprise me picks 1 to {len(tracks)} circuits")
+    store(tracks, n)
+    return circuits(season_id)

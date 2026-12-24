@@ -21,6 +21,25 @@ from .entities import Entry, Library, Season, data_dir, load_custom, user_data_d
 from .race import FINISHED, Race
 
 
+def circuits_path() -> Path:
+    """The circuits picked for the next season on the web page: {"tracks": [ids], "random": n or null}."""
+    return user_data_dir() / "circuits.json"
+
+
+def load_circuits() -> dict:
+    try:
+        data = json.loads(circuits_path().read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_circuits(tracks: list[str], random_n: int | None) -> None:
+    p = circuits_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"tracks": tracks, "random": random_n}))
+
+
 def progress_dir() -> Path:
     return user_data_dir() / "seasons"
 
@@ -87,13 +106,20 @@ class Championship:
 
     def reset(self, shuffle: bool = False) -> None:
         """Clear the standings; shuffle=True also deals the venues out in a new random order (a new season)."""
+        import random
         self.rounds = []
-        if self.calendar_all:                    # a new season takes up the calendar as it is now
-            self.season.calendar = list(self.calendar_all)
+        if self.calendar_all:                    # a new season takes up the calendar as it is now...
+            self.season.calendar = self.next_calendar()
+            if (load_circuits().get("random") or 0) and len(self.season.calendar) > int(load_circuits()["random"]):
+                self.season.calendar = random.sample(self.season.calendar, int(load_circuits()["random"]))
         if shuffle:
-            import random
             random.shuffle(self.season.calendar)
         self.save()
+
+    def next_calendar(self) -> list[str]:
+        """...limited to the circuits picked on the web page (all of them if none were picked)."""
+        picked = [t for t in load_circuits().get("tracks") or [] if t in self.calendar_all]
+        return [t for t in self.calendar_all if t in picked] if picked else list(self.calendar_all)
 
     def archive(self) -> Path | None:
         """Keep a copy of the progress so far (before a new championship wipes it); None if nothing raced."""
