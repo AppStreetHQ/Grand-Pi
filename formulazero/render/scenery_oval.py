@@ -231,19 +231,42 @@ def _winged_tyre(bk, x, y):
 
 
 def _wing(bk, cx, cy, side):
-    """One raised wing growing from the hub: a solid golden shoulder, a pale band of coverts
-    along the leading edge, then long flight feathers fanning out to a fingered tip."""
+    """One raised, swept wing growing from the hub, like a bird's: an arched leading edge
+    (shoulder to wrist) under a pale band of coverts, with separate long feathers fanning from
+    it, short ones near the body hanging down and the long primaries at the tip reaching out and
+    up, each feather edged so they read one by one."""
     s = bk.surf
-    X = lambda dx: cx + side * dx
-    tips = [(21, -11), (21, -7), (19, -3), (16, 0), (12, 2), (8, 3), (4, 3)]
-    outline = [(X(0), cy - 2), (X(5), cy - 6), (X(11), cy - 10), (X(17), cy - 13), (X(21), cy - 13)]
-    outline += [(X(dx), cy + dy) for dx, dy in tips] + [(X(0), cy + 2)]
-    pygame.draw.polygon(s, GOLD, outline)
-    for dx, dy in tips[1:]:                                                      # feather shafts
-        pygame.draw.line(s, GOLD_D, (X(dx * 0.45), cy - 3), (X(dx), cy + dy))
-    pygame.draw.polygon(s, GOLD_L, [(X(0), cy - 2), (X(5), cy - 6), (X(11), cy - 10), (X(17), cy - 13),
-                                    (X(14), cy - 8), (X(8), cy - 4), (X(2), cy)])
-    pygame.draw.lines(s, GOLD_D, False, outline[len(outline) - len(tips) - 1:])
+    arm = [(0, -1), (4, -7), (9, -12), (15, -16), (21, -18)]
+
+    def along(t):
+        i = min(int(t * (len(arm) - 1)), len(arm) - 2)
+        f = t * (len(arm) - 1) - i
+        (x0, y0), (x1, y1) = arm[i], arm[i + 1]
+        return x0 + (x1 - x0) * f, y0 + (y1 - y0) * f
+    n = 11
+
+    def feather(k):
+        t = 0.15 + 0.85 * k / (n - 1)
+        bx, by = along(t)
+        ang = math.radians(78 - 112 * (k / (n - 1)) ** 1.2)
+        ln = 7 + 7 * (k / (n - 1))
+        return bx + math.cos(ang) * ln, by + math.sin(ang) * ln
+    body = arm + [feather(k) for k in range(n - 1, -1, -1)]
+    pygame.draw.polygon(s, GOLD_D, [(cx + side * x, cy + y) for x, y in body])  # the solid web
+    for k in range(n - 1, -1, -1):                      # tip primaries first, body ones over them
+        t = 0.15 + 0.85 * k / (n - 1)
+        bx, by = along(t)
+        ang = math.radians(78 - 112 * (k / (n - 1)) ** 1.2)
+        ln = 7 + 7 * (k / (n - 1))
+        ex, ey = bx + math.cos(ang) * ln, by + math.sin(ang) * ln
+        col = GOLD if k % 2 else _shade(GOLD, 14)
+        p0, p1 = (cx + side * bx, cy + by), (cx + side * ex, cy + ey)
+        pygame.draw.line(s, GOLD_D, (p0[0], p0[1] + 1), (p1[0], p1[1] + 1), 2)   # its shadowed edge
+        pygame.draw.line(s, col, p0, p1, 2)
+        bk.px(p1[0], p1[1], GOLD_L)
+    pts = [(cx + side * x, cy + y) for x, y in arm]
+    pygame.draw.lines(s, GOLD_L, False, pts, 3)                                  # coverts
+    pygame.draw.lines(s, (255, 236, 160), False, [(x, y - 1) for x, y in pts], 1)
     pygame.draw.circle(s, GOLD_D, (cx, cy), 2)                                   # where it meets the hub
     bk.px(cx, cy, GOLD_L)
 
