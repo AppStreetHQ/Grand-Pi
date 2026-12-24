@@ -180,3 +180,27 @@ def test_public_listener_is_always_outside(tmp_path, monkeypatch):
         assert json.loads(_get(pub, "/api/whoami")[2]) == {"home": False}
     finally:
         web.stop()
+
+
+def test_round_waits_for_start_race(tmp_path, monkeypatch):
+    monkeypatch.setenv("FZ_DATA", str(tmp_path))
+    from formulazero.sim.championship import Championship
+    from formulazero.web.headless import Runner
+    hub = Hub()
+    run = Runner(hub)
+    champ = Championship.load("season-1")
+    run.start(champ.next_round()[1], 3, 5, champ=champ)
+    assert run.snap()["waiting"]
+    run.tick(30.0)                                    # held: the lights never come on
+    assert run.race.t == 0 and run.snap()["phase"] == "grid"
+    num = run.race.cars[0].number
+    run.handle(dict(cmd="strategy", number=num, tyre="wet"))
+    assert run.race.car(num).compound == "wet"       # picked during the hold: it starts on wets
+    run.handle(dict(cmd="go"))
+    for _ in range(10):
+        run.tick(1.0)
+    assert run.race.t > 0 and not run.snap()["waiting"] and run.race.car(num).compound == "wet"
+    from formulazero.sim.entities import save_settings
+    save_settings(autorun=True)                       # autorun: rounds follow on by themselves
+    run.start(champ.next_round()[1], 3, 5, champ=champ)
+    assert not run.snap()["waiting"]

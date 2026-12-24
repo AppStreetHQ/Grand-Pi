@@ -103,7 +103,7 @@ class _Slots:
             self.used[kind] -= 1
 
 
-ACTIONS = {"pause", "resume", "faster", "slower", "rewind", "next_round", "skip", "restart"}
+ACTIONS = {"pause", "resume", "faster", "slower", "rewind", "next_round", "skip", "restart", "go"}
 
 _track_cache: dict[str, dict] = {}
 
@@ -249,6 +249,9 @@ def make_handler(hub: Hub, public: bool = False):
                     return self._json(championship(hub.season))
                 if path == "/api/setup":
                     return self._json(setup.current(hub.season))
+                if path == "/api/settings":
+                    from ..sim.entities import load_settings
+                    return self._json(dict(autorun=bool(load_settings().get("autorun"))))
                 if path == "/api/wifi":
                     return self._wifi(wifi.status)
                 if path == "/api/wifi/scan":
@@ -292,6 +295,11 @@ def make_handler(hub: Hub, public: bool = False):
                 grid = body.get("grid") if body.get("grid") in ("quali", "pace", "random") else "quali"
                 hub.send(dict(cmd="start", track=track, laps=laps, seed=seed, grid=grid))
                 return self._json({"ok": True})
+            if path == "/api/settings":
+                from ..sim.entities import save_settings
+                if not isinstance(body.get("autorun"), bool):
+                    return self._json({"error": "autorun must be true or false"}, 400)
+                return self._json(dict(autorun=save_settings(autorun=body["autorun"])["autorun"]))
             if path == "/api/circuits":
                 try:
                     return self._json(setup.save_circuits(hub.season, body))

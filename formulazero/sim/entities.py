@@ -202,6 +202,23 @@ def reset_custom() -> None:
     custom_path().unlink(missing_ok=True)
 
 
+def load_settings() -> dict:
+    """Settings from the web page that outlive a restart: {"autorun": bool} (rounds start by themselves)."""
+    try:
+        data = json.loads((user_data_dir() / "settings.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_settings(**changes) -> dict:
+    data = {**load_settings(), **changes}
+    p = user_data_dir() / "settings.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(data))
+    return data
+
+
 def default_entries() -> list[Entry]:
     lib = Library.load(data_dir() / "library")
     season = Season.load(data_dir() / "seasons" / "season-1.json")

@@ -28,6 +28,13 @@
 <main>
   <h1>Settings</h1>
 
+  <h2>Championship</h2>
+  <div class="panel">
+    <label class="chk"><input type="checkbox" id="autorun"> Autorun: each round starts by itself</label>
+    <div class="note">Off: every round waits on the grid until someone presses Start race on Live timing, so the
+      Team Principals can set tyres and stops first.</div>
+  </div>
+
   <h2>Pit wall links</h2>
   <div class="panel">
     <div class="sub" style="margin-bottom:10px">Send each friend their own team's link. From outside your home network it's the only
@@ -222,6 +229,14 @@ document.getElementById("showpw").onchange = e => document.getElementById("pw").
 document.getElementById("refresh").onclick = () => { load(); scan(); };
 
 load().then(scan);
+<script>
+(async () => {
+  const box = document.getElementById("autorun");
+  const s = await fetch("/api/settings").then(r => r.json()).catch(() => null);
+  if (!s) { box.disabled = true; return; }
+  box.checked = s.autorun;
+  box.onchange = () => FZ.post("/api/settings", { autorun: box.checked }).catch(e => { box.checked = !box.checked; });
+})();
 </script>
 </body>
 </html>

@@ -150,6 +150,10 @@ class Display:
         self.champ = champ                      # season mode: the championship this round counts for
         self.round_no = min(champ.done + 1, champ.total) if champ else 1
         self.entries = champ.entries() if champ else default_entries()
+        # a championship round holds on the grid until Start race (web), so Team Principals can set
+        # tyres and stops first; autorun (Settings) lets rounds follow on by themselves
+        from ..sim.entities import load_settings
+        self.waiting = champ is not None and not champ.complete and not load_settings().get("autorun")
         self.proj = Projection(self.track)
         self.bend = _bend_table(self.track, self.proj)
         self.stations = None      # sim lap distance -> drawn station (see place), made on first use
@@ -295,7 +299,7 @@ class Display:
             phase = "racing"
         mode = dict(kind="season", season=self.champ.season.name, round=self.round_no, rounds=self.champ.total) \
             if self.champ is not None else dict(kind="one-off")
-        return snapshot(self.race, phase, paused, self.speed, dict(mode=mode, grid=self.grid))
+        return snapshot(self.race, phase, paused, self.speed, dict(mode=mode, grid=self.grid, waiting=self.waiting))
 
     def sound_phase(self) -> str:
         """For the grandstand sound: g (on the grid), l (red lights: revs up), r (racing), e (race over:
@@ -315,7 +319,8 @@ class Display:
         race = self.race
         start_t = PRE_GRID_S + 5 * LIGHT_STEP_S + 0.6
         if self.phase_t < start_t:
-            self.phase_t += real_dt
+            if not self.waiting:
+                self.phase_t += real_dt
             return
         if race.finished:
             if self.finished_at is None:
@@ -333,6 +338,16 @@ class Display:
         while race.t < target and not race.finished:
             self.rewinder.note(race)
             race.step()
+
+    def _waiting_card(self, c):
+        x, y, w, h = TRACK_W // 2 - 110, 96, 220, 52
+        c.rect((10, 11, 24), (x, y, w, h), radius=4)
+        c.rect(self.hud.accent, (x, y, w, 3))
+        for k, (style, text, col) in enumerate((
+                ("code", "WAITING FOR THE START", (240, 240, 250)),
+                ("small", "Team Principals: set tyres and stops on the pit wall", (150, 152, 175)),
+                ("small", "Then press Start race on the web page", (150, 152, 175)))):
+            c.text(style, text, col, (x + w / 2 - c.size(style, text) / 2, y + 8 + k * 13))
 
     def _skip_screen(self, c, race):
         c.fill((10, 11, 24))
@@ -869,8 +884,9 @@ class Display:
         # the tower changes a few times a second at most
         tkey = (int(race.t * 4), race.finished, race.chequered, race.control.mode)
         self._layer("tower", tkey, hud.tower_rect(), hud.tower, opaque=True)
-        line = hud.ticker_text(now_real)
-        self._layer("ticker", line, hud.ticker_rect(), lambda c: hud.ticker_line(c, line))
+        line = "" if self.waiting else hud.ticker_text(now_real)   # nothing to report until the lights go out
+        if not self.waiting:
+            self._layer("ticker", line, hud.ticker_rect(), lambda c: hud.ticker_line(c, line))
         rp = self.incidents.replay
         # the radio never draws over the replay inset: if they would meet, it waits
         clash = rp is not None and _overlap(hud.radio_rect(), hud.replay_rect(rp["box"], (BOX_W, BOX_H)))
@@ -897,6 +913,8 @@ class Display:
             self._layer("results", race.seed, hud.results_rect(), hud.results)
         if self.skipping and not race.finished:      # skip: hide the race while it is simulated
             self._layer("skipping", race.leader_lap(), (0, 0, W, H), lambda c: self._skip_screen(c, race), opaque=True)
+        if self.waiting:
+            self._layer("waiting", self.round_no, (TRACK_W // 2 - 110, 96, 220, 52), self._waiting_card)
         mon = hotspot.MONITOR
         if mon is not None and mon.showing():         # friends' night: how to join, until someone does
             self._layer("hotspot", mon.cfg["url"], hotspot.rect(TRACK_W),
@@ -1044,6 +1062,8 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                     paused = True
                 elif cmd["cmd"] == "resume":
                     paused = False
+                elif cmd["cmd"] == "go":                 # Start race: the held round's lights come on
+                    d.waiting = False
                 elif cmd["cmd"] == "rewind":
                     d.rewind(time.monotonic())
                 elif cmd["cmd"] == "strategy":

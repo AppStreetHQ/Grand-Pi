@@ -37,6 +37,7 @@
       <button class="btn" id="againsame" hidden title="Exactly the same race again">↻ Same race again</button>
       <button class="btn ghost" id="againnew" hidden title="Same venue and laps, a fresh race">↻ Race again here</button>
       <button class="btn ghost" id="restartbtn" hidden title="Same venue, laps and grid: a fresh race from the start lights">⟲ Restart race</button>
+      <button class="btn" id="gobtn" hidden title="Lights out: the round has been waiting on the grid">Start race</button>
       <button class="btn ghost" id="skipbtn" title="Race the rest flat out and go straight to the result (it still counts)">Skip to result ⏭</button>
     </div>
   </div>
@@ -76,7 +77,8 @@ function interval(s) {
 }
 
 function render(s) {
-  document.getElementById("skipbtn").hidden = !(s.phase === "racing" || s.phase === "grid");
+  document.getElementById("skipbtn").hidden = !(s.phase === "racing" || s.phase === "grid") || !!s.waiting;
+  document.getElementById("gobtn").hidden = !s.waiting;
   document.getElementById("restartbtn").hidden = !(s.phase === "racing" || s.phase === "grid");
   last = s;
   if (!s.rows) return;
@@ -89,7 +91,7 @@ function render(s) {
   document.getElementById("subtitle").innerHTML = `${what} · ${s.laps} laps · seed <span class="mono">${s.seed}</span>`;
   document.getElementById("lap").textContent = s.phase === "grid" ? `0/${s.laps}` : `${s.lap}/${s.laps}`;
   const flag = document.getElementById("flag");
-  FZ.trackFlag(flag, s, s.phase === "grid" ? "ON THE GRID" : s.phase === "standings" ? "STANDINGS ON SCREEN"
+  FZ.trackFlag(flag, s, s.waiting ? "WAITING FOR THE START" : s.phase === "grid" ? "ON THE GRID" : s.phase === "standings" ? "STANDINGS ON SCREEN"
     : s.flag === "chequered" && s.phase !== "racing" ? "FINISHED" : "");
   document.getElementById("paused").hidden = !s.paused;
   document.getElementById("pausebtn").textContent = s.paused ? "Resume" : "Pause";
@@ -161,6 +163,7 @@ document.getElementById("restartbtn").onclick = () => {
                            : "Restart this race from the start lights?"))
     FZ.post("/api/control", { action: "restart" });
 };
+document.getElementById("gobtn").onclick = () => FZ.post("/api/control", { action: "go" });
 document.getElementById("skipbtn").onclick = () => {
   if (window.confirm("Skip the rest of this race? It's still raced out in the background and the result counts."))
     FZ.post("/api/control", { action: "skip" });

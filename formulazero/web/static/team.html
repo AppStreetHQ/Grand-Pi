@@ -96,8 +96,9 @@ function render() {
   document.getElementById("lapbox").innerHTML = live.phase === "idle" ? "" : `${FZ.skyIcon(live)} <small>LAP</small> ${Math.min(live.lap, live.laps)}/${live.laps}`;
   const hint = document.getElementById("hint");
   const sc = live.flag === "sc" || live.flag === "vsc", wx = FZ.sky(live), wet = wx ? Math.round(live.weather.wet * 100) : 0;
-  hint.hidden = !(sc || wx);
-  hint.innerHTML = (wx ? `<div><span class="tlabel wx ${live.weather.sky}">${wx}</span> <b>Track ${wet}% wet.</b> ${
+  hint.hidden = !(sc || wx || live.waiting);
+  hint.innerHTML = (live.waiting ? "<div><b>Waiting for the start.</b> Pick your starting tyres and planned stops now; the race starts when Start race is pressed.</div>" : "")
+    + (wx ? `<div><span class="tlabel wx ${live.weather.sky}">${wx}</span> <b>Track ${wet}% wet.</b> ${
     { rain: "It's raining: slicks slide, wets grip.", wet: "The rain has stopped, but the track is still soaked.",
       drying: "The track is drying: wets will soon overheat, slicks are coming back." }[live.weather.sky]}</div>` : "")
     + (!sc ? "" : `<b>${live.flag === "sc" ? "Safety Car" : "Virtual Safety Car"}:</b> the field is slow, so a stop costs less now.`);

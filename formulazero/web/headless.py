@@ -37,6 +37,8 @@ class Runner:
         self.wait = LIGHTS_S
         self.paused = False
         self.recorded = False
+        from ..sim.entities import load_settings
+        self.waiting = champ is not None and not load_settings().get("autorun")
         print(f"{self.race.track.name}: {self.race.laps} laps, seed {self.race.seed}", flush=True)
 
     def handle(self, cmd: dict):
@@ -51,6 +53,8 @@ class Runner:
             champ = Championship.load(self.hub.season)
             if not champ.complete:
                 self.start(champ.next_round()[1], None, None, champ=champ)
+        elif c == "go":
+            self.waiting = False
         elif c in ("pause", "resume"):
             self.paused = c == "pause"
         elif c == "rewind" and self.race is not None and self.wait <= 0:
@@ -72,7 +76,8 @@ class Runner:
         if r is None or self.paused:
             return
         if self.wait > 0:
-            self.wait -= dt
+            if not getattr(self, "waiting", False):
+                self.wait -= dt
             return
         target = r.t + dt * self.speed
         while r.t < target and not r.finished:
@@ -87,7 +92,7 @@ class Runner:
         phase = "finished" if r.finished else ("grid" if self.wait > 0 else "racing")
         mode = dict(kind="season", season=self.champ.season.name, round=self.round_no, rounds=self.champ.total) \
             if self.champ is not None else dict(kind="one-off")
-        return snapshot(r, phase, self.paused, self.speed, dict(mode=mode))
+        return snapshot(r, phase, self.paused, self.speed, dict(mode=mode, waiting=getattr(self, "waiting", False)))
 
 
 def run(port: int | None = None, track: str | None = None, laps=None, seed=None, speed: float = 1.0,
