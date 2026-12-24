@@ -50,6 +50,7 @@ class Championship:
     lib: Library
     rounds: list[dict] = field(default_factory=list)   # finished rounds, in order
     path: Path | None = None
+    calendar_all: list[str] = field(default_factory=list)   # the season file's venues (next season's)
 
     # ------------------------------------------------------------------ loading / saving
     @classmethod
@@ -67,11 +68,13 @@ class Championship:
                 rounds, order = saved.get("rounds", []), saved.get("order")
             except (OSError, ValueError):
                 rounds = []
-        if order:     # this season's shuffled running order; venues added to / dropped from the calendar since follow
-            cal = season.calendar
-            season.calendar = [t for t in order if t in cal] + [t for t in cal if t not in order]
+        full = list(season.calendar)
+        if order:
+            # a season under way keeps the venues and order it started with: a venue added to the
+            # calendar since joins from the next season (reset), one dropped since is skipped
+            season.calendar = [t for t in order if t in full]
         # a finished championship is frozen: races run after it (once a bug let them count) are dropped
-        return cls(season, lib, rounds[:len(season.calendar)], path)
+        return cls(season, lib, rounds[:len(season.calendar)], path, full)
 
     def save(self) -> None:
         if self.path is None:
@@ -85,6 +88,8 @@ class Championship:
     def reset(self, shuffle: bool = False) -> None:
         """Clear the standings; shuffle=True also deals the venues out in a new random order (a new season)."""
         self.rounds = []
+        if self.calendar_all:                    # a new season takes up the calendar as it is now
+            self.season.calendar = list(self.calendar_all)
         if shuffle:
             import random
             random.shuffle(self.season.calendar)

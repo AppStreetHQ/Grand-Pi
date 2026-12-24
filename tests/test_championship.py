@@ -95,3 +95,22 @@ def test_new_season_shuffles_rounds(tmp_path, monkeypatch):
         assert again == c.season.calendar and sorted(again) == sorted(base)
         orders.add(tuple(again))
     assert len(orders) > 1
+
+
+def test_added_venue_waits_for_next_season(tmp_path, monkeypatch):
+    monkeypatch.setenv("FZ_DATA", str(tmp_path))
+    from formulazero.sim import championship as ch
+    c = ch.Championship.load("season-1")
+    c.reset(shuffle=True)
+    started = list(c.season.calendar)
+    real = ch.Season.load
+
+    def plus_one(path):
+        s = real(path)
+        s.calendar = s.calendar + ["extra-venue"]
+        return s
+    monkeypatch.setattr(ch.Season, "load", staticmethod(plus_one))
+    mid = ch.Championship.load("season-1")
+    assert mid.season.calendar == started                 # the season under way is unchanged
+    mid.reset(shuffle=True)
+    assert "extra-venue" in mid.season.calendar and len(mid.season.calendar) == len(started) + 1
