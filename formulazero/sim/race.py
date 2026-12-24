@@ -57,6 +57,13 @@ TYRE_SMOOTH = (1.04, 0.96)     # ...x least / most consistent (smooth hands)
 TYRE_TEAM = (1.08, 0.92)       # ...x the car: least / most mechanical grip (less sliding); 1.03-0.97
                                # until Dec 24: with compounds to choose, a car kind to its tyres
                                # should show in its strategy
+# Each circuit wears tyres its own way (Nige, Dec 24): every metre of track counts by what it is,
+# a straight a little, a corner more by its type (the driver-skill classes: slow < 90 m radius,
+# medium < 220, fast beyond), so long fast sweeps wear the most. A lap's total, against the average
+# season circuit, scales the wear rate; within the lap the wear goes on where it is earned.
+WEAR_STRAIGHT, WEAR_CORNER = 1.0, (3.0, 4.0, 5.0)   # per metre: straight; slow, medium, fast corner
+WEAR_BEND_R = 600.0            # tighter than this (m radius) counts as a corner
+WEAR_AVG_LAP = 13574.0         # the season's 8 circuits' average lap total (keeps the compounds balanced)
 TYRE_DIRTY = 1.15              # x in dirty air (sliding behind another car)
 TYRE_FIGHT = 1.6               # x while attacking or defending (late braking, off line)
 TYRE_SLOW = 0.30               # x behind the Safety Car / under VSC
@@ -245,6 +252,16 @@ def tyre_rate(e: Entry) -> float:
     return lerp(TYRE_STYLE, d.aggression) * lerp(TYRE_SMOOTH, d.consistency) * lerp(TYRE_TEAM, t.grip)
 
 
+def wear_map(track: Track) -> tuple[float, list[float]]:
+    """(this circuit's wear per lap x the average circuit's, wear per metre x this lap's mean)."""
+    from .physics import corner_class
+    w = [WEAR_STRAIGHT if abs(k) < 1.0 / WEAR_BEND_R else WEAR_CORNER[corner_class(1.0 / abs(k))]
+         for k in track.curvature]
+    total = sum(w) * DS
+    mean = total / (len(w) * DS)
+    return total / WEAR_AVG_LAP, [x / mean for x in w]
+
+
 def hashed(key: str, lo: float, hi: float) -> float:
     """A value in lo..hi fixed by key (no draws from the race's random streams)."""
     return lo + (hi - lo) * (zlib.crc32(key.encode()) % 1000) / 999.0
@@ -400,6 +417,7 @@ class Race:
         self.lap_cross: list[list[int]] = []   # lap chart: car numbers in the order they completed each lap
         g = track.grid
         self.cars: list[CarState] = []
+        self.track_wear, self._wear_shape = wear_map(track)
         for pos, num in enumerate(order):
             e = by_num[num]
             prof = profiles[num]
@@ -407,7 +425,7 @@ class Race:
             c = CarState(e, prof, pos + 1, s0)
             c.rng = random.Random(seed * 1_000_003 + e.number * 7919)
             c.lateral = c.lane = -0.5 if pos % 2 == 0 else 0.5
-            c.tyre_rate = tyre_rate(e)
+            c.tyre_rate = tyre_rate(e) * self.track_wear
             c.guess = {k: hashed(f"guess:{e.team.id}:{k}:{seed}", *TYRE_GUESS) for k in SLICKS}
             self.cars.append(c)
         self._pos: dict[int, int] = {}
@@ -1175,7 +1193,7 @@ class Race:
             if s1 <= s0:
                 continue
             if s1 > 0:
-                wear = c.tyre_rate / TYRE_LIFE_LAPS * self._wear_x(c.compound, self.wet)
+                wear = c.tyre_rate / TYRE_LIFE_LAPS * self._wear_x(c.compound, self.wet) * self._wear_shape[self.track.idx(s1)]
                 if self.control.neutralised:
                     wear *= TYRE_SLOW
                 else:
