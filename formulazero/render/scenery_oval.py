@@ -11,6 +11,7 @@ Hints in track.json render.scenery (all in 480x270 map px):
 ``motorhomes_px`` [x0, y0, x1, y1] rows of motorhomes
 ``stalls_px``    [[x, y, kind], ...] food stands: "hotdog", "beer" or "milk" (base centre)
 ``lights_px``    [[x, y], ...] floodlight towers
+``pylon_px``     [x, y] a tall scoring pylon listing the running order (base centre)
 ``bricks``       true: a strip of old bricks across the track at the start line (trackhd)
 """
 from __future__ import annotations
@@ -136,6 +137,10 @@ def draw(bk) -> None:
     if tyre:
         sprites.append((tyre[1], "tyre", tuple(tyre)))
         keep.append((tyre[0] - 22, tyre[1] - 26, tyre[0] + 22, tyre[1] + 4))
+    pylon = scn.get("pylon_px")
+    if pylon:
+        sprites.append((pylon[1], "pylon", tuple(pylon)))
+        keep.append((pylon[0] - 8, pylon[1] - 50, pylon[0] + 8, pylon[1] + 3))
     if flag:
         sprites.append((flag[1], "flag", tuple(flag)))
         keep.append((flag[0] - 2, flag[1] - 34, flag[0] + 30, flag[1] + 2))
@@ -163,6 +168,8 @@ def draw(bk) -> None:
             _winged_tyre(bk, *a)
         elif kind == "flag":
             _big_flag(bk, *a)
+        elif kind == "pylon":
+            _pylon(bk, *a)
         elif kind == "tree":
             _tree(bk, *a)
 
@@ -239,6 +246,29 @@ def _wing(bk, cx, cy, side):
     pygame.draw.lines(s, GOLD_D, False, outline[len(outline) - len(tips) - 1:])
     pygame.draw.circle(s, GOLD_D, (cx, cy), 2)                                   # where it meets the hub
     bk.px(cx, cy, GOLD_L)
+
+
+def _pylon(bk, x, y):
+    """The scoring pylon: a tall slim dark tower on a splayed base, a lit panel at the top, then a
+    column of glowing car numbers, leader first, each in a little slot."""
+    s = bk.surf
+    rnd = bk.rnd
+    pygame.draw.ellipse(s, (36, 60, 40), (x - 6, y - 1, 16, 4))
+    pygame.draw.polygon(s, (90, 92, 104), [(x - 5, y), (x + 5, y), (x + 3, y - 4), (x - 3, y - 4)])
+    pygame.draw.rect(s, (34, 34, 42), (x - 4, y - 46, 9, 43))                    # the tower
+    pygame.draw.line(s, (70, 72, 86), (x - 4, y - 46), (x - 4, y - 4))           # lit edge
+    pygame.draw.rect(s, (220, 60, 60), (x - 4, y - 49, 9, 3))                    # crown
+    pygame.draw.line(s, (250, 250, 250), (x - 3, y - 48), (x + 3, y - 48))
+    nums = rnd.sample(range(2, 99), 11)
+    for row in range(11):
+        yy = y - 44 + row * 3 + (1 if row else 0)
+        col = (255, 220, 110) if row == 0 else (236, 236, 240)
+        n = 1 if row == 0 else nums[row]
+        for i, ch in enumerate(f"{n:>2}"):
+            if ch != " ":
+                w = 1 + (int(ch) % 3 != 1)
+                pygame.draw.line(s, col, (x - 2 + i * 3, yy), (x - 2 + i * 3 + w - 1, yy))
+        bk.px(x - 3, yy, (90, 90, 100))
 
 
 def _big_flag(bk, x, y):
