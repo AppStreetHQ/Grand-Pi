@@ -188,7 +188,7 @@ class Display:
         self.burst_tex = _texture(renderer, burst_surface(max(8, round(BURST_PX * scale))), True)
         # the same pictures for the web race view (the browser draws its own copy)
         Display._view_n += 1
-        self.view_assets = ViewAssets(f"{os.getpid():x}x{Display._view_n}", scale, world, deck, cars, sc)
+        self.view_assets = ViewAssets(f"{os.getpid():x}{int(time.time()) % 1000000:x}x{Display._view_n}", scale, world, deck, cars, sc)
         if self.track.rain:
             self.view_assets.rain = rain.web_config()
         self.layers: dict = {}       # hi-res HUD pieces: name -> [key, texture, world rect]

@@ -160,13 +160,16 @@ function poses(rt) {
 // ---------------------------------------------------------------- drawing
 const rpImgs = {};
 function replayImg(name) {
-  if (!(name in rpImgs)) {
-    rpImgs[name] = null;
+  // keyed by the asset set too: replay names restart (rp1, rp2...) whenever the display restarts,
+  // and a page left open across a restart showed the old race's picture under the new cars
+  const id = `${assets.key}/${name}`;
+  if (!(id in rpImgs)) {
+    rpImgs[id] = null;
     const im = new Image();
-    im.onload = () => { rpImgs[name] = im; };
-    im.src = `/api/view/${assets.key}/${name}.png`;
+    im.onload = () => { rpImgs[id] = im; };
+    im.src = `/api/view/${id}.png`;
   }
-  return rpImgs[name];
+  return rpImgs[id];
 }
 
 function resize() {
