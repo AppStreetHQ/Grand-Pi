@@ -25,6 +25,8 @@ ORANGE = (255, 150, 40)
 GREEN = (60, 230, 120)
 RAIN, WETC = (40, 110, 230), (50, 80, 140)            # weather label: raining / wet or drying
 TYRE_WET, TYRE_INTER = (90, 160, 255), (60, 210, 120)
+TYRE_MARK = {"soft": ("S", (235, 72, 77)), "medium": ("M", (242, 201, 76)), "hard": ("H", (235, 235, 240)),
+             "inter": ("I", TYRE_INTER), "wet": ("W", TYRE_WET)}   # timing tower: the tyres each car is on
 PANEL = (14, 15, 30)
 STRIPE = (18, 19, 38)
 HILITE = (20, 60, 50)
@@ -390,9 +392,9 @@ class Hud:
                 c.text("bold", "FL", (255, 255, 255), (X + 71.5 - c.size("bold", "FL") / 2, y), mid=m)
             if not out:
                 self._sector_blocks(c, car, X + 80.5, y + 4)
-                if car.compound != "slick":                         # on wets (blue W) or inters (green I)
-                    wets = car.compound == "wet"
-                    c.text("bold", "W" if wets else "I", TYRE_WET if wets else TYRE_INTER, (X + (94 if wets else 96), y), mid=m)
+                mark, col = TYRE_MARK.get(car.compound, ("", None))
+                if mark:
+                    c.text("bold", mark, col, (X + 98 - c.size("bold", mark) / 2, y), mid=m)
             g = fmt_gap(r, interval)
             col = RED if out else (ORANGE if r.get("pit") else YELLOW if r["pos"] == 1 else ((160, 160, 180) if r["laps_down"] else (200, 200, 220)))
             c.text("small" if g[:1].isalpha() else "mono", g, col, (X + pw - 5, y), right=True, mid=m)

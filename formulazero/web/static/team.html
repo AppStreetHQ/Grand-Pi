@@ -26,7 +26,8 @@
     <div class="panel" id="hint" hidden style="margin-bottom:12px"></div>
     <div class="pw" id="cars"></div>
     <div class="note">The strategists decide when to stop unless you set a lap. Pit now beats any plan; you can stop as often as you like
-      (damage, Safety Car, the weather). In the rain slicks have next to no grip: wets are much quicker, inters suit a damp track.
+      (damage, Safety Car, the weather). On a dry track softs are quickest but hit the cliff after about 7 laps, hards are
+      about 2 s a lap slower but can go the whole race, mediums sit between. In the rain slicks have next to no grip: wets are much quicker, inters suit a damp track.
       Inters and wets are slower and wear out fast on a dry one. Left to the team, the strategists switch tyres for you; if you set a lap,
       the call is yours. When the rain starts or stops, your tyre choice for the next stop goes back to the team's: pick again if you disagree.</div>
     <div id="msg" class="msg err" hidden></div>
@@ -35,7 +36,7 @@
 <script>
 FZ.nav("/team");
 const teamId = (location.pathname.split("/")[2] || "").trim();
-const TYRES = [["slick", "Slick", "S"], ["inter", "Inter", "I"], ["wet", "Wet", "W"]];
+const TYRES = [["soft", "Soft", "S"], ["medium", "Medium", "M"], ["hard", "Hard", "H"], ["inter", "Inter", "I"], ["wet", "Wet", "W"]];
 let team = null, live = null, dragging = {};
 
 function err(e) { const m = document.getElementById("msg"); m.hidden = false; m.textContent = e.message || e; }
@@ -46,7 +47,7 @@ const urlKey = new URLSearchParams(location.search).get("key");
 if (urlKey) { localStorage.setItem(keyName, urlKey); history.replaceState(null, "", location.pathname); }
 const teamKey = localStorage.getItem(keyName) || "";
 const call = (number, body) => FZ.post("/api/strategy", Object.assign({ number, key: teamKey }, body)).catch(err);
-const badge = k => { const t = TYRES.find(x => x[0] === k) || TYRES[0]; return `<span class="tyre ${t[0]}">${t[2]}</span>`; };
+const badge = k => { const t = TYRES.find(x => x[0] === k) || TYRES[1]; return `<span class="tyre ${t[0]}">${t[2]}</span>`; };
 
 function carHtml(r) {
   const cur = Math.min(r.laps + 1, live.laps);

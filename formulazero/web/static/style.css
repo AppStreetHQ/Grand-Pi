@@ -133,9 +133,9 @@ table.edit td.bar i { height: 30px; }
 .wear i { display: block; height: 100%; }
 .tyre { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; align-items: center; justify-content: center;
   font-weight: 900; font-size: 12px; background: #111; border: 3px solid; }
-.tyre.slick { border-color: #e5484d; } .tyre.inter { border-color: #2fc274; } .tyre.wet { border-color: #3c8cff; }
+.tyre.slick, .tyre.soft { border-color: #e5484d; } .tyre.medium { border-color: #f2c94c; } .tyre.hard { border-color: #e8e8ee; } .tyre.inter { border-color: #2fc274; } .tyre.wet { border-color: #3c8cff; }
 .stop { display: inline-flex; align-items: center; gap: 5px; background: var(--row); border-radius: 6px; padding: 3px 8px; margin: 0 6px 4px 0; font-size: 13px; }
-.wt { font-weight: 900; font-size: 12px; } .wt.wet { color: #5aa0ff; } .wt.inter { color: #3cd278; }
+.wt { font-weight: 900; font-size: 12px; } .wt.soft { color: #e5484d; } .wt.medium { color: #f2c94c; } .wt.hard { color: #e8e8ee; } .wt.wet { color: #5aa0ff; } .wt.inter { color: #3cd278; }
 td .code ~ .wt { margin-left: 6px; }
 .skyicon { width: 29px; height: 22px; vertical-align: middle; }
 .tlabel.wx { background: #324f8c; color: #fff; } .tlabel.wx.rain { background: #286ee6; }

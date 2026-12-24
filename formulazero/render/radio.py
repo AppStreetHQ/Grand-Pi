@@ -11,6 +11,7 @@ from __future__ import annotations
 import random
 
 from ..sim.race import RUNNING, Race
+from ..sim.weather import SLICKS
 
 RADIO_GAP_S = 45.0        # least real time between routine messages
 RADIO_MIN_S = 6.0         # a message stays up at least this long...
@@ -155,10 +156,10 @@ class Radio:
                 continue
             if c.pit_due and not getattr(c, "pit_now", False):
                 kind = "box" if getattr(c, "pit_for", "nose") != "tyres" else "boxtyres" if c.next_compound == c.compound \
-                    else "boxwets" if c.next_compound == "wet" else "boxslicks" if c.next_compound == "slick" else "boxtyres"
+                    else "boxwets" if c.next_compound == "wet" else "boxslicks" if c.next_compound in SLICKS and c.compound not in SLICKS else "boxtyres"
                 self._add(kind, c, every_s=600)
             if race.weather is not None and self.wet_moans < 4 and c.v > 0:
-                on_slicks = c.compound == "slick" and race.wet > 0.4
+                on_slicks = c.compound in SLICKS and race.wet > 0.4
                 cooked = c.compound == "wet" and race.wet < 0.1 and c.tyre > 0.8
                 if (on_slicks or cooked) and self.rng.random() < 0.0015:
                     self.wet_moans += 1
@@ -226,7 +227,7 @@ class Radio:
         """Being-held-up moans only make sense while the car is still right behind `other`:
         a queued one that is no longer true is dropped, an aired one is taken down."""
         if kind == "aqua":
-            return car.status == RUNNING and car.compound == "slick" and not car.in_pit
+            return car.status == RUNNING and car.compound in SLICKS and not car.in_pit
         if kind in BOX:     # the call stands until the car comes in
             return car.status == RUNNING and car.pit_due and not car.in_pit
         if kind not in ("teammate", "held"):

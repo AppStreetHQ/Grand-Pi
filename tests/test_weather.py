@@ -4,7 +4,7 @@ from formulazero.render.radio import Radio
 from formulazero.sim.entities import default_entries
 from formulazero.sim.race import Race
 from formulazero.sim.track import load_track
-from formulazero.sim.weather import Forecast, Weather
+from formulazero.sim.weather import SLICKS, Forecast, Weather
 from formulazero.web.hub import snapshot
 
 
@@ -91,24 +91,27 @@ class WetRaceTests(unittest.TestCase):
         went = [c for c in self.race.cars if any(k == "wet" for _, k in c.stop_laps)]
         self.assertGreater(len(went), 11)              # most of them: a few always gamble on slicks
         done = [c for c in went if c.status == "FIN"]
-        self.assertGreater(sum(c.compound == "slick" for c in done), 0.8 * len(done))
+        self.assertGreater(sum(c.compound in SLICKS for c in done), 0.8 * len(done))
 
     def test_everyone_hears_about_it(self):
         self.assertEqual(self.skies, {"dry", "rain", "wet", "drying"})
-        self.assertTrue(any("WETS" in m for m in self.heard), self.heard)
+        self.assertTrue(any("WETS" in m for m in self.heard)                       # on the radio, or in the
+                        or any("FOR WETS" in e.text for e in self.race.events if e.kind == "box"), self.heard)   # ticker
         self.assertEqual(sum(e.kind == "rain" for e in self.race.events), 3)
 
     def test_wrong_tyres_are_slow_and_slippery(self):
         r = field(weather=shower())
         r.run(until=350)
+        while r.control.neutralised:                       # (green flag: SC pace is the same on any tyres)
+            r.step()
         c = r.cars[0]
         slowest = c.profile.index(min(c.profile)) * r.track.length / r.track.n
         speed, wobble = {}, {}
-        for k in ("slick", "inter", "wet"):
+        for k in ("medium", "inter", "wet"):
             c.compound = k
             speed[k], wobble[k] = r._target(c, slowest), r._sigma(c, "normal")[1]
-        self.assertLess(speed["slick"], 0.9 * speed["wet"])
-        self.assertGreater(wobble["slick"], 2 * wobble["wet"])
+        self.assertLess(speed["medium"], 0.9 * speed["wet"])
+        self.assertGreater(wobble["medium"], 2 * wobble["wet"])
 
     def test_cars_short_of_the_pit_entry_dive_in(self):
         r = field()

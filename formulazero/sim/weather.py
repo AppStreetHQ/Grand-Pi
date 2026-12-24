@@ -31,18 +31,21 @@ DAMP = 0.02                   # below this the track counts as dry
 
 # speed lost per compound on a dry track is in race.COMPOUNDS; this is what each loses, in the
 # slow corners, on a soaked one. Slicks have no grooves to clear the water: they crawl.
+SLICKS = ("soft", "medium", "hard")   # the dry compounds (all slicks: no grooves)
 WET_LOSS = {"slick": 0.64, "inter": 0.15, "wet": 0.10}
 SLICK_EARLY = 0.7
 # how much a compound slides about on a soaked track (0 = as in the dry, 1 = slicks)
 SLIDE = {"slick": 1.0, "inter": 0.30, "wet": 0.10}
 # wear on a soaked track, x a slick's in the dry (the water cools and lubricates them)
 WET_WEAR = {"slick": 0.6, "inter": 0.9, "wet": 0.8}
+for _t in (WET_LOSS, SLIDE, WET_WEAR):          # every slick the same on water
+    _t.update({k: _t["slick"] for k in SLICKS})
 SLOW_V, FAST_V, FAST_SHARE = 40.0, 85.0, 0.45   # full loss up to SLOW_V (m/s), this share of it from FAST_V
 
 
 def grip_loss(compound: str, wet: float, dry_loss: float) -> float:
     """Speed factor lost in slow corners on a track this wet."""
-    if compound == "slick":
+    if compound in SLICKS or compound == "slick":
         return WET_LOSS["slick"] * wet ** SLICK_EARLY    # it doesn't take much water to upset a slick
     return dry_loss * (1.0 - wet) + WET_LOSS[compound] * wet
 

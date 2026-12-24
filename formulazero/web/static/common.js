@@ -45,10 +45,11 @@ const FZ = {
     }[o];
     return `<svg class="skyicon" viewBox="0 0 13 10" role="img" aria-label="Forecast: ${tip}"><title>Forecast: ${tip}</title>${body}</svg>`;
   },
-  // a badge for a car on wets or inters (nothing for slicks)
+  // the tyres a car is on: S red, M yellow, H white, I green, W blue
   wetTyre(r) {
     const k = r.tyre && r.tyre.compound;
-    return k === "wet" ? '<span class="wt wet" title="On wets">W</span>' : k === "inter" ? '<span class="wt inter" title="On intermediates">I</span>' : "";
+    const t = { soft: ["S", "softs"], medium: ["M", "mediums"], hard: ["H", "hards"], inter: ["I", "intermediates"], wet: ["W", "wets"] }[k];
+    return t ? `<span class="wt ${k}" title="On ${t[1]}">${t[0]}</span>` : "";
   },
   esc(s) {
     return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

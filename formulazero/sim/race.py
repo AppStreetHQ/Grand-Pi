@@ -32,7 +32,7 @@ from .track import DS, Track
 from .control import SC, SC_IN, VSC, RaceControl
 from .zones import find_zones, reference_profile
 from .line import half_width_m, racing_line
-from .weather import SLIDE, WET_WEAR, Forecast, Weather, grip_loss, speed_share
+from .weather import SLICKS, SLIDE, WET_WEAR, Forecast, Weather, grip_loss, speed_share
 
 POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1]
 FL_POINT = 1          # bonus for the fastest lap, if that driver finishes in the points
@@ -52,9 +52,11 @@ PACE_GAP = 3.0                 # x how much quicker the follower is (car + drive
 TYRE_GRIP_GAP = 1.0            # x the tyre loss: counted as a corner-speed deficit when following (attacks)
 TYRE_CLIFF_FEAR = 1.2          # the pit wall plans as if the cliff were this much steeper (nobody wants
                                # to find out how hard it drops), so they stop ahead of it
-TYRE_STYLE = (0.88, 1.12)      # wear rate of the gentlest / most aggressive driver...
+TYRE_STYLE = (0.86, 1.14)      # wear rate of the gentlest / most aggressive driver...
 TYRE_SMOOTH = (1.04, 0.96)     # ...x least / most consistent (smooth hands)
-TYRE_TEAM = (1.03, 0.97)       # ...x the car: least / most mechanical grip (less sliding)
+TYRE_TEAM = (1.08, 0.92)       # ...x the car: least / most mechanical grip (less sliding); 1.03-0.97
+                               # until Dec 24: with compounds to choose, a car kind to its tyres
+                               # should show in its strategy
 TYRE_DIRTY = 1.15              # x in dirty air (sliding behind another car)
 TYRE_FIGHT = 1.6               # x while attacking or defending (late braking, off line)
 TYRE_SLOW = 0.30               # x behind the Safety Car / under VSC
@@ -186,11 +188,21 @@ GAP_BIN_M = 5.0
 QUALI_NOISE = 0.0025             # std-dev of the 'qualifying' pace grid
 
 RUNNING, FINISHED, DNF = "RUN", "FIN", "DNF"
+TYRE_NAMES = {"soft": "SOFTS", "medium": "MEDIUMS", "hard": "HARDS", "inter": "INTERS", "wet": "WETS"}
 
 # tyre compounds on a DRY track: (speed lost, wear x). Intermediates and wets are soft, grooved
 # rubber: slower, and they overheat and wear away fast (a set of wets is gone in ~3 dry laps).
 # In the rain they pay: see weather.py for what each compound does on a wet track.
-COMPOUNDS = {"slick": (0.0, 1.0), "inter": (0.03, 3.0), "wet": (0.06, 5.0)}
+# Three slicks (Nige, Dec 24): soft is quickest and reaches its cliff after ~7 laps, hard is ~2 s
+# a lap slower and lasts ~19, medium in between. No mandatory stop and no two-compound rule: a
+# whole race on hards runs close to a stop for softs, two stints on softs fall off the cliff twice.
+COMPOUNDS = {"soft": (0.0, TYRE_LIFE_LAPS / 7.0), "medium": (0.012, TYRE_LIFE_LAPS / 11.0),
+             "hard": (0.025, TYRE_LIFE_LAPS / 19.0), "inter": (0.03, 3.0), "wet": (0.06, 5.0)}
+TYRE_GUESS = (0.92, 1.08)      # each pit wall's read of how long each compound lasts, x the truth
+TRACK_POS_S = 4.0              # what the pole sitter's strategists reckon a stop costs in track
+                               # position (on top of the lane), down to nothing at the back
+STYLE_STOP_S = 2.0             # x pit_style: early-stopping teams see a stop as this much cheaper
+PLAN_NOISE_S = 2.0             # sd of each pit wall's sums for a plan, on the day
 WET_SIGMA = 2.2                # wobble added at the corners on slicks on a soaked track (x SLIDE for
                                # the others): the slides, offs and spins come out of that
 WET_SNAP = 0.65                # ...and how much sooner a slide there turns into a spin
@@ -231,6 +243,11 @@ def tyre_rate(e: Entry) -> float:
     d, t = e.driver, e.team
     lerp = lambda ab, r: ab[0] + (ab[1] - ab[0]) * max(0.0, min(100.0, r)) / 100.0
     return lerp(TYRE_STYLE, d.aggression) * lerp(TYRE_SMOOTH, d.consistency) * lerp(TYRE_TEAM, t.grip)
+
+
+def hashed(key: str, lo: float, hi: float) -> float:
+    """A value in lo..hi fixed by key (no draws from the race's random streams)."""
+    return lo + (hi - lo) * (zlib.crc32(key.encode()) % 1000) / 999.0
 
 
 def pit_margin(team_id: str) -> float:
@@ -305,8 +322,9 @@ class CarState:
     warm: float = 1.0              # tyre temperature: 0 = cold off the pit stop, 1 = up to temperature
     tyre_rate: float = 1.0         # this driver's own wear rate (x the average)
     # the Team Principal's pit wall (web page per team); none of it is touched unless they use it
-    compound: str = "slick"        # tyres on the car
-    next_compound: str = "slick"   # tyres to fit at the next stop
+    compound: str = "medium"       # tyres on the car (the pit wall picks before the start)
+    next_compound: str = "medium"  # tyres to fit at the next stop
+    guess: dict = field(default_factory=dict)       # compound -> the pit wall's read of its wear (x)
     plan_lap: int | None = None    # come in at the end of this lap (None = the team's strategists decide)
     stop_laps: list = field(default_factory=list)   # (lap, compound fitted) of each stop made
     tyre_call: bool = False        # next_compound was picked by them (the strategists leave it alone)
@@ -390,6 +408,7 @@ class Race:
             c.rng = random.Random(seed * 1_000_003 + e.number * 7919)
             c.lateral = c.lane = -0.5 if pos % 2 == 0 else 0.5
             c.tyre_rate = tyre_rate(e)
+            c.guess = {k: hashed(f"guess:{e.team.id}:{k}:{seed}", *TYRE_GUESS) for k in SLICKS}
             self.cars.append(c)
         self._pos: dict[int, int] = {}
         self._pit_log: dict[int, tuple] = {}     # number -> (race t, position) of its last stop
@@ -445,6 +464,7 @@ class Race:
         self.control = RaceControl(self)
         for c in self.cars:
             self._new_lap_rolls(c)
+            c.compound = c.next_compound = self._start_tyres(c)
         self.emit("start", f"LIGHTS OUT AT {track.name.upper()}!")
 
     # ------------------------------------------------------------------ helpers
@@ -470,6 +490,8 @@ class Race:
         c = self._by_num.get(number)
         if c is None or c.status != RUNNING:
             return
+        if tyre == "slick":
+            tyre = "medium"                # (pit wall pages from before the dry compounds)
         if tyre in COMPOUNDS:
             c.next_compound = tyre
             if not c.started:
@@ -1261,14 +1283,13 @@ class Race:
             c.wing = 0.0
         c.tyre, c.tyre_laps, c.stuck_said, c.warm = 0.0, 0, False, 0.0
         c.pit_due, c.pit_now, c.pits = False, False, c.pits + 1
-        was = c.compound
         c.compound, c.tyre_call = c.next_compound, False
         c.stop_laps.append((c.laps + 1, c.compound))   # (in at the end of the lap it is on)
         if c.plan_lap is not None and c.plan_lap <= c.laps + 2:
             c.plan_lap = None                         # that planned stop is done (or overtaken by this one)
         c.v, c.manoeuvre, c.error_until, c.off = PIT_V, None, 0.0, False
-        self.emit("pit", f"{c.code} PITS FOR A NEW NOSE AND TYRES" if nose else f"{c.code} PITS FOR {'FRESH TYRES' if was == 'slick' else 'SLICKS'}" if c.compound == "slick" else
-                  f"{c.code} PITS FOR {'INTERMEDIATES' if c.compound == 'inter' else 'WETS'}",
+        name = TYRE_NAMES[c.compound]
+        self.emit("pit", f"{c.code} PITS FOR A NEW NOSE AND {name}" if nose else f"{c.code} PITS FOR {name}",
                   (c.number,))
 
     def _pit_entry(self, c: CarState, s0: float, s1: float, t_prev: float) -> bool:
@@ -1293,31 +1314,84 @@ class Race:
         self._pit(c, tc)
         return True
 
+    def _tyre_table(self, c: CarState, n: int, lap_t: float, stop: float) -> tuple[list, list]:
+        """The pit wall's sums for the last m laps of the race (m = 0..n) starting on a fresh set,
+        with at most one more stop after it: (cost in s, compound to fit) for each m. Costs are the
+        time lost to tyre wear and to the compound's own pace, as this pit wall reads them."""
+        dry = SLICKS
+        S = {}
+        for k in dry:
+            r = c.tyre_rate / TYRE_LIFE_LAPS * COMPOUNDS[k][1] * c.guess.get(k, 1.0) * 1.05
+            row, acc = [0.0], 0.0
+            for a in range(n):
+                acc += lap_t * (COMPOUNDS[k][0] + tyre_dread((a + 0.5) * r))
+                row.append(acc)
+            S[k] = row
+        one = [min((S[k][m], k) for k in dry) for m in range(n + 1)]       # no more stops
+        two = list(one)
+        for m in range(2, n + 1):
+            for k in dry:
+                for i in range(1, m):
+                    v = S[k][i] + stop + one[m - i][0]
+                    if v < two[m][0]:
+                        two[m] = (v, k)
+        return [v for v, _ in two], [k for _, k in two]
+
+    def _stop_cost(self) -> float:
+        return (self.track.pit_lane or {}).get("loss_s", PIT_LOSS_S) + sum(TYRE_STOP_S) / 2 + STUCK_P * sum(STUCK_S) / 2
+
+    def _start_tyres(self, c: CarState) -> str:
+        """Before the start each pit wall costs the sensible races, from each slick: its sums for
+        tyre wear (driver, car, its own slightly-off read of each compound) and the pit lane, plus
+        what a stop costs in places from up the grid, the team's appetite for stopping and a bit
+        of noise on the day. The field ends up on a mix."""
+        n, team = self.laps, c.entry.team.id
+        lap_t = self.track.length / self._v_lap
+        front = 1.0 - (c.grid_pos - 1) / max(1, len(self.cars) - 1)
+        stop = self._stop_cost() + TRACK_POS_S * front - STYLE_STOP_S * pit_style(team)
+        cost, fit = self._tyre_table(c, n, lap_t, stop)
+        best, pick = math.inf, "medium"
+        for k in SLICKS:
+            r = c.tyre_rate / TYRE_LIFE_LAPS * COMPOUNDS[k][1] * c.guess.get(k, 1.0) * 1.05
+            run = [0.0]
+            for a in range(n):
+                run.append(run[-1] + lap_t * (COMPOUNDS[k][0] + tyre_dread((a + 0.5) * r)))
+            total = min([run[n]] + [run[j] + stop + cost[n - j] for j in range(1, n)])
+            total += random.Random(f"plan:{c.number}:{k}:{self.seed}").gauss(0.0, PLAN_NOISE_S)
+            if total < best:
+                best, pick = total, k
+        return pick
+
     def _wants_tyres(self, c: CarState, entry: bool = False) -> bool:
         """The pit wall's call as the car comes past: is a stop for fresh tyres worth it, and is
-        now the time? Projected over the laps left: stay out to the end, against stopping now
-        (under a Safety Car, cheaply, straight away) or after one or more laps."""
+        now the time, and for which compound? Projected over the laps left: stay out to the end,
+        against stopping now (under a Safety Car, cheaply, straight away) or after one or more
+        laps, onto the best set for what is left (with one more stop after, if that pays)."""
         n = self.laps - c.laps                       # laps still to run
         if n < 2:
             return False
         lap_t = c.best_lap or c.last_lap or 90.0
-        green = (self.track.pit_lane or {}).get("loss_s", PIT_LOSS_S) + sum(TYRE_STOP_S) / 2 + STUCK_P * sum(STUCK_S) / 2
-        r_new = c.tyre_rate / TYRE_LIFE_LAPS * 1.05  # a fresh set, with a bit of racing in it
-        r = c.tyre / c.tyre_laps if c.tyre_laps >= 2 else r_new
-        r = max(r, r_new * 0.5)
-        w = c.tyre
+        green = self._stop_cost()
+        r = c.tyre_rate / TYRE_LIFE_LAPS * COMPOUNDS[c.compound][1] * c.guess.get(c.compound, 1.0) * 1.05
+        if c.tyre_laps >= 2:
+            r = max(c.tyre / c.tyre_laps, r * 0.5)   # what this set is actually doing
+        w, off = c.tyre, COMPOUNDS[c.compound][0]
+        rest, fit = self._tyre_table(c, n, lap_t, green)
 
         def run(w0: float, rate: float, laps: int) -> float:
-            return sum(tyre_dread(w0 + (a + 0.5) * rate) for a in range(laps)) * lap_t
+            return sum(off + tyre_dread(w0 + (a + 0.5) * rate) for a in range(laps)) * lap_t
 
         stay = run(w, r, n)
         # j = laps before the stop: 0 = in now (only if the field is neutralised: the call comes as
         # it nears the pit entry), 1 = box at the end of the next lap, ...
-        plans = {j: run(w, r, j) + green + run(0.0, r_new, n - j) for j in range(1, n)}
+        plans = {j: run(w, r, j) + green + rest[n - j] for j in range(1, n)}
         if entry and self.control.neutralised and c.tyre >= SC_WINDOW:
             # the lane at the limit against a field crawling behind the SC: the pit wall's estimate
             sc_lane = self._lane_m * (1.0 / PIT_V - 1.0 / (self._v_lap * SC_FIELD_PACE))
-            plans[0] = green - (self.track.pit_lane or {}).get("loss_s", PIT_LOSS_S) + sc_lane + run(0.0, r_new, n)
+            plans[0] = green - (self.track.pit_lane or {}).get("loss_s", PIT_LOSS_S) + sc_lane + rest[n]
+        j_best = min(plans, key=plans.get)
+        if not c.tyre_call:
+            c.next_compound = fit[n - j_best]         # the set for the rest of the race (a new nose too)
         if 0 in plans and plans[0] < stay \
                 and plans[0] <= min(plans[k] for k in plans if k) + SC_EAGER_S:
             return True                               # a cheap stop under the Safety Car: take it
@@ -1349,7 +1423,7 @@ class Race:
         if j == 0:
             return True                               # straight in under the Safety Car
         c.pit_due, c.pit_for = True, "tyres"
-        self.emit("box", f"{c.entry.team.short.upper()} CALL {c.code} IN FOR TYRES{why}", (c.number,))
+        self.emit("box", f"{c.entry.team.short.upper()} CALL {c.code} IN FOR {TYRE_NAMES.get(c.next_compound, 'TYRES')}{why}", (c.number,))
         return False
 
     # ------------------------------------------------------------------ weather
@@ -1371,7 +1445,7 @@ class Race:
             if sky == "rain" or was == "rain":
                 c.tyre_call = False                # tyres picked before it turned no longer stand
             if sky in ("rain", "dry") and not c.tyre_call:
-                c.next_compound = "wet" if sky == "rain" else "slick"
+                c.next_compound = "wet" if sky == "rain" else self._dry_tyres(c)
 
     @property
     def sky(self) -> str:
@@ -1388,6 +1462,14 @@ class Race:
     def night(self) -> bool:
         return self.track.vibe.get("time_of_day") == "night"
 
+    def _dry_tyres(self, c: CarState) -> str:
+        """The slick to go back to on a drying track: the best single run to the flag."""
+        if c.tyre_call and c.next_compound in SLICKS:
+            return c.next_compound
+        n = max(1, self.laps - c.laps - 1)
+        _, fit = self._tyre_table(c, n, self.track.length / self._v_lap, self._stop_cost())
+        return fit[n]
+
     def _wear_x(self, compound: str, wet: float) -> float:
         dry = COMPOUNDS[compound][1]
         return dry + (WET_WEAR[compound] - dry) * wet if wet else dry
@@ -1397,7 +1479,7 @@ class Race:
 
     def _weather_on(self, c: CarState) -> bool:
         """Is this car's next stop about the weather (rather than plain tyre wear)?"""
-        return self.weather is not None and (self._sky != "dry" or (c.compound != "slick" and self.t > self.weather.start))
+        return self.weather is not None and (self._sky != "dry" or (c.compound not in SLICKS and self.t > self.weather.start))
 
     def _weather_call(self, c: CarState) -> None:
         """The pit wall's sums in the last sector, with the track wet or the wrong tyres on: over the
@@ -1430,10 +1512,11 @@ class Race:
 
         stop = (self.track.pit_lane or {}).get("loss_s", PIT_LOSS_S) + sum(TYRE_STOP_S) / 2 + STUCK_P * sum(STUCK_S) / 2
         # best[a] = (cost of the laps from a on, starting with a stop just before lap a; tyres fitted)
-        best: list[tuple[float, str]] = [(0.0, "slick")] * (n + 1)
+        slick = self._dry_tyres(c)
+        best: list[tuple[float, str]] = [(0.0, slick)] * (n + 1)
         for a in range(n - 1, -1, -1):
-            best[a] = (math.inf, "slick")
-            for k in ("slick", "wet"):
+            best[a] = (math.inf, slick)
+            for k in (slick, "wet"):
                 cost, tyre = stop, 0.0
                 for b in range(a, n):
                     r = rate * self._wear_x(k, wets[b])
@@ -1454,14 +1537,14 @@ class Race:
             later = min(later, cost + (best[a + 1][0] if a + 1 < n else 0.0))
         if not c.tyre_call:
             c.next_compound = fit                        # (what a new nose comes with, too)
-        elif (c.next_compound == "slick") != (fit == "slick"):
+        elif (c.next_compound in SLICKS) != (fit in SLICKS):
             return                                       # the Team Principal wants other tyres: theirs to call
         if c.pit_due or c.plan_lap is not None:
             return
         if later - now < 0.5 * pit_margin(team):
             return
         c.pit_due, c.pit_for = True, "tyres"
-        name = {"slick": "SLICKS", "inter": "INTERS", "wet": "WETS"}[c.next_compound]
+        name = TYRE_NAMES[c.next_compound]
         self.emit("box", f"{c.entry.team.short.upper()} CALL {c.code} IN FOR {name}", (c.number,))
 
     def _lap_done(self, c: CarState, tc: float) -> None:

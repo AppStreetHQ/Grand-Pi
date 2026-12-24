@@ -31,10 +31,12 @@ class ControlTests(unittest.TestCase):
         order0 = [c.number for c in r.order() if c.status == "RUN"]
         spread0 = r.order()[0].s - r.order()[9].s
         pits0 = {c.number: c.pits for c in r.cars}
+        boxed = {c.number for c in r.cars if c.in_pit}       # in the lane as it came out: rejoins where it rejoins
         while r.control.mode != GREEN and not r.finished:
             r.step()
             # (a car that stops under the SC rejoins where the stop leaves it: that's not a pass)
-            running = [c for c in r.order() if c.status == "RUN" and not c.in_pit and c.pits == pits0[c.number]]
+            running = [c for c in r.order() if c.status == "RUN" and not c.in_pit and c.pits == pits0[c.number]
+                       and c.number not in boxed]
             rank = {n: i for i, n in enumerate(order0)}
             for x, y in zip(running, running[1:]):     # nobody passes (two cars still side by side may swap)
                 if rank[x.number] > rank[y.number]:

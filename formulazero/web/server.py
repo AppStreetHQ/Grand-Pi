@@ -324,7 +324,7 @@ def make_handler(hub: Hub, public: bool = False):
                 try:
                     cmd = dict(cmd="strategy", number=int(body["number"]))
                     if body.get("tyre") is not None:
-                        if body["tyre"] not in ("slick", "inter", "wet"):
+                        if body["tyre"] not in ("soft", "medium", "hard", "slick", "inter", "wet"):
                             raise ValueError
                         cmd["tyre"] = body["tyre"]
                     if "plan_lap" in body:
