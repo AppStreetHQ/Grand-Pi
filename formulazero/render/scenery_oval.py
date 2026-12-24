@@ -212,26 +212,33 @@ def _winged_tyre(bk, x, y):
     pygame.draw.rect(s, (172, 166, 152), (x - 7, y - 7, 14, 3))
     pygame.draw.line(s, (220, 214, 200), (x - 10, y - 4), (x + 9, y - 4))
     cx, cy = x, y - 16
-    for side in (-1, 1):                                                         # the wings
-        for row, (ln, lift, col) in enumerate(((15, 7, GOLD_D), (13, 5, GOLD), (10, 3, GOLD_L))):
-            for k in range(ln):
-                fx = cx + side * (7 + k)
-                fy = cy + 2 - row * 2 - int(lift * (k / ln) ** 1.6)
-                pygame.draw.line(s, col, (fx, fy), (fx, fy + 3 - row))
-        tip = (cx + side * 22, cy - 6)
-        bk.px(*tip, GOLD_L)
+    _wing(bk, cx, cy, -1)                                                        # far wing, behind
     pygame.draw.circle(s, (22, 22, 26), (cx, cy), 9)                            # the slick
     pygame.draw.circle(s, (54, 54, 62), (cx, cy), 9, 1)
     pygame.draw.circle(s, (12, 12, 14), (cx, cy), 6)
     pygame.draw.circle(s, (176, 180, 192), (cx, cy), 4)                          # rim
     pygame.draw.circle(s, (220, 224, 232), (cx, cy), 2)
-    pts = [(cx + math.cos(math.radians(-90 + 72 * k)) * (3 if k % 2 == 0 else 3), cy + math.sin(math.radians(-90 + 72 * k)) * 3)
-           for k in range(5)]
-    for p in pts:
-        bk.px(p[0], p[1], RED)
-    bk.px(cx, cy, RED)
     for a in range(0, 360, 45):                                                  # tread blocks
         bk.px(cx + math.cos(math.radians(a)) * 8, cy + math.sin(math.radians(a)) * 8, (70, 70, 80))
+    _wing(bk, cx, cy, 1)                                                         # near wing, from the hub
+
+
+def _wing(bk, cx, cy, side):
+    """One raised wing growing from the hub: a solid golden shoulder, a pale band of coverts
+    along the leading edge, then long flight feathers fanning out to a fingered tip."""
+    s = bk.surf
+    X = lambda dx: cx + side * dx
+    tips = [(21, -11), (21, -7), (19, -3), (16, 0), (12, 2), (8, 3), (4, 3)]
+    outline = [(X(0), cy - 2), (X(5), cy - 6), (X(11), cy - 10), (X(17), cy - 13), (X(21), cy - 13)]
+    outline += [(X(dx), cy + dy) for dx, dy in tips] + [(X(0), cy + 2)]
+    pygame.draw.polygon(s, GOLD, outline)
+    for dx, dy in tips[1:]:                                                      # feather shafts
+        pygame.draw.line(s, GOLD_D, (X(dx * 0.45), cy - 3), (X(dx), cy + dy))
+    pygame.draw.polygon(s, GOLD_L, [(X(0), cy - 2), (X(5), cy - 6), (X(11), cy - 10), (X(17), cy - 13),
+                                    (X(14), cy - 8), (X(8), cy - 4), (X(2), cy)])
+    pygame.draw.lines(s, GOLD_D, False, outline[len(outline) - len(tips) - 1:])
+    pygame.draw.circle(s, GOLD_D, (cx, cy), 2)                                   # where it meets the hub
+    bk.px(cx, cy, GOLD_L)
 
 
 def _big_flag(bk, x, y):
