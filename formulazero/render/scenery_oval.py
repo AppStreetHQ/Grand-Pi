@@ -236,20 +236,21 @@ def _wing(bk, cx, cy, side):
     it, short ones near the body hanging down and the long primaries at the tip reaching out and
     up, each feather edged so they read one by one."""
     s = bk.surf
-    arm = [(0, -1), (4, -7), (9, -12), (15, -16), (21, -18)]
+    k_ = 0.75                                            # wing size relative to the slick
+    arm = [(x * k_, y * k_) for x, y in [(0, -1), (4, -7), (9, -12), (15, -16), (21, -18)]]
 
     def along(t):
         i = min(int(t * (len(arm) - 1)), len(arm) - 2)
         f = t * (len(arm) - 1) - i
         (x0, y0), (x1, y1) = arm[i], arm[i + 1]
         return x0 + (x1 - x0) * f, y0 + (y1 - y0) * f
-    n = 11
+    n = 9
 
     def feather(k):
         t = 0.15 + 0.85 * k / (n - 1)
         bx, by = along(t)
         ang = math.radians(78 - 112 * (k / (n - 1)) ** 1.2)
-        ln = 7 + 7 * (k / (n - 1))
+        ln = (7 + 7 * (k / (n - 1))) * k_
         return bx + math.cos(ang) * ln, by + math.sin(ang) * ln
     body = arm + [feather(k) for k in range(n - 1, -1, -1)]
     pygame.draw.polygon(s, GOLD_D, [(cx + side * x, cy + y) for x, y in body])  # the solid web
@@ -257,7 +258,7 @@ def _wing(bk, cx, cy, side):
         t = 0.15 + 0.85 * k / (n - 1)
         bx, by = along(t)
         ang = math.radians(78 - 112 * (k / (n - 1)) ** 1.2)
-        ln = 7 + 7 * (k / (n - 1))
+        ln = (7 + 7 * (k / (n - 1))) * k_
         ex, ey = bx + math.cos(ang) * ln, by + math.sin(ang) * ln
         col = GOLD if k % 2 else _shade(GOLD, 14)
         p0, p1 = (cx + side * bx, cy + by), (cx + side * ex, cy + ey)
