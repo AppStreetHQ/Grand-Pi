@@ -9,7 +9,8 @@ Hints in track.json render.scenery (all in 480x270 map px):
 ``flag_px``      [x, y] the big flag's pole (base)
 ``trucks_px``    [[x, y, "#rrggbb"], ...] team transporters, side-on (x, y = rear wheels' foot)
 ``motorhomes_px`` [x0, y0, x1, y1] rows of motorhomes
-``stalls_px``    [[x, y, kind], ...] food stands: "hotdog", "beer" or "milk" (base centre)
+``stalls_px``    [[x, y, kind], ...] food stands: "hotdog", "beer", "milk", "corndog", "candy"
+                 (cotton candy), "popcorn" or "bbq" (a smoker trailer) (base centre)
 ``lights_px``    [[x, y], ...] floodlight towers
 ``pylon_px``     [x, y] a tall scoring pylon listing the running order (base centre)
 ``bricks``       true: a strip of old bricks across the track at the start line (trackhd)
@@ -332,6 +333,9 @@ STALLS = {
     "hotdog": ((236, 200, 60), RED),
     "beer": ((232, 170, 50), (250, 246, 236)),
     "milk": ((80, 140, 220), (250, 250, 252)),
+    "corndog": ((236, 200, 60), (60, 110, 200)),
+    "candy": ((240, 130, 190), (250, 250, 252)),
+    "popcorn": ((210, 40, 50), (250, 250, 252)),
 }
 
 
@@ -339,6 +343,9 @@ def _stall(bk, x, y, kind):
     """A food stand under a striped awning, with a sign on top: a hot dog, a frothy glass of
     beer, or a bottle of milk for the winner's tradition (with churns beside it)."""
     s = bk.surf
+    if kind == "bbq":
+        _bbq(bk, x, y)
+        return
     a, b = STALLS.get(kind, STALLS["hotdog"])
     pygame.draw.rect(s, (40, 60, 44), (x - 7, y, 15, 2))
     pygame.draw.rect(s, (240, 238, 230), (x - 6, y - 6, 12, 6))                  # counter
@@ -356,6 +363,22 @@ def _stall(bk, x, y, kind):
         pygame.draw.line(s, (252, 250, 240), (x - 2, y - 16), (x + 2, y - 16))   # froth
         bk.px(x + 3, y - 13, (200, 200, 210)); bk.px(x + 4, y - 13, (200, 200, 210))
         pygame.draw.circle(s, (150, 100, 60), (x + 9, y - 2), 2)                 # a keg
+    elif kind == "corndog":
+        pygame.draw.line(s, (200, 170, 120), (x + 2, y - 10), (x + 3, y - 11))   # the stick
+        pygame.draw.ellipse(s, (206, 140, 50), (x - 4, y - 17, 5, 8))            # batter
+        bk.px(x - 2, y - 15, (240, 190, 90))
+        bk.px(x - 1, y - 14, (230, 60, 50)); bk.px(x - 2, y - 13, (240, 210, 60))    # ketchup, mustard
+    elif kind == "candy":
+        pygame.draw.line(s, (240, 240, 240), (x, y - 10), (x, y - 13))            # the paper stick
+        for cx, cy in ((x - 2, y - 15), (x + 2, y - 15), (x, y - 17), (x, y - 14)):
+            pygame.draw.circle(s, (246, 150, 200), (cx, cy), 2)                  # the pink cloud
+        bk.px(x - 1, y - 17, (255, 200, 230)); bk.px(x + 1, y - 16, (255, 200, 230))
+    elif kind == "popcorn":
+        for i in range(5):                                                        # striped box
+            pygame.draw.line(s, (210, 40, 50) if i % 2 == 0 else (250, 250, 252),
+                             (x - 2 + i, y - 10), (x - 2 + i, y - 14))
+        for px_, py_ in ((x - 2, y - 15), (x, y - 16), (x + 2, y - 15), (x - 1, y - 16), (x + 1, y - 17)):
+            bk.px(px_, py_, (252, 244, 200))
     else:
         pygame.draw.rect(s, (250, 250, 252), (x - 1, y - 15, 3, 5))              # the bottle
         pygame.draw.line(s, (80, 140, 220), (x - 1, y - 13), (x + 1, y - 13))
@@ -363,6 +386,26 @@ def _stall(bk, x, y, kind):
         for cx in (x + 9, x + 12):                                               # churns
             pygame.draw.rect(s, (200, 204, 212), (cx - 1, y - 4, 3, 4))
             bk.px(cx, y - 5, (230, 232, 238))
+
+
+def _bbq(bk, x, y):
+    """A BBQ smoker trailer, side-on: a black barrel on a little two-wheeled chassis, firebox at
+    one end, a chimney puffing grey smoke, and a red-checked serving awning beside it."""
+    s = bk.surf
+    pygame.draw.rect(s, (40, 60, 44), (x - 9, y, 20, 2))
+    pygame.draw.line(s, (80, 80, 90), (x - 8, y - 2), (x + 6, y - 2))           # chassis
+    pygame.draw.circle(s, (20, 20, 24), (x - 3, y - 1), 2)
+    pygame.draw.ellipse(s, (34, 34, 38), (x - 8, y - 8, 12, 6))                  # the barrel
+    pygame.draw.line(s, (90, 90, 100), (x - 6, y - 8), (x + 1, y - 8))           # its sheen
+    pygame.draw.rect(s, (46, 46, 52), (x + 4, y - 7, 4, 5))                      # firebox
+    bk.px(x + 5, y - 4, (240, 120, 40)); bk.px(x + 6, y - 4, (250, 180, 60))     # glowing coals
+    pygame.draw.line(s, (60, 60, 66), (x - 7, y - 8), (x - 7, y - 13))           # chimney
+    for i, (dx, dy, r) in enumerate(((-7, -14, 1), (-5, -15, 1), (-3, -16, 2))):
+        pygame.draw.circle(s, (150, 150, 160) if i % 2 else (176, 176, 186), (x + dx, y + dy), r)
+    for dx in range(8):                                                           # serving awning
+        for j in range(2):
+            bk.px(x + 4 + dx, y - 12 + j, (200, 40, 50) if (dx + j) % 2 else (250, 250, 252))
+    pygame.draw.line(s, (200, 200, 210), (x + 11, y - 10), (x + 11, y - 1))
 
 
 def _floodlight(bk, x, y):
