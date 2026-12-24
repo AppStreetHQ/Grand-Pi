@@ -14,6 +14,7 @@ class TrackTests(unittest.TestCase):
         self.assertIn("airfield", ids)
         self.assertIn("hills", ids)
         self.assertIn("park", ids)
+        self.assertIn("oval", ids)
         self.assertIn("moon", ids)
         for tid in ids:
             t = load_track(tid)
@@ -37,7 +38,7 @@ class TrackTests(unittest.TestCase):
             self.assertEqual(len(p), t.n)
             self.assertGreater(min(p), 20)           # > 72 km/h everywhere
             self.assertLess(max(p), car.v_top_in(t.air) + 1e-6)   # thinner air: higher top speed
-            self.assertTrue(60 < lap_time(p) < 110, lap_time(p))
+            self.assertTrue(35 < lap_time(p) < 110, lap_time(p))   # the oval laps in ~41 s
 
 
 class BridgeTests(unittest.TestCase):

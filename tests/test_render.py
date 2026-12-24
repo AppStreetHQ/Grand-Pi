@@ -15,7 +15,7 @@ class RenderSmokeTests(unittest.TestCase):
         os.environ["SDL_VIDEODRIVER"] = "dummy"
         from formulazero.render import app
         with tempfile.TemporaryDirectory() as d:
-            for tid in ("neon-strip", "grauwald-ring", "harbour", "boulevard", "airfield", "hills", "moon", "park"):
+            for tid in ("neon-strip", "grauwald-ring", "harbour", "boulevard", "airfield", "hills", "moon", "park", "oval"):
                 paths = app.screenshots(tid, [-3, 30], d, laps=2, seed=1)
                 self.assertEqual(len(paths), 2)
                 for p in paths:

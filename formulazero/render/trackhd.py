@@ -244,6 +244,8 @@ def _start_finish(s, track, proj, k, hw, ox=0.0, oy=0.0):
             col = (246, 246, 250) if (c + row) % 2 else (12, 12, 16)
             pygame.draw.polygon(s, col, [P(a0, row * cw), P(a0 + cw, row * cw),
                                          P(a0 + cw, (row + 1) * cw), P(a0, (row + 1) * cw)])
+    if track.render.get("scenery", {}).get("bricks"):
+        _bricks(s, P, half, k)
     # gantry: a beam across, on two posts outside the barrier, with start lights
     g = hw + COVER + 0.6
     beam = [P(-g, -2.6), P(g, -2.6), P(g, -3.6), P(-g, -3.6)]
@@ -256,6 +258,25 @@ def _start_finish(s, track, proj, k, hw, ox=0.0, oy=0.0):
     for j in range(5):
         cx, cy = P(-1.6 + j * 0.8, -3.1)
         pygame.draw.circle(s, (40, 10, 14), (cx, cy), 0.28 * k)
+
+
+def _bricks(s, P, half, k):
+    """A strip of old red bricks laid across the track just before the line (render.scenery
+    bricks: true), in staggered courses, each brick a slightly different weathered shade."""
+    import random
+    rnd = random.Random(1909)
+    depth, courses = 3.2, 6
+    pygame.draw.polygon(s, (92, 70, 62), [P(-half, -depth), P(half, -depth), P(half, 0), P(-half, 0)])
+    bl, ch = 1.1, depth / courses
+    for row in range(courses):
+        a = -half - (bl / 2 if row % 2 else 0)
+        while a < half:
+            a0, a1 = max(a, -half), min(a + bl, half)
+            g = 0.06
+            c = rnd.choice([(150, 66, 48), (162, 76, 54), (138, 60, 46), (170, 88, 62), (128, 56, 44)])
+            pygame.draw.polygon(s, c, [P(a0 + g, -depth + row * ch + g), P(a1 - g, -depth + row * ch + g),
+                                       P(a1 - g, -depth + (row + 1) * ch - g), P(a0 + g, -depth + (row + 1) * ch - g)])
+            a += bl
 
 
 def _grid(s, track, proj, k, ox=0.0, oy=0.0):
