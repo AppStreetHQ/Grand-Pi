@@ -10,7 +10,7 @@ import time
 from ..sim.entities import default_entries
 from ..sim.race import Race
 from ..sim.rewind import Rewind
-from ..sim.track import load_track
+from ..sim.track import load_track, watched_laps
 from . import server
 from .hub import Hub, snapshot
 
@@ -30,7 +30,8 @@ class Runner:
         self.champ = champ
         entries = champ.entries() if champ else default_entries()
         self.round_no = min(champ.done + 1, champ.total) if champ else 1
-        self.race = Race(load_track(track), entries, laps=laps, seed=seed, grid=grid)
+        t = load_track(track)
+        self.race = Race(t, entries, laps=watched_laps(t, laps), seed=seed, grid=grid)
         self.setup = (track, laps, grid)
         self.rewinder = Rewind()
         self.wait = LIGHTS_S

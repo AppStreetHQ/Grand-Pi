@@ -19,7 +19,7 @@ from collections import defaultdict
 from .sim.entities import default_entries
 from .sim.physics import lap_time, speed_profile
 from .sim.race import DNF, FINISHED, Race, fmt_gap, fmt_lap
-from .sim.track import list_tracks, load_track
+from .sim.track import list_tracks, load_track, watched_laps
 
 RESET = "\033[0m"
 BOLD = "\033[1m"
@@ -87,7 +87,7 @@ def render_results(race: Race, colour: bool) -> str:
     return "\n".join(out)
 
 
-DEFAULT_LAPS = 20    # sim and display; batch tuning runs use the track's full race distance
+DEFAULT_LAPS = 20    # sim; display/web/season use the track's show_laps (else 20); batch the full distance
 
 
 def cmd_sim(args) -> int:
@@ -216,7 +216,8 @@ def cmd_season(args) -> int:
                 print("The season is over (fz season reset to start again).")
                 break
             rnd, tid = nxt
-            race = Race(load_track(tid), champ.entries(), laps=args.laps,
+            t = load_track(tid)
+            race = Race(t, champ.entries(), laps=watched_laps(t, args.laps),
                         seed=args.seed if (args.seed is not None and k == 0) else None, hz=args.hz)
             sys.stderr.write(f"round {rnd}/{champ.total}: {race.track.name}, {race.laps} laps, seed {race.seed}...")
             sys.stderr.flush()
@@ -335,7 +336,7 @@ def main(argv: list[str] | None = None) -> int:
     se = sub.add_parser("season", help="championship: standings, race the next round(s) headless, reset")
     se.add_argument("action", nargs="?", default="status", choices=["status", "next", "run", "reset"])
     se.add_argument("--season", default="season-1")
-    se.add_argument("--laps", type=int, default=DEFAULT_LAPS)
+    se.add_argument("--laps", type=int, default=None, help="default: the track's show_laps, else 20")
     se.add_argument("--seed", type=int, default=None, help="seed for the next round (default random)")
     se.add_argument("--hz", type=int, default=50)
     se.add_argument("--no-colour", action="store_true")
@@ -348,7 +349,7 @@ def main(argv: list[str] | None = None) -> int:
 
     dsp = sub.add_parser("display", help="show the race on screen (pygame-ce)")
     dsp.add_argument("--track", default="neon-strip")
-    dsp.add_argument("--laps", type=int, default=DEFAULT_LAPS)
+    dsp.add_argument("--laps", type=int, default=None, help="default: the track's show_laps, else 20")
     dsp.add_argument("--seed", type=int, default=None,
                      help="default: a new random race each time; give one to replay a race")
     dsp.add_argument("--max-fps", type=int, default=30, help="frame rate cap (try 60 on a 60 Hz screen)")
@@ -383,7 +384,7 @@ def main(argv: list[str] | None = None) -> int:
     wb = sub.add_parser("web", help="the web pages with races run headless (no screen needed)")
     wb.add_argument("--port", type=int, default=None, help="default: 80 and 8080, or 8080 alone")
     wb.add_argument("--track", default=None, help="start a race on this track straight away")
-    wb.add_argument("--laps", type=int, default=DEFAULT_LAPS)
+    wb.add_argument("--laps", type=int, default=None, help="default: the track's show_laps, else 20")
     wb.add_argument("--seed", type=int, default=None)
     wb.add_argument("--speed", type=float, default=1.0, help="times real time")
     wb.add_argument("--season", default="season-1", help="the championship the pages show")

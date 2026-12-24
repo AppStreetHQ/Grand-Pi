@@ -27,7 +27,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from ..sim.track import list_tracks, load_track, tracks_dir
+from ..sim.track import list_tracks, load_track, tracks_dir, watched_laps
 from . import setup, wifi
 from .hub import Hub
 
@@ -114,7 +114,7 @@ def track_list() -> list[dict]:
         if tid not in _track_cache:
             t = load_track(tid)
             _track_cache[tid] = dict(id=t.id, name=t.name, length_km=round(t.length / 1000, 3),
-                                     default_laps=t.default_laps, direction=t.direction,
+                                     default_laps=t.default_laps, laps=watched_laps(t), direction=t.direction,
                                      corners=len(t.corners()) if hasattr(t, "corners") else None)
         out.append(_track_cache[tid])
     return out

@@ -151,9 +151,36 @@ class Incidents:
             self.action = None
             if pts:
                 self.action_at = race_t
-                self.replay = dict(tc=-1e9, t0=a[0], t1=a[1], cx=sum(p[0] for p in pts) / len(pts),
-                                   cy=sum(p[1] for p in pts) / len(pts), started=None,
+                cx, cy = sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
+                t0, t1 = self._in_view(a[0], a[1], a[2], cx, cy)
+                self.replay = dict(tc=-1e9, t0=t0, t1=t1, cx=cx, cy=cy, started=None,
                                    box=self.boxes[0][:2], why=a[3])
+
+    def _in_view(self, t0, t1, cars, cx, cy):
+        """Trim a pass/spin replay to the stretch where its cars are inside the zoomed window
+        round (cx, cy): on fast tracks (the oval) they cross the window in a couple of seconds,
+        and the rest of the clip showed an empty corner."""
+        hw, hh = BOX_W / ZOOM / 2 - 3, BOX_H / ZOOM / 2 - 3
+        mid = (t0 + t1) / 2
+        seen = []
+        for t, poses in self.frames:
+            if t0 <= t <= t1:
+                pts = [(p[1], p[2]) for p in poses if p[0] in cars]
+                ok = bool(pts) and all(abs(x - cx) < hw and abs(y - cy) < hh for x, y in pts)
+                seen.append((t, ok))
+        lo = hi = None
+        for t, ok in seen:                        # the in-view run that holds the middle
+            if ok and lo is None:
+                lo = t
+            if ok:
+                hi = t
+            if not ok and lo is not None:
+                if hi >= mid:
+                    break
+                lo = hi = None
+        if lo is None or hi - lo < 1.0:
+            return t0, t1
+        return lo, hi
 
     # ------------------------------------------------------------------ playback
     def replay_time(self, now_real: float) -> float | None:

@@ -35,6 +35,15 @@ def _catmull_closed(pts: list[tuple[float, float]], sub: int = 200) -> list[tupl
     return out
 
 
+SHOW_LAPS = 20   # laps of a watched race (display, web, season) unless the track sets show_laps
+
+
+def watched_laps(track, laps: int | None = None) -> int:
+    """Laps for a race someone watches: an explicit choice wins, else the track's own show_laps
+    (e.g. a short oval runs longer), else SHOW_LAPS. Batch tuning uses default_laps instead."""
+    return laps or track.show_laps or SHOW_LAPS
+
+
 @dataclass
 class Track:
     id: str
@@ -46,10 +55,11 @@ class Track:
     control_points: list[tuple[float, float]]
     sector_fracs: list[float]
     grid: dict
-    default_laps: int
+    default_laps: int        # full race distance (batch tuning)
     render: dict
     vibe: dict = field(default_factory=dict)
     pit_lane: dict | None = None
+    show_laps: int | None = None   # laps when watched (display, web, season); None = SHOW_LAPS
     # a figure-eight's crossover: lap-metre spans of the strand on the bridge ("over") and the one
     # running beneath it ("under"); the two may cross there and nowhere else
     bridge: dict | None = None
@@ -108,7 +118,7 @@ class Track:
             default_laps=d.get("default_laps", 50), render=d.get("render", {}),
             vibe=d.get("vibe", {}), pit_lane=d.get("pit_lane"), bridge=g.get("bridge"),
             gravity=g.get("gravity", 1.0), air=g.get("air", 1.0), words=d.get("words", {}),
-            racing=d.get("racing", {}),
+            racing=d.get("racing", {}), show_laps=d.get("show_laps"),
         )
         weather = path.parent / "weather.json"
         if weather.exists():

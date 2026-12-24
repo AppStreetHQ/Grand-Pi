@@ -34,9 +34,11 @@
 <script>
 FZ.nav("/race");
 let chosen = null;
+let trackLaps = {};
 
 function pick(id) {
   chosen = id;
+  if (trackLaps[id]) document.getElementById("laps").value = trackLaps[id];   // the venue's usual length
   document.querySelectorAll(".track").forEach(el => el.classList.toggle("on", el.dataset.id === id));
 }
 
@@ -72,6 +74,7 @@ document.getElementById("nextbtn").onclick = async () => {
 
 (async () => {
   const tracks = await fetch("/api/tracks").then(r => r.json());
+  trackLaps = Object.fromEntries(tracks.map(t => [t.id, t.laps]));
   document.getElementById("tracks").innerHTML = tracks.map(t => `
     <button class="track" data-id="${t.id}">
       <img src="/tracks/${t.id}/preview.png" alt="" loading="lazy">

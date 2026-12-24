@@ -27,7 +27,7 @@ from pygame._sdl2 import video
 
 from ..sim.entities import default_entries
 from ..sim.race import DNF, RUNNING, Race
-from ..sim.track import load_track
+from ..sim.track import load_track, watched_laps
 from . import hotspot, rain, standings
 from .canvas import Canvas, reset as canvas_reset
 from .hud import Fonts, Hud
@@ -144,6 +144,7 @@ class Display:
     def __init__(self, track_id: str, laps: int | None, seed: int, speed: float, grid: str = "quali",
                  champ=None):
         self.track = load_track(track_id)
+        laps = watched_laps(self.track, laps)
         self.laps, self.seed, self.speed, self.grid = laps, seed, speed, grid
         self.fixed_seed = seed is not None      # back-to-back testing: replay the same race
         self.champ = champ                      # season mode: the championship this round counts for
