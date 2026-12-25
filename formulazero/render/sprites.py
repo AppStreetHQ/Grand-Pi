@@ -255,11 +255,46 @@ SLEIGH_X, SLEIGH_SX, SLEIGH_SY = -3.2, 0.57, 0.75   # the sleigh fills the back 
 REINDEER_AHEAD = 3.25                              # ...its reindeer the front half: their sprite's centre (canvas px)
 
 
+def _readable(body):
+    """A team colour made to stand out at race size on snow and dark track: greys near the
+    asphalt are lifted (Nige: team colours were hard to see zoomed out)."""
+    r, g, b = body
+    if max(r, g, b) - min(r, g, b) < 40 and 60 < (r + g + b) / 3 < 150:      # grey, close to the track
+        return _shade(body, 60)
+    return body
+
+
 def sleigh_hires_pixel(lx: float, ly: float, body, accent, helmet):
     """A race car as a Santa-style sleigh (a venue can ask for these, see track.json render.cars),
-    drawn in the back half of the car's footprint; its reindeer (reindeer_hires_pixel, a separate
-    sprite, so they bend round the corners ahead of it) fill the front half."""
-    return _sleigh_body((lx - SLEIGH_X) / SLEIGH_SX, ly / SLEIGH_SY, body, accent, helmet)
+    from above in the back half of the car's footprint: one big rounded tub in the team colour
+    (Nige: the team must be obvious at race size), a thin outline (dark on light colours, light
+    on dark ones) so it stands off the snow and the track, gold runner tips curling up at the
+    front, and small: the driver's helmet (team-mates apart) and the sack of presents behind.
+    Its reindeer (reindeer_hires_pixel) are a separate sprite ahead of it."""
+    body = _readable(body)
+    lum = 0.3 * body[0] + 0.59 * body[1] + 0.11 * body[2]
+    edge = (28, 28, 38) if lum > 70 else (236, 238, 246)
+    ay = abs(ly)
+    # the runners (Nige: keep the skis): gold blades either side of the tub, curling up and in at the front
+    if -6.1 <= lx <= -0.2 and 2.75 <= ay <= 3.3:
+        return (250, 214, 110) if ay < 3.05 else (206, 160, 52)
+    if -0.2 < lx <= 0.9 and 1.6 <= ay <= 3.3:
+        d = math.hypot(lx + 0.2, ay - 2.3)
+        if 0.55 <= d <= 1.0 and lx > -0.2:
+            return (250, 214, 110) if d < 0.8 else (206, 160, 52)
+    cx, hx, hy = -3.05, 3.1, 2.6
+    v = ((lx - cx) / hx) ** 4 + (ly / hy) ** 4
+    if v > 1.0:
+        return None
+    if v > 0.70:
+        return edge                                                  # the outline
+    if (lx + 1.45) ** 2 + ly ** 2 <= 0.85 ** 2:                       # the driver's helmet
+        return _shade(helmet, 50) if lx > -1.3 and ly < -0.2 else helmet
+    if (lx + 4.75) ** 2 + (ly * 1.1) ** 2 <= 0.75 ** 2:              # the sack of presents
+        return (168, 120, 72) if abs(ly) > 0.15 else (200, 40, 48)
+    if lx > -0.75:
+        return accent                                                # a band of the team's second colour at the nose
+    return body
 
 
 def reindeer_hires_pixel(lx: float, ly: float, *_):
@@ -352,8 +387,8 @@ def _sleigh_body(lx: float, ly: float, body, accent, helmet):
 def sr_hires_pixel(lx: float, ly: float, body, accent, _unused=None):
     """The Safety Reindeer's sleigh: the race sleigh in silver with a flashing light bar across
     the tub behind the driver; ``accent`` is the bar's colour this frame."""
-    if -1.0 <= lx <= -0.15 and abs(ly) <= 1.95:
-        if lx < -0.9 or lx > -0.25 or abs(ly) > 1.85:
+    if -3.3 <= lx <= -2.45 and abs(ly) <= 1.95:
+        if lx < -3.2 or lx > -2.55 or abs(ly) > 1.85:
             return (36, 36, 42)
         other = (255, 196, 40) if accent[1] < 150 else (255, 122, 0)
         return accent if int((ly + 1.85) / 0.62) % 2 == 0 else other

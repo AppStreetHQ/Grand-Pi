@@ -392,7 +392,14 @@ class Hud:
                 c.text("bold", "FL", (255, 255, 255), (X + 71.5 - c.size("bold", "FL") / 2, y), mid=m)
             if not out:
                 self._sector_blocks(c, car, X + 80.5, y + 4)
-                mark, col = TYRE_MARK.get(car.compound, ("", None))
+                if race.track.carrots:                       # carrot stops: the reindeer's energy, not a tyre
+                    e = max(0.0, min(1.0, 1.0 - car.tyre))
+                    c.rect((58, 42, 32), (X + 94, m - 1.6, 8, 3.2), radius=1.2)
+                    if e > 0.02:
+                        c.rect((242, 140, 40), (X + 94, m - 1.6, 8 * e, 3.2), radius=1.2)
+                    mark = ""
+                else:
+                    mark, col = TYRE_MARK.get(car.compound, ("", None))
                 if mark:
                     c.text("bold", mark, col, (X + 98 - c.size("bold", mark) / 2, y), mid=m)
             g = fmt_gap(r, interval)

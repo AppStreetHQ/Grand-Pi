@@ -50,6 +50,8 @@ const call = (number, body) => FZ.post("/api/strategy", Object.assign({ number, 
 const badge = k => { const t = TYRES.find(x => x[0] === k) || TYRES[1]; return `<span class="tyre ${t[0]}">${t[2]}</span>`; };
 
 function carHtml(r) {
+  const kit = { tyres: (live.track && live.track.tyres) || "Tyres", car: (live.track && live.track.car) || "car",
+                carrots: !!(live.track && live.track.carrots) };   // a venue's own words; carrot stops (no tyre choice)
   const cur = Math.min(r.laps + 1, live.laps);
   const plan = r.plan_lap;
   const lo = Math.min(r.laps + 1, live.laps - 1), hi = live.laps - 1;
@@ -62,16 +64,19 @@ function carHtml(r) {
       <span class="pwpos">P${r.pos}</span></div>
     <div class="muted" style="margin:4px 0 10px">${out ? (r.status === "finished" ? "Finished" : "Out: " + FZ.esc(r.dnf_reason || "retired"))
       : `Lap ${cur}/${live.laps} · ${FZ.gap(r, false)} · last ${FZ.lap(r.last_lap)}`}</div>
-    <label>Tyres on the car</label>
+    ${kit.carrots ? `<label>Reindeer energy</label>
+    <div class="pwtyre"><div class="wear"><i style="width:${Math.max(0, 100 - wear)}%;background:#f28c28"></i></div>
+      <span class="mono">${Math.max(0, 100 - wear)}%</span><span class="muted">${r.tyre.laps} laps since carrots</span></div>`
+    : `<label>${FZ.esc(kit.tyres)} on the ${FZ.esc(kit.car)}</label>
     <div class="pwtyre">${badge(r.tyre.compound)}
       <div class="wear"><i style="width:${Math.min(100, wear)}%;background:${wcol}"></i></div>
-      <span class="mono">${wear}%</span><span class="muted">${r.tyre.laps} laps</span></div>
-    <label style="margin-top:12px">Stops</label>
-    <div>${r.stops.length ? r.stops.map((s, i) => `<span class="stop">${i + 1}: lap ${s.lap} ${badge(s.compound)}</span>`).join("")
+      <span class="mono">${wear}%</span><span class="muted">${r.tyre.laps} laps</span></div>`}
+    <label style="margin-top:12px">${kit.carrots ? "Carrot stops" : "Stops"}</label>
+    <div>${r.stops.length ? r.stops.map((s, i) => `<span class="stop">${i + 1}: lap ${s.lap} ${kit.carrots ? "" : badge(s.compound)}</span>`).join("")
       : '<span class="muted">None yet</span>'}</div>
-    <label style="margin-top:12px">Next tyres</label>
-    <div class="toggle">${TYRES.map(([k, n]) => `<button data-tyre="${k}" class="${r.tyre.next === k ? "on" : ""}" ${out ? "disabled" : ""}>${n}</button>`).join("")}</div>
-    <label style="margin-top:12px">Next stop</label>
+    ${kit.carrots ? "" : `<label style="margin-top:12px">Next ${FZ.esc(kit.tyres.toLowerCase())}</label>
+    <div class="toggle">${TYRES.map(([k, n]) => `<button data-tyre="${k}" class="${r.tyre.next === k ? "on" : ""}" ${out ? "disabled" : ""}>${n}</button>`).join("")}</div>`}
+    <label style="margin-top:12px">${kit.carrots ? "Next carrot stop" : "Next stop"}</label>
     <div class="pwplan">
       <label class="chk"><input type="checkbox" class="auto" ${plan == null ? "checked" : ""} ${out ? "disabled" : ""}> Team decides</label>
       <input type="range" class="plan" min="${lo}" max="${hi}" value="${plan ?? Math.min(hi, Math.max(lo, Math.round(live.laps / 2)))}" ${plan == null || out ? "disabled" : ""}>
@@ -97,11 +102,11 @@ function render() {
   const hint = document.getElementById("hint");
   const sc = live.flag === "sc" || live.flag === "vsc", wx = FZ.sky(live), wet = wx ? Math.round(live.weather.wet * 100) : 0;
   hint.hidden = !(sc || wx || live.waiting);
-  hint.innerHTML = (live.waiting ? "<div><b>Waiting for the start.</b> Pick your starting tyres and planned stops now; the race starts when Start race is pressed.</div>" : "")
+  hint.innerHTML = (live.waiting ? `<div><b>Waiting for the start.</b> ${live.track && live.track.carrots ? "Plan your carrot stops now" : "Pick your starting " + FZ.esc(((live.track && live.track.tyres) || "Tyres").toLowerCase()) + " and planned stops now"}; the race starts when Start race is pressed.</div>` : "")
     + (wx ? `<div><span class="tlabel wx ${live.weather.sky}">${wx}</span> <b>Track ${wet}% wet.</b> ${
     { rain: "It's raining: slicks slide, wets grip.", wet: "The rain has stopped, but the track is still soaked.",
       drying: "The track is drying: wets will soon overheat, slicks are coming back." }[live.weather.sky]}</div>` : "")
-    + (!sc ? "" : `<b>${live.flag === "sc" ? "Safety Car" : "Virtual Safety Car"}:</b> the field is slow, so a stop costs less now.`);
+    + (!sc ? "" : `<b>${FZ.esc(live.flag === "sc" ? (live.track.safety || "Safety car") : "Virtual " + (live.track.safety || "Safety car").toLowerCase())}:</b> the field is slow, so a stop costs less now.`);
   const rows = live.rows.filter(r => r.team_id === teamId);
   const box = document.getElementById("cars");
   if (!rows.length) { box.innerHTML = '<div class="panel empty">This team isn\'t in the race running now.</div>'; return; }

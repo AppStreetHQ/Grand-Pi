@@ -18,6 +18,9 @@ from .engine import DIST_EXP, NEAR_M, RATE, SEAT_H
 
 SLEIGH_GAIN = 1.3               # one sleigh's bells at the seat's distance from a passing car: the lead sound
 BRIGHT_M = 220.0                # far bells are duller: the bright set is heard mostly within about this distance
+FAR_M, FAR_EXP = 60.0, 0.6      # on top of the engines' distance law, sleighs fade more with distance (Nige:
+                                # constant jingling from the far side got annoying): ~9 dB down across the
+                                # circuit, unchanged at the stand: x ((1 + 27/FAR_M) / (1 + r/FAR_M)) ** FAR_EXP
 SLEIGH_RATE = (1.0, 11.0)       # jingles per second: standing still / flat out (scaled by speed)
 HOOF_GAIN = 0.6                 # one team's hooves at the seat's distance: texture, well under the bells
 HOOF_NEAR_M = 70.0              # hooves fade faster with distance than bells (x 1 / (1 + r / this))
@@ -102,7 +105,8 @@ class Bells:
             r = math.sqrt(lx * lx + ly * ly + SEAT_H * SEAT_H)
             v = math.hypot(vx, vy)
             pan = 0.5 + 0.46 * max(-1.0, min(1.0, lx / r))
-            near = 1.0 / (1.0 + r / NEAR_M) ** DIST_EXP          # the same distance law as the cars' engines
+            near = 1.0 / (1.0 + r / NEAR_M) ** DIST_EXP          # the cars' engines' distance law...
+            near *= min(1.0, ((1.0 + 27.0 / FAR_M) / (1.0 + r / FAR_M)) ** FAR_EXP)   # ...and quieter far off
             seed = sum(map(ord, key))
             ph = stride[key] = self.stride.get(key, rng.random())
             if v > 2.0:                                  # the gallop: four hoof falls a stride

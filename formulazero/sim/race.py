@@ -208,6 +208,7 @@ TYRE_NAMES = {"soft": "SOFTS", "medium": "MEDIUMS", "hard": "HARDS", "inter": "I
 # whole race on hards runs close to a stop for softs, two stints on softs fall off the cliff twice.
 COMPOUNDS = {"soft": (0.0, TYRE_LIFE_LAPS / 7.0), "medium": (0.012, TYRE_LIFE_LAPS / 11.0),
              "hard": (0.025, TYRE_LIFE_LAPS / 19.0), "inter": (0.03, 3.0), "wet": (0.06, 5.0)}
+CARROT_WEAR = 1.1             # a carrot-stop venue's wear (see wear_map): about one stop in 20 laps
 TYRE_GUESS = (0.92, 1.08)      # each pit wall's read of how long each compound lasts, x the truth
 TRACK_POS_S = 4.0              # what the pole sitter's strategists reckon a stop costs in track
                                # position (on top of the lane), down to nothing at the back
@@ -423,6 +424,8 @@ class Race:
         g = track.grid
         self.cars: list[CarState] = []
         self.track_wear, self._wear_shape = wear_map(track)
+        if track.carrots:            # carrot stops: reindeer tire like a medium set at a hard-wearing circuit,
+            self.track_wear = max(self.track_wear, CARROT_WEAR)     # so about one stop is the norm
         for pos, num in enumerate(order):
             e = by_num[num]
             prof = profiles[num]
@@ -450,6 +453,8 @@ class Race:
         self.weather = Weather.roll(track.rain, f"{track.id}:{seed}", self.laps, L / self._v_lap) if weather is True else weather or None
         # how much of the slow-corner loss a whole lap here feels (for the pit walls' sums)
         self._wet_share = sum(speed_share(v) / max(v, 1.0) for v in ref) / sum(1.0 / max(v, 1.0) for v in ref)
+        # the compounds the pit walls choose from: one hidden one at a carrot-stop venue
+        self.slicks = ("medium",) if track.carrots else SLICKS
         self.forecast = Forecast(track.rain if weather is True else 0.0, self.weather, f"{track.id}:{seed}",
                                  self.laps, L / self._v_lap)
         self.wet = 0.0                                       # how wet the track is now, 0..1
@@ -515,7 +520,7 @@ class Race:
             return
         if tyre == "slick":
             tyre = "medium"                # (pit wall pages from before the dry compounds)
-        if tyre in COMPOUNDS:
+        if tyre in COMPOUNDS and (tyre in self.slicks or not self.track.carrots):
             c.next_compound = tyre
             if not c.started:
                 c.compound = tyre
@@ -1345,7 +1350,7 @@ class Race:
         """The pit wall's sums for the last m laps of the race (m = 0..n) starting on a fresh set,
         with at most one more stop after it: (cost in s, compound to fit) for each m. Costs are the
         time lost to tyre wear and to the compound's own pace, as this pit wall reads them."""
-        dry = SLICKS
+        dry = self.slicks
         S = {}
         for k in dry:
             r = c.tyre_rate / TYRE_LIFE_LAPS * COMPOUNDS[k][1] * c.guess.get(k, 1.0) * 1.05
@@ -1390,7 +1395,7 @@ class Race:
         stop = self._stop_cost() + TRACK_POS_S * front - STYLE_STOP_S * pit_style(team)
         cost, fit = self._tyre_table(c, n, lap_t, stop)
         best, pick = math.inf, "medium"
-        for k in SLICKS:
+        for k in self.slicks:
             r = c.tyre_rate / TYRE_LIFE_LAPS * COMPOUNDS[k][1] * c.guess.get(k, 1.0) * 1.05
             run = [0.0]
             for a in range(n):
@@ -1511,7 +1516,7 @@ class Race:
 
     def _dry_tyres(self, c: CarState) -> str:
         """The slick to go back to on a drying track: the best single run to the flag."""
-        if c.tyre_call and c.next_compound in SLICKS:
+        if c.tyre_call and c.next_compound in self.slicks:
             return c.next_compound
         n = max(1, self.laps - c.laps - 1)
         _, fit = self._tyre_table(c, n, self.track.length / self._v_lap, self._stop_cost())
@@ -1638,7 +1643,7 @@ class Race:
 
     def _retire(self, c: CarState, reason: str) -> None:
         c.status = DNF
-        c.dnf_reason = reason
+        c.dnf_reason = reason = self.track.venue_text(reason)      # (a sleigh's engine is its reindeer)
         c.v = 0.0
         where = "" if reason.startswith("crashed") else f" {self.track.where(c.s)}"   # a crash names its turn
         self.emit("dnf", f"{c.code} IS OUT{where}: {reason.upper()}", (c.number,))

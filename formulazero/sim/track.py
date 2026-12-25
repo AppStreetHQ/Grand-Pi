@@ -70,6 +70,12 @@ class Track:
     # the venue's own words in commentary, radio and HUD, e.g. the Moon's
     # {"SAFETY CAR": "SAFETY BUGGY", "CAR": "BUGGY", "CARS": "BUGGIES", "SC": "SB", "VSC": "VSB"}
     words: dict = field(default_factory=dict)
+    # ...and whole team radio lines of its own, by kind (render/radio.py LINES), where a word swap
+    # can't do it (a sleigh has no front wing to break)
+    radio: dict = field(default_factory=dict)
+    # carrot stops instead of tyre grades (the North Pole GP, Nige: "keep it simple for fun"): one
+    # hidden compound, its wear read as the reindeer tiring, a pit stop = a carrot stop
+    carrots: bool = False
     # per-venue racing tune: {"gap": share of a drawn car's length kept in slow corners,
     # "attempt": x how often followers have a go} (so each venue keeps its overtaking)
     racing: dict = field(default_factory=dict)
@@ -117,7 +123,7 @@ class Track:
             sector_fracs=d.get("sectors", [0.0, 1 / 3, 2 / 3]), grid=d["grid"],
             default_laps=d.get("default_laps", 50), render=d.get("render", {}),
             vibe=d.get("vibe", {}), pit_lane=d.get("pit_lane"), bridge=g.get("bridge"),
-            gravity=g.get("gravity", 1.0), air=g.get("air", 1.0), words=d.get("words", {}),
+            gravity=g.get("gravity", 1.0), air=g.get("air", 1.0), words=d.get("words", {}), radio=d.get("radio", {}), carrots=bool(d.get("carrots")),
             racing=d.get("racing", {}), show_laps=d.get("show_laps"),
         )
         weather = path.parent / "weather.json"

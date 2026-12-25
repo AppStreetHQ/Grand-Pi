@@ -124,7 +124,7 @@ def _car_surface(body: str, accent: str, helmet: str, scale: float, kind: str = 
     kind "sc" is the Safety Car (a road-going sports coupe), "buggy" a race car as a moon buggy
     ("sb" its Safety Buggy), "sleigh" one as a Christmas sleigh ("sr" its Safety Reindeer sleigh),
     otherwise a race car."""
-    tag = "v1" if kind == "car" else f"{kind}-v2" if kind in ("sleigh", "sr", "rd") else f"{kind}-v1"
+    tag = "v1" if kind == "car" else f"{kind}-v3" if kind in ("sleigh", "sr", "rd") else f"{kind}-v1"
     key = hashlib.sha1(f"{tag}:{body}:{accent}:{helmet}:{scale:.3f}".encode()).hexdigest()[:16]
     path = CACHE / f"{key}.png"
     try:

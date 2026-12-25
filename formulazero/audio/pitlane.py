@@ -22,6 +22,7 @@ import numpy as np
 
 from .engine import DIST_EXP, NEAR_M, RATE, SEAT_H
 
+MUNCH_GAIN = 0.9                 # a reindeer team's carrot munching, at a pit box (North Pole GP)
 GUN_GAIN = 1.0                   # a gun at the seat's distance from a passing car, against an engine's 1.0
 GUN_HZ = (1000.0, 1450.0)        # the air motor's whine, lowest / highest gun
 HAMMER_HZ = (26.0, 34.0)         # hammer blows per second
@@ -72,6 +73,12 @@ class PitLane:
         self.noise = rng.standard_normal(RATE).astype(np.float32)
         self.noise = np.diff(self.noise, prepend=0.0).astype(np.float32) * 0.7        # bright: high-passed
         self.plans: dict[tuple, list] = {}
+        # a carrot crunch: noise kept to ~300-2800 Hz (a crisp bite, but none of the high hiss)
+        spec = np.fft.rfft(rng.standard_normal(RATE))
+        f = np.fft.rfftfreq(RATE, 1 / RATE)
+        spec *= np.clip((f - 250) / 150, 0, 1) * np.clip((2800 - f) / 800, 0, 1) * (1 + 0.8 * np.exp(-((f - 900) / 300) ** 2))
+        c = np.fft.irfft(spec, RATE)
+        self.crunch = (c / np.abs(c).max()).astype(np.float32)
 
     def render(self, stops, n: int) -> np.ndarray | None:
         """stops: (key, kind, team, lx, ly, elapsed, clean, total), elapsed at this chunk's start."""
@@ -82,6 +89,10 @@ class PitLane:
         live = set()
         tt = np.arange(n, dtype=np.float64) / RATE
         for key, kind, _team, lx, ly, el, clean, total in stops:
+            if kind == "munch":                               # a carrot stop (North Pole GP): no guns
+                live.add((key, "munch", round(total, 2)))
+                self._munch(out, key, lx, ly, el, clean, total, n)
+                continue
             pk = (key, round(clean, 2), round(total, 2), kind)
             live.add(pk)
             pl = self.plans.get(pk)
@@ -109,6 +120,35 @@ class PitLane:
         for pk in [k for k in self.plans if k not in live]:
             del self.plans[pk]
         return out
+
+    def _munch(self, out, key, lx, ly, el, clean, total, n):
+        """Reindeer munching carrots (Nige: "don't have tyre guns, have carrot munching"): a few
+        quick crunches, spaced a little differently every stop, more of them when the stop runs
+        long. Each crunch is soft-edged, band-limited noise (no clicks, nothing up in the hiss)."""
+        pl = self.plans.get((key, "munch", round(total, 2)))
+        if pl is None:
+            rng = np.random.default_rng(zlib.crc32(key.encode()))
+            t, pl = 0.3 + 0.2 * rng.random(), []
+            while t < total - 0.4:
+                pl.append((t, rng.uniform(0.07, 0.13), rng.uniform(0.6, 1.0), rng.uniform(0.8, 1.25)))
+                t += rng.uniform(0.18, 0.42) if t < clean else rng.uniform(0.22, 0.55)
+            self.plans[(key, "munch", round(total, 2))] = pl
+        r = (lx * lx + ly * ly + SEAT_H * SEAT_H) ** 0.5
+        gain = MUNCH_GAIN / (1.0 + r / NEAR_M) ** DIST_EXP
+        pan = 0.5 + 0.46 * max(-1.0, min(1.0, lx / r))
+        tt = el + np.arange(n) / RATE
+        for start, dur, amp, tone in pl:
+            if start + dur < tt[0] or start > tt[-1]:
+                continue
+            tau = tt - start
+            on = (tau >= 0) & (tau < dur)
+            if not on.any():
+                continue
+            env = np.where(on, np.sin(np.pi * np.clip(tau / dur, 0, 1)) ** 1.5 * np.exp(-tau / (dur * 0.6)), 0.0)
+            idx = ((tau * RATE * tone).astype(np.int64) + int(start * 7919)) % len(self.crunch)
+            sig = (self.crunch[idx] * env * amp).astype(np.float32)
+            out[0] += sig * (gain * np.cos(pan * np.pi / 2))
+            out[1] += sig * (gain * np.sin(pan * np.pi / 2))
 
     def _burst(self, key: str, what: str, g: int, tau: np.ndarray, dur: float, on: np.ndarray) -> np.ndarray:
         tau = np.where(on, tau, 0.0)

@@ -259,7 +259,8 @@ class Radio:
                 q = (urgent or self.queue)[0]
                 self.queue.remove(q)
                 _, kind, car, other, extra = q
-                line = self.race.track.venue_text(self.rng.choice(LINES[kind])).replace("{X}", other.code if other else "")
+                pool = self.race.track.radio.get(kind) or LINES[kind]        # a venue's own lines, if it has them
+                line = self.race.track.venue_text(self.rng.choice(pool)).replace("{X}", other.code if other else "")
                 line = line.replace("{G}", extra)
                 self.current = (car.code, car.entry.team.primary, line, kind in TEAM)
                 self.airing = (kind, car, other)

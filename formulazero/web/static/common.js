@@ -51,6 +51,10 @@ const FZ = {
   },
   // the tyres a car is on: S red, M yellow, H white, I green, W blue
   wetTyre(r) {
+    if (r.tyre && r.tyre.carrots) {           // carrot stops (North Pole GP): the reindeer's energy, not a tyre
+      const e = Math.max(0, Math.min(1, 1 - r.tyre.wear));
+      return `<span class="energy" title="Reindeer energy ${Math.round(e * 100)}%"><i style="width:${Math.round(e * 100)}%"></i></span>`;
+    }
     const k = r.tyre && r.tyre.compound;
     const t = { soft: ["S", "softs"], medium: ["M", "mediums"], hard: ["H", "hards"], inter: ["I", "intermediates"], wet: ["W", "wets"] }[k];
     return t ? `<span class="wt ${k}" title="On ${t[1]}">${t[0]}</span>` : "";

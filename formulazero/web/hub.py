@@ -49,7 +49,8 @@ def snapshot(race: Race, phase: str, paused: bool = False, speed: float = 1.0, e
             last_lap=r["last_lap"], best_lap=r["best_lap"], fastest=r["fastest"],
             sectors=sector_states(race, c), dnf_reason=r["dnf_reason"], pit=bool(r["pit"]), pits=c.pits,
             damaged=r["damaged"], team_id=c.entry.team.id,
-            tyre=dict(compound=c.compound, next=c.next_compound, wear=round(c.tyre, 3), laps=c.tyre_laps),
+            tyre=dict(compound=c.compound, next=c.next_compound, wear=round(c.tyre, 3), laps=c.tyre_laps,
+                      **({"carrots": True} if race.track.carrots else {})),
             stops=[dict(lap=l, compound=k) for l, k in c.stop_laps], plan_lap=c.plan_lap,
             boxing=bool(c.pit_due and not c.in_pit),
             points=0))
@@ -70,7 +71,9 @@ def snapshot(race: Race, phase: str, paused: bool = False, speed: float = 1.0, e
         label = race.track.venue_text({"VSC": "VSC", "VSC ENDING": "VSC END", "SC": "SC", "SC IN": "SC IN"}[mode])
     snap = dict(
         track=dict(id=race.track.id, name=race.track.name,
-                   safety=race.track.venue_text("SAFETY CAR").capitalize()),
+                   safety=race.track.venue_text("SAFETY CAR").capitalize(),
+                   tyres=race.track.venue_text("Tyres"), car=race.track.venue_text("car"),
+                   carrots=race.track.carrots),
         lap=race.leader_lap(), laps=race.laps, t=round(race.t, 1), seed=race.seed, code=race.code, grid=race.grid_mode,
         phase=phase, paused=paused, speed=speed, flag=flag, yellow=bool(yellow), flag_label=label, fastest=fl, rows=rows, chart=race.lap_chart(),
         weather=dict(sky=race.sky, wet=round(race.wet, 2), outlook=race.outlook, night=race.night),

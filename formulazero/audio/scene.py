@@ -140,7 +140,8 @@ def cars_heard(race, seat: Seat, show_finished_s: float = COOL_HEARD_S) -> list[
         el = race.t - t0
         if -0.3 < el < t1 - t0 + 0.4:
             lx, ly = seat.pit_box(teams.index(c.entry.team.id), len(teams))
-            out.append((f"p{c.number}-{c.pits}", ("gunsn" if c.pit_for == "nose" else "guns") + ("6" if kind == "buggy" else ""), c.entry.team.id,
+            what = "munch" if tr.carrots else ("gunsn" if c.pit_for == "nose" else "guns") + ("6" if kind == "buggy" else "")
+            out.append((f"p{c.number}-{c.pits}", what, c.entry.team.id,
                         lx, ly, el, clean, t1 - t0))
     ctl = race.control
     if ctl.sc_leader is not None:
@@ -168,6 +169,6 @@ def decode(line: str):
     cars = []
     for p in w[3:]:
         f = p.split(",")
-        if len(f) == 7 or (len(f) == 8 and f[1].startswith("guns")):
+        if len(f) == 7 or (len(f) == 8 and (f[1].startswith("guns") or f[1] == "munch")):
             cars.append((f[0], f[1], f[2]) + tuple(float(x) for x in f[3:]))
     return w[1], float(w[2]), cars
