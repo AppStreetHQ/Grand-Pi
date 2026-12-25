@@ -14,7 +14,7 @@ from ..sim.track import load_track, watched_laps
 from . import server
 from .hub import Hub, snapshot
 
-LIGHTS_S = 7.6      # grid + five lights, as on the display
+LIGHTS_S = 10.6     # grid (5 s) + five lights, as on the display
 
 
 class Runner:

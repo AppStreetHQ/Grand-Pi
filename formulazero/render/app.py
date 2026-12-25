@@ -41,7 +41,7 @@ from .venue import (TRACK_W, W, H, Projection, background, flag_post_xy, moved_f
                     retirement_bays, turn_labels)
 
 FPS = 30
-PRE_GRID_S = 2.0       # show the grid before the lights
+PRE_GRID_S = 5.0       # engines idling on the grid before the lights (Nige: hear them before the revs rise)
 LIGHT_STEP_S = 1.0     # one red light per second
 RESULTS_S = 30.0       # how long the results stay up in --loop / --season mode
 STANDINGS_S = 30.0     # then the championship standings (season mode)
