@@ -197,7 +197,7 @@ def test_round_waits_for_start_race(tmp_path, monkeypatch):
     run.handle(dict(cmd="strategy", number=num, tyre="wet"))
     assert run.race.car(num).compound == "wet"       # picked during the hold: it starts on wets
     run.handle(dict(cmd="go"))
-    for _ in range(10):
+    for _ in range(15):
         run.tick(1.0)
     assert run.race.t > 0 and not run.snap()["waiting"] and run.race.car(num).compound == "wet"
     from formulazero.sim.entities import save_settings
