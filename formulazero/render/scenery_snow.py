@@ -318,20 +318,23 @@ def _lake(bk, x0, y0, x1, y1):
     pygame.draw.ellipse(s, (170, 200, 226), r)
     pygame.draw.ellipse(s, (190, 216, 236), r.inflate(-8, -8))
     cx, cy = r.center
-    for k in range(60):                                     # skate trails
-        t = k / 60 * 2 * math.pi
-        bk.px(cx + math.sin(t) * r.w * 0.3, cy + math.sin(2 * t) * r.h * 0.22, (222, 236, 248))
+    pygame.draw.ellipse(s, SNOW_L, (cx - 6, cy - 2, 13, 6))  # a little snowy island for the tree (Nige)
+    for k in range(80):                                     # skate trails: a ring round the tree
+        t = k / 80 * 2 * math.pi
+        bk.px(cx + math.cos(t) * r.w * 0.3, cy + math.sin(t) * r.h * 0.28, (222, 236, 248))
     cols = [(200, 40, 48), (40, 140, 70), (60, 100, 210), (240, 200, 60), (150, 70, 170), (230, 120, 40),
             (246, 246, 246), (40, 170, 190)]
     spots = []
-    for k in range(6):                                      # skaters on the figure-of-eight
-        t = k / 6 * 2 * math.pi + 0.4
-        spots.append((cx + math.sin(t) * r.w * 0.3, cy + math.sin(2 * t) * r.h * 0.22))
+    for k in range(8):                                      # skaters circling the tree
+        t = k / 8 * 2 * math.pi + 0.4
+        spots.append((cx + math.cos(t) * r.w * 0.3, cy + math.sin(t) * r.h * 0.28))
     tries = 0
     while len(spots) < 18 and tries < 400:                  # more skating freely all over the ice
         tries += 1
         a, d = rnd.uniform(0, 2 * math.pi), math.sqrt(rnd.random()) * 0.95
         x, y = cx + math.cos(a) * d * (r.w / 2 - 4), cy + math.sin(a) * d * (r.h / 2 - 5)
+        if abs(x - cx) < 9 and cy - 16 < y < cy + 6:        # (the tree)
+            continue
         if all(abs(x - px) > 4 or abs(y - py) > 6 for px, py in spots):
             spots.append((x, y))
             for j in range(1, 6):                           # a short scratched trail behind
