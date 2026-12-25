@@ -164,3 +164,19 @@ class WetRaceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SnowVenueTests(unittest.TestCase):
+    def test_snow_is_for_looks_only(self):
+        """The North Pole GP shows a snow forecast, but its snow never makes anyone pit for wets
+        or hold a stop for rain (Nige: forecast should show snow)."""
+        race = Race(load_track("sleigh"), default_entries(), laps=3, seed=4, weather=True)
+        holds = 0
+        while not race.finished:
+            race.step()
+            self.assertEqual(race.outlook, "snow")
+            self.assertEqual(race.sky, "dry")
+            holds += sum(c.rain_hold is not None for c in race.cars)
+        self.assertEqual(holds, 0)
+        self.assertTrue(all(c.compound not in ("inter", "wet") for c in race.cars))
+        self.assertEqual(snapshot(race, "racing")["weather"]["outlook"], "snow")

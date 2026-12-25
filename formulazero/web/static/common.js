@@ -26,7 +26,7 @@ const FZ = {
     if (!s.weather || s.phase === "finished" || s.phase === "standings") return "";
     return { rain: "RAIN", wet: "WET", drying: "DRYING" }[s.weather.sky] || "";
   },
-  // the forecast symbol, as on the TV tower (render/skyicon.py): clear, chance, close (dark cloud), rain
+  // the forecast symbol, as on the TV tower (render/skyicon.py): clear, chance, close (dark cloud), rain, snow
   skyIcon(s) {
     const w = s.weather, o = w && w.outlook;
     if (!o || s.phase === "finished" || s.phase === "standings") return "";
@@ -41,6 +41,8 @@ const FZ = {
       clear: [sun(6.5, 5, 2.6), "Set fair"],
       chance: [sun(8.7, 3.7, 2) + cloud(0, 3.2, "#e1e6f2", true), "Chance of rain"],
       close: [cloud(1, 1.7, "#707892"), "Dark clouds: rain looks close"],
+      snow: [cloud(1, -.6, "#bac2d6") + '<path stroke="#f6faff" stroke-width=".55" stroke-linecap="round" d="' +
+        [[3.4, 8.2], [6.6, 9], [9.8, 8.2]].map(([x, y]) => `M${x - 1.15} ${y}h2.3M${x - .58} ${y - 1}l1.15 2M${x - .58} ${y + 1}l1.15-2`).join("") + '"/>', "Snow"],
       rain: [cloud(1, 0, "#96a2c0") + '<path stroke="#5faaff" stroke-width="1" d="M4.2 7.4l-1 2.4M7.1 7.4l-1 2.4M10 7.4l-1 2.4"/>', "Raining"],
     }[o];
     return `<svg class="skyicon" viewBox="0 0 13 10" role="img" aria-label="Forecast: ${tip}"><title>Forecast: ${tip}</title>${body}</svg>`;

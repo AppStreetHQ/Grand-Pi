@@ -1496,8 +1496,14 @@ class Race:
     @property
     def outlook(self) -> str | None:
         """The forecast symbol to show (see weather.Forecast), or None where there's no weather to
-        speak of (the Moon)."""
-        return None if self.track.gravity < 1.0 else self.forecast.at(self.t)
+        speak of (the Moon). A snowy venue (render.snow, the North Pole GP) always shows snow: its
+        snowfall is for looks only, so this symbol is never "close" or "rain" there and no pit wall
+        acts on it (Nige)."""
+        if self.track.gravity < 1.0:
+            return None
+        if (self.track.render or {}).get("snow"):
+            return "snow"
+        return self.forecast.at(self.t)
 
     @property
     def night(self) -> bool:
