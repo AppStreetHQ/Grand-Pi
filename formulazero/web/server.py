@@ -324,6 +324,8 @@ def make_handler(hub: Hub, public: bool = False):
                     return self._json(setup.save(hub.season, body))
                 except ValueError as e:
                     return self._json({"error": str(e)}, 400)
+            if path == "/api/setup/randomise":
+                return self._json(setup.randomise(hub.season))
             if path == "/api/setup/reset":
                 return self._json(setup.reset(hub.season))
             if path == "/api/championship/start":

@@ -61,6 +61,15 @@ const FZ = {
     const life = Math.max(0, Math.min(100, Math.round(100 * (1 - (r.tyre.wear || 0)))));   // empty = at the cliff
     return `<span class="wt ${k}" title="On ${t[1]}, ${life}% life left"><i class="tl"><i style="height:${life}%"></i></i>${t[0]}</span>`;
   },
+  // strengths as coloured chips, levels 1-5 ranked within the field (Ambition on its own blue scale)
+  chips(levels, traits) {
+    const word = ["", "very weak", "weak", "average", "strong", "very strong"];
+    const racy = ["", "settles for position", "cautious", "balanced", "ambitious", "goes for the win"];
+    return `<div class="chips">${traits.map(t => {
+      const lv = (levels || {})[t.key], b = t.key === "aggression";
+      return lv ? `<span class="chip ${b ? "b" : "g"}${lv}" title="${FZ.esc(t.label)}: ${b ? racy[lv] : word[lv]} (${FZ.esc(t.about)})">${FZ.esc(t.label)}</span>` : "";
+    }).join("")}</div>`;
+  },
   esc(s) {
     return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   },

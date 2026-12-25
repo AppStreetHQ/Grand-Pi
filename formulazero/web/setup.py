@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import re
 
-from ..sim.entities import Library, Season, data_dir, load_custom, reset_custom, save_custom
+from ..sim.entities import (Library, Season, data_dir, load_custom, random_ratings, reset_custom, save_custom,
+                            season_ratings, with_ratings)
 from ..sim.championship import season_path
 
 # what the HDMI screens have room for (the standings screen cuts team names at 20 characters)
@@ -22,13 +23,10 @@ TEAM_TRAITS = [
     ("aero_efficiency", "Aero", "low drag: speed on the straights"),
     ("downforce", "Downforce", "grip in fast corners"),
     ("grip", "Grip", "mechanical grip in slow corners"),
-    ("braking", "Brakes", "stopping power"),
     ("reliability", "Reliability", "red = more likely to break down"),
 ]
 DRIVER_TRAITS = [
     ("pace", "Pace", "raw speed"),
-    ("corners", "Corners", "speed through slow, medium and fast corners"),
-    ("braking", "Braking", "late braking"),
     ("consistency", "Consistency", "steady lap times"),
     ("overtaking", "Overtaking", "making a move stick"),
     ("defending", "Defending", "holding a place"),
@@ -61,10 +59,14 @@ def _levels(objs: list, traits: list) -> dict[str, dict[str, int]]:
 def current(season_id: str) -> dict:
     """The line-up as the setup page shows it: each team with its two drivers, current names and defaults."""
     season = Season.load(season_path(season_id))
-    lib, base = Library.load(data_dir() / "library"), Library.load(data_dir() / "library", custom=False)
+    named, base = Library.load(data_dir() / "library"), Library.load(data_dir() / "library", custom=False)
     custom = load_custom()
+    lib = with_ratings(named, custom.get("ratings"))      # next season's performance (what the page sets)
     team_lv = _levels([lib.teams[t] for t, _ in season.lineup], TEAM_TRAITS)
     drv_lv = _levels([lib.drivers[d] for _, ds in season.lineup for d in ds], DRIVER_TRAITS)
+    now = with_ratings(named, season_ratings(season_id))  # the season under way (pit wall pages show this)
+    now_team = _levels([now.teams[t] for t, _ in season.lineup], TEAM_TRAITS)
+    now_drv = _levels([now.drivers[d] for _, ds in season.lineup for d in ds], DRIVER_TRAITS)
     teams = []
     for team_id, driver_ids in season.lineup:
         t, t0 = lib.teams[team_id], base.teams[team_id]
@@ -76,6 +78,9 @@ def current(season_id: str) -> dict:
                      for d in driver_ids]))
     return dict(season=season.id, name=str(custom.get("season_name") or "").strip() or season.name,
                 default_name=season.name, customised=bool(custom), teams=teams, circuits=circuits(season_id),
+                randomised=bool(custom.get("ratings")),
+                differs=(custom.get("ratings") or {}) != season_ratings(season_id),
+                season_traits=dict(teams=now_team, drivers=now_drv),
                 traits=dict(team=[dict(key=k, label=l, about=a) for k, l, a in TEAM_TRAITS],
                             driver=[dict(key=k, label=l, about=a) for k, l, a in DRIVER_TRAITS]))
 
@@ -128,6 +133,8 @@ def save(season_id: str, body: dict) -> dict:
             if diff:
                 out["drivers"][did] = diff
     out = {k: v for k, v in out.items() if v}
+    if load_custom().get("ratings"):
+        out["ratings"] = load_custom()["ratings"]     # names saved: the shuffled performance stays
     if out:
         save_custom(out)
     else:
@@ -160,3 +167,12 @@ def save_circuits(season_id: str, body: dict) -> dict:
         raise ValueError(f"Surprise me picks 1 to {len(tracks)} circuits")
     store(tracks, n)
     return circuits(season_id)
+
+
+def randomise(season_id: str) -> dict:
+    """Randomise performance: every team and driver gets strengths and weaknesses (from the next season)."""
+    season = Season.load(season_path(season_id))
+    data = load_custom()
+    data["ratings"] = random_ratings(season, Library.load(data_dir() / "library", custom=False))
+    save_custom(data)
+    return current(season_id)

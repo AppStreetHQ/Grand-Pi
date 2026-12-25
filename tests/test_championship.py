@@ -131,3 +131,34 @@ def test_circuits_for_next_season(tmp_path, monkeypatch):
     c.reset()
     cal = Championship.load("season-1").season.calendar
     assert len(cal) == 2 and set(cal) <= {"harbour", "moon", "oval"}
+
+
+def test_randomised_performance(tmp_path, monkeypatch):
+    monkeypatch.setenv("FZ_DATA", str(tmp_path))
+    import random
+    from formulazero.sim.championship import Championship
+    from formulazero.sim.entities import (RANDOM_DRIVER, RANDOM_TEAM, Library, Season, data_dir, default_entries,
+                                          random_ratings, save_custom, with_ratings)
+    from formulazero.web.setup import DRIVER_TRAITS, TEAM_TRAITS, _levels
+    season = Season.load(data_dir() / "seasons" / "season-1.json")
+    lib = Library.load(data_dir() / "library", custom=False)
+    for seed in range(5):
+        r = random_ratings(season, lib, random.Random(seed))
+        new = with_ratings(lib, r)
+        for key in RANDOM_TEAM:                       # the same values as the library, dealt out again
+            assert sorted(getattr(t, key) for t in new.teams.values()) == sorted(getattr(t, key) for t in lib.teams.values())
+        for objs, traits in (([new.teams[t] for t, _ in season.lineup], TEAM_TRAITS),
+                             ([new.drivers[d] for _, ds in season.lineup for d in ds], DRIVER_TRAITS)):
+            for lv in _levels(objs, [t for t in traits if t[0] != "aggression"]).values():
+                assert max(lv.values()) >= 4 and min(lv.values()) <= 2     # strengths and weaknesses, always
+    # a season keeps the performance it started with; the shuffle applies from the next one
+    c = Championship.load("season-1")
+    c.reset()
+    before = c.entries()[0].team.power
+    save_custom({"ratings": r})
+    assert Championship.load("season-1").entries()[0].team.power == before
+    c = Championship.load("season-1")
+    c.reset(shuffle=True)
+    after = Championship.load("season-1")
+    assert after.ratings == r and after.entries()[0].team.power == r["teams"][after.entries()[0].team.id]["power"]
+    assert default_entries()[0].team.power == r["teams"][default_entries()[0].team.id]["power"]   # one-offs too

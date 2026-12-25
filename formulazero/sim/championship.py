@@ -17,7 +17,7 @@ import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from .entities import Entry, Library, Season, data_dir, load_custom, user_data_dir
+from .entities import Entry, Library, Season, data_dir, load_custom, user_data_dir, with_ratings
 from .race import FINISHED, Race
 
 
@@ -70,6 +70,7 @@ class Championship:
     rounds: list[dict] = field(default_factory=list)   # finished rounds, in order
     path: Path | None = None
     calendar_all: list[str] = field(default_factory=list)   # the season file's venues (next season's)
+    ratings: dict = field(default_factory=dict)   # performance this season started with ({} = library's)
 
     # ------------------------------------------------------------------ loading / saving
     @classmethod
@@ -80,20 +81,21 @@ class Championship:
             season.name = custom_name
         lib = Library.load(data_dir() / "library")
         path = progress_dir() / f"{season_id}.json"
-        rounds, order = [], None
+        rounds, order, ratings = [], None, {}
         if path.exists():
             try:
                 saved = json.loads(path.read_text())
-                rounds, order = saved.get("rounds", []), saved.get("order")
+                rounds, order, ratings = saved.get("rounds", []), saved.get("order"), saved.get("ratings") or {}
             except (OSError, ValueError):
                 rounds = []
+        lib = with_ratings(lib, ratings)       # a season keeps the performance it started with
         full = list(season.calendar)
         if order:
             # a season under way keeps the venues and order it started with: a venue added to the
             # calendar since joins from the next season (reset), one dropped since is skipped
             season.calendar = [t for t in order if t in full]
         # a finished championship is frozen: races run after it (once a bug let them count) are dropped
-        return cls(season, lib, rounds[:len(season.calendar)], path, full)
+        return cls(season, lib, rounds[:len(season.calendar)], path, full, ratings)
 
     def save(self) -> None:
         if self.path is None:
@@ -101,13 +103,16 @@ class Championship:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps({"season": self.season.id, "order": self.season.calendar,
-                                   "rounds": self.rounds}, indent=1))
+                                   "ratings": self.ratings, "rounds": self.rounds}, indent=1))
         tmp.replace(self.path)
 
     def reset(self, shuffle: bool = False) -> None:
         """Clear the standings; shuffle=True also deals the venues out in a new random order (a new season)."""
         import random
         self.rounds = []
+        # ...and the performance chosen on the web page (Randomise performance), or the library's own
+        self.ratings = load_custom().get("ratings") or {}
+        self.lib = with_ratings(Library.load(data_dir() / "library"), self.ratings)
         if self.calendar_all:                    # a new season takes up the calendar as it is now...
             self.season.calendar = self.next_calendar()
             if (load_circuits().get("random") or 0) and len(self.season.calendar) > int(load_circuits()["random"]):
@@ -128,7 +133,7 @@ class Championship:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         out = self.path.with_name(f"{self.season.id}-{time.strftime('%Y%m%d-%H%M%S')}.json")
         out.write_text(json.dumps({"season": self.season.id, "name": self.season.name,
-                                   "rounds": self.rounds}, indent=1))
+                                   "ratings": self.ratings, "rounds": self.rounds}, indent=1))
         return out
 
     # ------------------------------------------------------------------ calendar

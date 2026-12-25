@@ -37,7 +37,7 @@
 FZ.nav("/team");
 const teamId = (location.pathname.split("/")[2] || "").trim();
 const TYRES = [["soft", "Soft", "S"], ["medium", "Medium", "M"], ["hard", "Hard", "H"], ["inter", "Inter", "I"], ["wet", "Wet", "W"]];
-let team = null, live = null, dragging = {};
+let perf = null, team = null, live = null, dragging = {};
 
 function err(e) { const m = document.getElementById("msg"); m.hidden = false; m.textContent = e.message || e; }
 // The team's private link (?key=...) lets a friend outside the home network run this team; it's kept
@@ -62,6 +62,7 @@ function carHtml(r) {
     <div class="pwhead"><i class="helmet big" style="background:${r.helmet}"></i>
       <b class="code">${FZ.esc(r.code)}</b> <span class="muted">${FZ.esc(r.name)}</span>
       <span class="pwpos">P${r.pos}</span></div>
+    ${perf ? FZ.chips(perf.season_traits.drivers[(team.drivers.find(d => d.code === r.code) || {}).id], perf.traits.driver) : ""}
     <div class="muted" style="margin:4px 0 10px">${out ? (r.status === "finished" ? "Finished" : "Out: " + FZ.esc(r.dnf_reason || "retired"))
       : `Lap ${cur}/${live.laps} · ${FZ.gap(r, false)} · last ${FZ.lap(r.last_lap)}`}</div>
     ${kit.carrots ? `<label>Reindeer energy</label>
@@ -138,11 +139,13 @@ function connect() {
     return;
   }
   team = s.teams.find(t => t.id === teamId);
+  perf = s;
   if (!team) { document.getElementById("pick").hidden = false; err("No such team."); return; }
   document.getElementById("wall").hidden = false;
   document.title = `${team.name} pit wall · FormulaZero`;
   document.getElementById("tname").innerHTML = `<span style="border-left:8px solid ${team.primary};padding-left:10px">${FZ.esc(team.name)}</span>`;
-  document.getElementById("tsub").textContent = "Pit wall" + (team.owner ? ` · Team Principal ${team.owner}` : "");
+  document.getElementById("tsub").innerHTML = "Pit wall" + (team.owner ? ` · Team Principal ${FZ.esc(team.owner)}` : "")
+    + `<div style="margin-top:6px;display:flex;gap:8px;align-items:center">Car ${FZ.chips(s.season_traits.teams[teamId], s.traits.team)}</div>`;
   FZ.whoami.then(w => { if (!w.home && !teamKey) err("Watching only: open your team's private link to make calls."); });
   connect();
 })();

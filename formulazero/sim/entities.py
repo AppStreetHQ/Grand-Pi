@@ -219,7 +219,72 @@ def save_settings(**changes) -> dict:
     return data
 
 
+# Performance the web page can shuffle ("Randomise performance"): only ratings that really change a
+# race. Car braking and the driver's corner-type/braking ratings move a lap by hundredths at most,
+# so they keep their library values (and the page shows no chip for them).
+RANDOM_TEAM = ("power", "aero_efficiency", "downforce", "grip", "reliability")
+RANDOM_DRIVER = ("pace", "consistency", "overtaking", "defending", "composure", "pressure", "starts", "aggression")
+
+
+def season_ratings(season_id: str = "season-1") -> dict:
+    """The performance a season started with (shuffled on the web page), {} = the library's own."""
+    try:
+        data = json.loads((user_data_dir() / "seasons" / f"{season_id}.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    r = data.get("ratings") if isinstance(data, dict) else None
+    return r if isinstance(r, dict) else {}
+
+
+def with_ratings(lib: "Library", ratings: dict | None) -> "Library":
+    """lib with ratings {"teams": {id: {trait: value}}, "drivers": {...}} laid over it."""
+    if not ratings:
+        return lib
+    from dataclasses import replace
+    pick = lambda d, keys: {k: float(v) for k, v in (d or {}).items() if k in keys}
+    teams = {i: replace(t, **pick(ratings.get("teams", {}).get(i), RANDOM_TEAM)) for i, t in lib.teams.items()}
+    drivers = {i: replace(d, **pick(ratings.get("drivers", {}).get(i), RANDOM_DRIVER)) for i, d in lib.drivers.items()}
+    return Library(teams, drivers)
+
+
+def random_ratings(season: "Season", lib: "Library", rng=None) -> dict:
+    """Shuffle the field's performance: for each rating the same set of values as the library (so the
+    balance the sim was tuned on holds), dealt out so that every team and driver has clear strengths
+    AND clear weaknesses, and none is much better or worse than the rest overall."""
+    import random
+    rng = rng or random.Random()
+
+    def deal(ids, objs, keys, scored):
+        n = len(ids)
+        vals = {k: sorted(getattr(o, k) for o in objs) for k in keys}
+        perm = {k: rng.sample(range(n), n) for k in keys}          # perm[k][i] = rank index of entity i
+
+        def bad(i):
+            fr = [perm[k][i] / (n - 1) for k in scored]
+            mean = sum(fr) / len(fr)
+            return max(0.0, 0.7 - max(fr)) + max(0.0, min(fr) - 0.3) + max(0.0, abs(mean - 0.5) - 0.12)
+
+        for _ in range(20000):
+            worst = [i for i in range(n) if bad(i) > 1e-9]
+            if not worst:
+                break
+            i = rng.choice(worst)
+            j, k = rng.randrange(n), rng.choice(keys)
+            before = bad(i) + bad(j)
+            perm[k][i], perm[k][j] = perm[k][j], perm[k][i]
+            if bad(i) + bad(j) > before:                 # worse: swap back
+                perm[k][i], perm[k][j] = perm[k][j], perm[k][i]
+        return {ids[i]: {k: vals[k][perm[k][i]] for k in keys} for i in range(n)}
+
+    team_ids = [t for t, _ in season.lineup]
+    drv_ids = [d for _, ds in season.lineup for d in ds]
+    return dict(
+        teams=deal(team_ids, [lib.teams[t] for t in team_ids], RANDOM_TEAM, RANDOM_TEAM),
+        drivers=deal(drv_ids, [lib.drivers[d] for d in drv_ids], RANDOM_DRIVER,
+                     [k for k in RANDOM_DRIVER if k != "aggression"]))   # ambition is neither good nor bad
+
+
 def default_entries() -> list[Entry]:
-    lib = Library.load(data_dir() / "library")
+    lib = with_ratings(Library.load(data_dir() / "library"), season_ratings())
     season = Season.load(data_dir() / "seasons" / "season-1.json")
     return season.entries(lib)

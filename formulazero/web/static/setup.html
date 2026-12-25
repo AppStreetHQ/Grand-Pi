@@ -22,6 +22,7 @@
   </div>
 
   <div class="legend" id="legend"></div>
+  <div class="note" id="perfnote" hidden></div>
 
   <h2>Teams</h2>
   <div class="panel" style="padding:6px 6px 10px;overflow-x:auto">
@@ -47,6 +48,7 @@
   <div class="panel setup-bar">
     <div id="status" class="muted"></div>
     <div class="controls">
+      <button class="btn ghost" id="randomise" title="Every team and driver gets strengths and weaknesses">Randomise performance</button>
       <button class="btn ghost" id="reset">Reset to defaults</button>
       <button class="btn ghost" id="save">Save names</button>
       <button class="btn" id="start">Restart championship</button>
@@ -69,15 +71,15 @@ const shortOf = name => (name.trim().split(/\s+/)[0] || "").normalize("NFD").rep
 
 const WORD = ["", "very weak", "weak", "average", "strong", "very strong"];
 const RACY = ["", "settles for position", "cautious", "balanced", "ambitious", "goes for the win"];
-function chips(levels, traits) {
-  return `<div class="chips">${traits.map(t => {
-    const lv = levels[t.key], racy = t.key === "aggression";
-    return `<span class="chip ${racy ? "b" : "g"}${lv}" title="${FZ.esc(t.label)}: ${racy ? RACY[lv] : WORD[lv]} (${FZ.esc(t.about)})">${FZ.esc(t.label)}</span>`;
-  }).join("")}</div>`;
-}
+const chips = FZ.chips;
 
 function render(d) {
   data = d;
+  const pn = document.getElementById("perfnote");
+  pn.hidden = !(d.randomised || d.differs);
+  pn.innerHTML = (d.randomised ? "<b>Performance randomised.</b> " : "<b>Original performance.</b> ")
+    + (d.differs ? "These strengths take effect when you restart the championship; the season under way keeps the ones it started with."
+                 : "These are the strengths the season under way is using.");
   document.getElementById("cname").value = d.name;
   document.getElementById("cname").placeholder = d.default_name;
   document.getElementById("legend").innerHTML = `<span class="muted">Colours compare this season's field:</span>
@@ -165,8 +167,15 @@ document.getElementById("save").onclick = async () => {
   catch (e) { show(e.message, true); }
 };
 
+document.getElementById("randomise").onclick = async () => {
+  if (!window.confirm("Randomise every team's and driver's performance? Each gets strengths and weaknesses. "
+      + "It takes effect when the championship is restarted.")) return;
+  try { render(await FZ.post("/api/setup/randomise", {})); show("Performance randomised: restart the championship to race with it."); }
+  catch (e) { show(e.message, true); }
+};
+
 document.getElementById("reset").onclick = async () => {
-  if (!window.confirm("Put back all the original team and driver names?")) return;
+  if (!window.confirm("Put back all the original team and driver names and performance?")) return;
   try { render(await FZ.post("/api/setup/reset", {})); show("Back to the original names."); }
   catch (e) { show(e.message, true); }
 };
