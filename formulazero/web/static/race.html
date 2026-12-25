@@ -23,12 +23,14 @@
 
   <div class="form-row">
     <div><label for="laps">Laps</label><input id="laps" type="number" min="1" max="200" value="20"></div>
-    <div><label for="seed">Seed</label><input id="seed" type="number" min="1" placeholder="Random"></div>
+    <div><label for="seed">Seed or race code</label><input id="seed" inputmode="numeric" autocomplete="off" placeholder="Random">
+      <div class="note" id="codeinfo" style="margin-top:4px" hidden></div></div>
     <div><label for="grid">Grid</label>
       <select id="grid"><option value="quali">Qualifying (one-lap shootout)</option><option value="pace">By pace</option><option value="random">Random</option></select></div>
   </div>
   <button class="btn" id="go">Start race</button>
-  <div class="note">Use a seed from an earlier race to watch exactly the same race again.</div>
+  <div class="note">Paste a race code (shown on the results and live timing) to watch exactly the same race again:
+    it sets the venue, laps and grid too.</div>
   <div id="msg" class="msg" hidden></div>
 </main>
 <script>
@@ -55,6 +57,19 @@ function show(text, err) {
   const m = document.getElementById("msg");
   m.hidden = false; m.textContent = text; m.className = "msg" + (err ? " err" : "");
 }
+
+// A pasted 11-digit race code picks the venue, laps and grid; its circuit name is shown so a typo is obvious.
+document.getElementById("seed").oninput = async e => {
+  const v = e.target.value.replace(/\s+/g, ""), info = document.getElementById("codeinfo");
+  if (v.length !== 11 || !/^\d+$/.test(v)) { info.hidden = true; return; }
+  const r = await fetch(`/api/racecode?code=${v}`).then(r => r.json()).catch(() => ({ error: "Couldn't check the code." }));
+  info.hidden = false;
+  if (r.error) { info.innerHTML = `<span style="color:var(--red)">${FZ.esc(r.error)}</span>`; return; }
+  pick(r.track);
+  document.getElementById("laps").value = r.laps;
+  document.getElementById("grid").value = r.grid;
+  info.innerHTML = `<b>${FZ.esc(r.name)}</b> · ${r.laps} laps · ${{ quali: "qualifying", pace: "pace", random: "random" }[r.grid]} grid · seed ${r.seed}`;
+};
 
 document.getElementById("go").onclick = async () => {
   if (!chosen) return show("Pick a venue first.", true);

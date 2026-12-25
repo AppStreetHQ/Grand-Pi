@@ -452,7 +452,7 @@ class Hud:
         c.rect((12, 12, 24), (x0, y0, bw, bh), radius=2)
         c.rect(self.accent, (x0, y0, bw, bh), 1, radius=2)
         c.text("code", f"{race.track.name.upper()}  RESULT", (255, 255, 255), (x0 + 8, y0 + 5))
-        c.text("small", f"SEED {race.seed}", DIMC, (x0 + bw - 8, y0 + 5), right=True)
+        c.text("small", f"RACE {race.code}" if race.code else f"SEED {race.seed}", DIMC, (x0 + bw - 8, y0 + 5), right=True)
         res = race.results()
         for k, r in enumerate(res[:10]):
             y = y0 + 20 + k * 11

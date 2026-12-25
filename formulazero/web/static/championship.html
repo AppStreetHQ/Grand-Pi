@@ -99,7 +99,7 @@ function renderRound(n) {
   const res = rnd.result;
   box.hidden = false;
   document.getElementById("roundtitle").innerHTML =
-    `Round ${n}: ${FZ.esc(rnd.name)} <span class="muted" style="text-transform:none;letter-spacing:0">· ${res.laps} laps · seed <span class="mono">${res.seed}</span> · ${FZ.esc(res.at)}</span>`;
+    `Round ${n}: ${FZ.esc(rnd.name)} <span class="muted" style="text-transform:none;letter-spacing:0">· ${res.laps} laps · ${res.code ? `race <span class="mono">${res.code}</span>` : `seed <span class="mono">${res.seed}</span>`} · ${FZ.esc(res.at)}</span>`;
   document.getElementById("roundrows").innerHTML = res.results.map(r => {
     const d = drv[r.driver] || {}, t = team[r.team] || {};
     const out = r.status === "DNF";

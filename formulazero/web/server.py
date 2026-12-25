@@ -211,6 +211,13 @@ def make_handler(hub: Hub, public: bool = False):
             if not self._home() and path not in GUEST_GETS and not GUEST_GET_RE.fullmatch(path):
                 return self._refuse()
             try:
+                if path == "/api/racecode":             # home only: what a pasted code means
+                    from urllib.parse import parse_qs, urlsplit
+                    from ..sim import racecode
+                    try:
+                        return self._json(racecode.parse(parse_qs(urlsplit(self.path).query).get("code", [""])[0]))
+                    except ValueError as e:
+                        return self._json({"error": str(e)}, 400)
                 if path == "/api/whoami":
                     return self._json({"home": self._home()})
                 if path == "/api/teamkeys":             # home only (not in GUEST_GETS)
@@ -282,6 +289,13 @@ def make_handler(hub: Hub, public: bool = False):
             self._seen()
             body = self._body()
             if path == "/api/race":
+                seed_txt = str(body.get("seed") or "").strip()
+                from ..sim import racecode
+                if seed_txt and (racecode.is_code(seed_txt) or not seed_txt.isdigit()):
+                    try:                                         # a race code: it decides circuit, laps and grid
+                        body = dict(body, **racecode.parse(seed_txt))
+                    except ValueError as e:
+                        return self._json({"error": str(e)}, 400)
                 track = body.get("track")
                 if track not in list_tracks():
                     return self._json({"error": "unknown track"}, 400)

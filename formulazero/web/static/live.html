@@ -88,7 +88,7 @@ function render(s) {
   document.getElementById("title").textContent = s.track.name;
   document.title = `${s.track.name} · Live timing`;
   const what = mode.kind === "season" ? `${FZ.esc(mode.season)}, round ${mode.round} of ${mode.rounds}` : "One-off race";
-  document.getElementById("subtitle").innerHTML = `${what} · ${s.laps} laps · seed <span class="mono">${s.seed}</span>`;
+  document.getElementById("subtitle").innerHTML = `${what} · ${s.laps} laps · ${s.code ? `race <span class="mono">${s.code}</span>` : `seed <span class="mono">${s.seed}</span>`}`;
   document.getElementById("lap").textContent = s.phase === "grid" ? `0/${s.laps}` : `${s.lap}/${s.laps}`;
   const flag = document.getElementById("flag");
   FZ.trackFlag(flag, s, s.waiting ? "WAITING FOR THE START" : s.phase === "grid" ? "ON THE GRID" : s.phase === "standings" ? "STANDINGS ON SCREEN"

@@ -71,7 +71,7 @@ def snapshot(race: Race, phase: str, paused: bool = False, speed: float = 1.0, e
     snap = dict(
         track=dict(id=race.track.id, name=race.track.name,
                    safety=race.track.venue_text("SAFETY CAR").capitalize()),
-        lap=race.leader_lap(), laps=race.laps, t=round(race.t, 1), seed=race.seed,
+        lap=race.leader_lap(), laps=race.laps, t=round(race.t, 1), seed=race.seed, code=race.code, grid=race.grid_mode,
         phase=phase, paused=paused, speed=speed, flag=flag, yellow=bool(yellow), flag_label=label, fastest=fl, rows=rows, chart=race.lap_chart(),
         weather=dict(sky=race.sky, wet=round(race.wet, 2), outlook=race.outlook, night=race.night),
         events=[dict(t=e.t, kind=e.kind, text=e.text) for e in race.events[-12:]][::-1],

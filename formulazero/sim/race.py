@@ -404,6 +404,7 @@ class Race:
         profiles = {e.number: _profile(track, e.team.physics(), mass, e.driver.corner_skill,
                                        e.driver.brake_skill) for e in entries}
         self.quali: dict[int, float | None] | None = None   # flying lap per car, if qualified
+        self.grid_mode = grid if isinstance(grid, str) else "custom"
         if grid == "quali":
             from .quali import qualify
             order, self.quali = qualify(track, entries, seed)
@@ -1716,6 +1717,12 @@ class Race:
             if r["fastest"] and r["points"]:
                 r["points"] += FL_POINT
         return rows
+
+    @property
+    def code(self) -> str | None:
+        """The race code (one number: circuit, laps, grid, seed) that replays this race; racecode.py."""
+        from .racecode import make
+        return make(self.track.id, self.laps, self.seed, self.grid_mode)
 
     def lap_chart(self) -> dict:
         """Position at the end of every lap, by driver code (the order cars crossed the line on that

@@ -214,7 +214,7 @@ class Display:
     def new_race(self, seed: int | None):
         self.race = Race(self.track, self.entries, laps=self.laps, seed=seed, grid=self.grid)
         self.seed = self.race.seed
-        print(f"{self.track.name}: {self.race.laps} laps, seed {self.seed}", flush=True)
+        print(f"{self.track.name}: {self.race.laps} laps, seed {self.seed}, race code {self.race.code}", flush=True)
         self.hud = Hud(self.race, self.round_no, self.champ.total if self.champ else 1)
         self.layers = {}
         self.hud_at = -1.0

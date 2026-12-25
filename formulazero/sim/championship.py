@@ -169,7 +169,7 @@ class Championship:
                              best_lap=r["best_lap"], dnf_reason=r["dnf_reason"]))
         rec = dict(round=round_no or self.done + 1, track=race.track.id, name=race.track.name,
                    laps=race.laps, seed=race.seed, at=time.strftime("%Y-%m-%d %H:%M"), results=rows,
-                   chart=race.lap_chart())
+                   chart=race.lap_chart(), grid=race.grid_mode, code=race.code)
         if round_no is not None and round_no <= self.done:
             self.rounds[round_no - 1] = rec
         else:
