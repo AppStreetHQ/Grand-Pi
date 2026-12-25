@@ -304,8 +304,8 @@ class Display:
     def sound_phase(self) -> str:
         """For the grandstand sound: g (on the grid), l (red lights: revs up), r (racing), e (race over:
         fade out), q (quiet)."""
-        if self.standings_at is not None or (self.skipping and not self.race.finished):
-            return "q"
+        if self.standings_at is not None or (self.skipping and not self.race.finished) or self.waiting:
+            return "q"                          # held on the grid: engines off until Start race fires them up
         if self.race.finished:
             return "e"                          # the cars stop moving: fade the sound away
         if self.phase_t < PRE_GRID_S:
