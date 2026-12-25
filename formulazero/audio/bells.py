@@ -19,7 +19,7 @@ from .engine import DIST_EXP, NEAR_M, RATE, SEAT_H
 SLEIGH_GAIN = 1.3               # one sleigh's bells at the seat's distance from a passing car: the lead sound
 BRIGHT_M = 220.0                # far bells are duller: the bright set is heard mostly within about this distance
 SLEIGH_RATE = (1.0, 11.0)       # jingles per second: standing still / flat out (scaled by speed)
-HOOF_GAIN = 0.34                # one team's hooves at the seat's distance: texture, well under the bells
+HOOF_GAIN = 0.6                 # one team's hooves at the seat's distance: texture, well under the bells
 HOOF_NEAR_M = 70.0              # hooves fade faster with distance than bells (x 1 / (1 + r / this))
 HOOF_HEARD_M = 300.0            # ...and beyond this are lost in the snow
 HOOF_JITTER_S = 0.045            # each hoof fall lands up to this early or late (no two strides alike)
