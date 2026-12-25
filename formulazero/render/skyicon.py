@@ -43,11 +43,14 @@ def draw(c, outlook: str, x: float, y: float, ground, night: bool = False):
         _sun(c, x + 8.7, y + 3.7, 2.0, ground, night)
         _cloud(c, x, y + 3.2, WHITE_CLOUD, edge=ground)
     elif outlook == "snow":
-        _cloud(c, x + 1, y - 0.6, (186, 194, 214))
-        for fx, fy in ((3.4, 8.2), (6.6, 9.0), (9.8, 8.2)):      # three flakes: a six-pointed star each
-            for a in (0.0, math.pi / 3, 2 * math.pi / 3):
-                dx, dy = math.cos(a) * 1.15, math.sin(a) * 1.15
-                c.line(FLAKES, (x + fx - dx, y + fy - dy), (x + fx + dx, y + fy + dy), 0.9)
+        cx, cy, r = x + 6.5, y + 5, 4.4                             # one big snowflake (Nige)
+        for i in range(6):
+            a = i * math.pi / 3 + math.pi / 2
+            ex, ey = cx + math.cos(a) * r, cy + math.sin(a) * r
+            c.line(FLAKES, (cx, cy), (ex, ey), 1.0)
+            bx, by = cx + math.cos(a) * r * 0.58, cy + math.sin(a) * r * 0.58   # a little V on each arm
+            for s in (-0.75, 0.75):
+                c.line(FLAKES, (bx, by), (bx + math.cos(a + s) * 1.5, by + math.sin(a + s) * 1.5), 0.8)
     elif outlook == "close":
         _cloud(c, x + 1, y + 1.7, DARK_CLOUD)
     else:
