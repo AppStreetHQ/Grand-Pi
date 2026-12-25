@@ -35,5 +35,31 @@ class RadioRetirementTests(unittest.TestCase):
                 self.assertTrue(any("TURN" in s for s in said), said)
 
 
+class CupOfTeaTests(unittest.TestCase):
+    def test_cup_of_tea_once_a_race(self):
+        """A car its Team Principal runs with no stop planned and worn tyres asks when it's
+        stopping, the pit wall is still deciding, and the driver offers them a cup of tea (Nige).
+        Once per race, however many cars qualify."""
+        race = Race(load_track("neon-strip"), default_entries(), laps=20, seed=3)
+        radio = Radio(race)
+        while race.t < 30.0:
+            race.step()
+        for c in race.cars[:4]:
+            c.managed, c.tyre = True, 0.85
+        heard, now = [], 0.0
+        for _ in range(1500):
+            race.step()
+            now += 0.1
+            msg = radio.update(now)
+            if msg and (not heard or heard[-1] != msg):
+                heard.append(msg)
+        tea = [m for m in heard if m[2] in ("WHEN AM I STOPPING?", "WE'RE STILL DECIDING",
+                                            "HAVE A CUP OF TEA WHILE YOU'RE AT IT!")]
+        self.assertEqual([m[2] for m in tea], ["WHEN AM I STOPPING?", "WE'RE STILL DECIDING",
+                                               "HAVE A CUP OF TEA WHILE YOU'RE AT IT!"], heard)
+        self.assertEqual(len({m[0] for m in tea}), 1)
+        self.assertEqual([m[3] for m in tea], [False, True, False])     # driver, pit wall, driver
+
+
 if __name__ == "__main__":
     unittest.main()

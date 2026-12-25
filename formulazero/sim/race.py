@@ -350,11 +350,18 @@ class CarState:
     stop_laps: list = field(default_factory=list)   # (lap, compound fitted) of each stop made
     tyre_call: bool = False        # next_compound was picked by them (the strategists leave it alone)
     pit_now: bool = False          # this stop was the Team Principal's Pit now (radio: BOX! BOX! BOX!)
+    managed: bool = False          # the Team Principal runs its stops (plan_lap None = no stop planned)
     rain_hold: int | None = None   # lap its pit wall started holding a dry stop for the rain forecast
 
     @property
     def in_pit(self) -> bool:
         return self.pit_until is not None
+
+    @property
+    def team_decides(self) -> bool:
+        """Are the team's strategists calling this car's tyre stops? (Not once its Team Principal
+        has set a lap or called it in, until they tick Team decides again; rain calls stay the team's.)"""
+        return self.plan_lap is None and not self.managed
     finish_time: float | None = None
     dnf_reason: str = ""
     lateral: float = 0.0           # for the renderer: -1..1 across the track
@@ -528,6 +535,7 @@ class Race:
                 c.tyre_call = True         # stands until the stop, or until the weather turns
         if plan_lap != "keep":
             c.plan_lap = None if plan_lap is None else max(1, min(self.laps - 1, int(plan_lap)))
+            c.managed = plan_lap is not None
         if pit_now is True and not c.pit_due and not c.in_pit:
             c.pit_due, c.pit_for, c.pit_now = True, "tyres", True
             self.emit("box", f"{c.entry.team.short.upper()} PIT WALL: {c.code} BOX, BOX THIS LAP", (c.number,))
@@ -1310,6 +1318,8 @@ class Race:
         if nose:
             c.wing = 0.0
         c.tyre, c.tyre_laps, c.stuck_said, c.warm = 0.0, 0, False, 0.0
+        if c.pit_now or (c.plan_lap is not None and c.plan_lap <= c.laps + 2):
+            c.managed = True                          # their stop: the car stays theirs, no stop planned
         c.pit_due, c.pit_now, c.pits = False, False, c.pits + 1
         c.compound, c.tyre_call = c.next_compound, False
         c.stop_laps.append((c.laps + 1, c.compound))   # (in at the end of the lap it is on)
@@ -1332,12 +1342,12 @@ class Race:
             c.pit_due, c.pit_for = True, "tyres"         # the Team Principal's planned stop: in now
         if not c.pit_due and self._weather_on(c):
             self._weather_call(c)                        # last look at the sky: straight in, if it's worth it
-        if c.pit_due and c.pit_for == "tyres" and not c.pit_now and c.plan_lap is None \
+        if c.pit_due and c.pit_for == "tyres" and not c.pit_now and c.team_decides \
                 and not self._weather_on(c) and self._rain_hold(c):
             c.pit_due = False                            # called in before the forecast turned: stay out
             return False
         if not c.pit_due:
-            if not (self.control.neutralised and c.plan_lap is None and not self._weather_on(c)
+            if not (self.control.neutralised and c.team_decides and not self._weather_on(c)
                     and self._wants_tyres(c, entry=True)):
                 return False
             c.pit_for = "tyres"
@@ -1591,7 +1601,7 @@ class Race:
             c.next_compound = fit                        # (what a new nose comes with, too)
         elif (c.next_compound in SLICKS) != (fit in SLICKS):
             return                                       # the Team Principal wants other tyres: theirs to call
-        if c.pit_due or c.plan_lap is not None:
+        if c.pit_due or not c.team_decides:
             return
         if later - now < 0.5 * pit_margin(team):
             return
@@ -1631,7 +1641,7 @@ class Race:
             c.finish_time = tc
             return
         c.tyre_laps += 1
-        if not c.in_pit and not c.pit_due and c.plan_lap is None and not self._weather_on(c):
+        if not c.in_pit and not c.pit_due and c.team_decides and not self._weather_on(c):
             self._wants_tyres(c)                     # the pit wall's call: box next time by (see _pit_entry)
         if c is leader:
             self.control.leader_line()

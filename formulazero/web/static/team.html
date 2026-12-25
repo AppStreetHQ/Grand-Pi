@@ -53,7 +53,7 @@ function carHtml(r) {
   const kit = { tyres: (live.track && live.track.tyres) || "Tyres", car: (live.track && live.track.car) || "car",
                 carrots: !!(live.track && live.track.carrots) };   // a venue's own words; carrot stops (no tyre choice)
   const cur = Math.min(r.laps + 1, live.laps);
-  const plan = r.plan_lap;
+  const plan = r.plan_lap, auto = plan == null && !r.managed;   // managed: theirs, no stop planned yet
   const lo = Math.min(r.laps + 1, live.laps - 1), hi = live.laps - 1;
   const wear = Math.round(r.tyre.wear * 100);
   const wcol = wear < 60 ? "var(--green)" : wear < 90 ? "#e9cf4c" : wear < 105 ? "#f2902e" : "var(--red)";
@@ -79,9 +79,9 @@ function carHtml(r) {
     <div class="toggle">${TYRES.map(([k, n]) => `<button data-tyre="${k}" class="${r.tyre.next === k ? "on" : ""}" ${out ? "disabled" : ""}>${n}</button>`).join("")}</div>`}
     <label style="margin-top:12px">${kit.carrots ? "Next carrot stop" : "Next stop"}</label>
     <div class="pwplan">
-      <label class="chk"><input type="checkbox" class="auto" ${plan == null ? "checked" : ""} ${out ? "disabled" : ""}> Team decides</label>
-      <input type="range" class="plan" min="${lo}" max="${hi}" value="${plan ?? Math.min(hi, Math.max(lo, Math.round(live.laps / 2)))}" ${plan == null || out ? "disabled" : ""}>
-      <span class="mono planlab">${plan == null ? "—" : "lap " + plan}</span>
+      <label class="chk"><input type="checkbox" class="auto" ${auto ? "checked" : ""} ${out ? "disabled" : ""}> Team decides</label>
+      <input type="range" class="plan" min="${lo}" max="${hi}" value="${plan ?? Math.min(hi, Math.max(lo, Math.round(live.laps / 2)))}" ${auto || out ? "disabled" : ""}>
+      <span class="mono planlab">${auto ? "—" : plan == null ? "no stop planned" : "lap " + plan}</span>
     </div>
     <button class="btn pitnow ${r.boxing ? "boxing" : ""}" ${out || r.pit ? "disabled" : ""}>${r.pit ? "IN THE PITS" : r.boxing ? "BOXING THIS LAP · cancel" : "PIT NOW"}</button>
   </div>`;

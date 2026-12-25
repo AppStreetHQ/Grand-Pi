@@ -128,3 +128,23 @@ def test_team_principal_strategy():
     race.run()
     assert c.stop_laps and c.stop_laps[0] == (3, "soft") and c.plan_lap is None
     assert race.car(2).stop_laps and race.car(2).stop_laps[0][0] == 1
+    assert c.managed and race.car(2).managed and not race.car(3).managed
+
+
+def test_manual_stop_keeps_the_car_with_the_team_principal():
+    """After their own stop the car stays theirs (no stop planned): the strategists make no more
+    stops until Team decides is ticked again (Nige: it seemed to go back to Team decides)."""
+    from formulazero.sim.entities import default_entries
+    from formulazero.sim.race import Race
+    from formulazero.sim.track import load_track
+    race = Race(load_track("neon-strip"), default_entries(), laps=40, seed=4)
+    race.run(until=10)
+    for c in race.cars:
+        race.set_strategy(c.number, pit_now=True)
+    race.run()
+    assert all(c.managed and c.plan_lap is None for c in race.cars if c.stop_laps)
+    assert not [e for e in race.events if e.kind == "box" and " CALL " in e.text]   # no team calls
+    race = Race(load_track("neon-strip"), default_entries(), laps=40, seed=4)
+    race.set_strategy(1, plan_lap=2)
+    race.set_strategy(1, plan_lap=None)            # ticked Team decides again
+    assert race.car(1).team_decides

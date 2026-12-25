@@ -51,7 +51,7 @@ def snapshot(race: Race, phase: str, paused: bool = False, speed: float = 1.0, e
             damaged=r["damaged"], team_id=c.entry.team.id,
             tyre=dict(compound=c.compound, next=c.next_compound, wear=round(c.tyre, 3), laps=c.tyre_laps,
                       **({"carrots": True} if race.track.carrots else {})),
-            stops=[dict(lap=l, compound=k) for l, k in c.stop_laps], plan_lap=c.plan_lap,
+            stops=[dict(lap=l, compound=k) for l, k in c.stop_laps], plan_lap=c.plan_lap, managed=c.managed,
             boxing=bool(c.pit_due and not c.in_pit),
             points=0))
     if race.finished:

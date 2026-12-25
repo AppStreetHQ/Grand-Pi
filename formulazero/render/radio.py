@@ -60,12 +60,18 @@ LINES = {
     "crash": ["SORRY GUYS. I'M IN THE WALL {G}", "I LOST IT {G}. I'M OUT, SORRY"],
     "failure": ["I'VE LOST POWER! STOPPING {G}", "ENGINE'S GONE. I'M STOPPING {G}",
                 "NO DRIVE! PULLING OVER {G}"],
+    # Nige's favourite: once a race, a car its Team Principal runs with no stop planned, tyres going
+    "when": ["WHEN AM I STOPPING?"],
+    "deciding": ["WE'RE STILL DECIDING"],
+    "tea": ["HAVE A CUP OF TEA WHILE YOU'RE AT IT!"],
     "win": ["GET IN THERE! WHAT A RACE!", "YES! YES! WE DID IT!", "THANK YOU EVERYONE, WHAT A CAR!"],
 }
 URGENT = {"hit", "wing", "floor", "box", "boxnow", "boxtyres", "boxwets", "boxslicks", "rain", "stuck", "stucksorry", "crash", "failure", "win", "teammate", "teamorder", "lastlap",
-          "sc", "manage"}
+          "sc", "manage", "when", "deciding", "tea"}
 BOX = {"box", "boxnow", "boxtyres", "boxwets", "boxslicks"}    # calls that stand until the car is in
-TEAM = BOX | {"stucksorry", "teamorder", "push", "defend", "fastest", "lastlap", "sc", "manage"}   # pit wall speaking
+TEAM = BOX | {"stucksorry", "teamorder", "push", "defend", "fastest", "lastlap", "sc", "manage", "deciding"}   # pit wall speaking
+TEA = {"when": "deciding", "deciding": "tea"}             # each line of the exchange brings the next
+TEA_WORN = 0.8            # tyre wear from which the driver asks
 PUSH_GAIN_S = 0.3         # catching: the gap to the car ahead shrank by this much...
 PUSH_OVER_S = 20.0        # ...over this many race seconds
 DEFEND_S = 15.0           # race seconds with a car under DEFEND_GAP_S behind before warning
@@ -84,6 +90,7 @@ class Radio:
         self.held_since: dict[int, tuple] = {}  # number -> (car ahead number, race t)
         self.tyre_moans = 0
         self.wet_moans = 0
+        self.tea = False                      # the cup-of-tea exchange has had its one airing
         self.airing: tuple | None = None      # (kind, car, other) behind self.current
         self.gaps: list[tuple] = []           # (race t, {number: (car ahead number, interval)})
         self.follow: dict[int, object] = {}   # asker number -> team-mate told to let them by
@@ -177,6 +184,10 @@ class Radio:
             else:
                 self.held_since.pop(c.number, None)
             self._pressed(c, t)
+            if not self.tea and getattr(c, "managed", False) and c.plan_lap is None and not c.pit_due \
+                    and c.tyre >= TEA_WORN and c.laps + 3 < race.laps and self.rng.random() < 0.003:
+                self.tea = True
+                self._add("when", c, every_s=0)
             if getattr(c, "tyre", 0.0) >= TYRES_WORN and c.behind_t < 0.8 and self.tyre_moans < 3 \
                     and self.rng.random() < 0.0015:
                 self.tyre_moans += 1
@@ -230,6 +241,8 @@ class Radio:
             return car.status == RUNNING and car.compound in SLICKS and not car.in_pit
         if kind in BOX:     # the call stands until the car comes in
             return car.status == RUNNING and car.pit_due and not car.in_pit
+        if kind == "when":
+            return car.status == RUNNING and car.plan_lap is None and not car.pit_due and not car.in_pit
         if kind not in ("teammate", "held"):
             return True
         ah = car.ahead
@@ -267,6 +280,8 @@ class Radio:
                 if kind == "teammate" and car.number in self.follow:
                     mate = self.follow.pop(car.number)   # the pit wall answers the request next
                     self.queue.insert(0, (race.t, "teamorder", mate, car, ""))
+                if kind in TEA:
+                    self.queue.insert(0, (race.t, TEA[kind], car, None, ""))
                 self.shown_at = now_real
         if self.current and now_real - self.shown_at > RADIO_MAX_S:
             self.current = self.airing = None
