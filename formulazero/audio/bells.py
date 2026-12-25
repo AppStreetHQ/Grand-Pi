@@ -15,10 +15,10 @@ import numpy as np
 
 from .engine import DIST_EXP, NEAR_M, RATE, SEAT_H
 
-SLEIGH_GAIN = 0.32              # one sleigh's bells at the seat's distance from a passing car
-SLEIGH_HEARD_M = 180.0          # sleigh bells further away than this are lost under the engines
+SLEIGH_GAIN = 0.75              # one sleigh's bells at the seat's distance from a passing car
+SLEIGH_HEARD_M = 260.0          # sleigh bells further away than this are lost under the hooves
 SLEIGH_RATE = (1.0, 16.0)       # jingles per second: standing still / flat out (scaled by speed)
-HOOF_GAIN = 0.9                 # one team's hooves at the seat's distance from a passing sleigh
+HOOF_GAIN = 0.7                 # one team's hooves at the seat's distance from a passing sleigh
 HOOF_HEARD_M = 420.0            # hooves further away than this are lost in the snow
 STRIDE_HZ = (1.6, 4.2)          # gallop strides per second, from a canter to flat out (v / 80 m/s)
 GALLOP = (0.0, 0.14, 0.33, 0.47)  # the four hoof falls of a stride, as fractions of it
