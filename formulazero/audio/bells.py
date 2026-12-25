@@ -1,12 +1,12 @@
-"""The Christmas sleigh round (North Pole GP) sounds: no engines, but each sleigh's reindeer
-galloping through the snow (a soft, irregular four-beat gallop whose pace follows the sleigh's
-speed, well under the bells: Nige found a regular one an uncomfortable beat) and its sleigh bells
-jingling, faster the faster it goes, the lead sound, heard all the way round the lap (Nige: jingle bells on the sleighs, no
-crowd bells; then "galloping sounds too").
+"""The Christmas sleigh round (North Pole GP): each sleigh's bells jingling, faster the faster it
+goes, the lead sound, heard all the way round the lap (Nige: jingle bells on the sleighs, no crowd
+bells). Under them the reindeer's hooves are a low rumble: the Moon buggies' ground rumble, voiced
+for hooves in snow (engine.py kind "hooves"; Nige: a gallop was an uncomfortable beat, soft hoof
+hits were crackle, "we need a low rumble" like the moon buggies).
 
 Only venues whose cars are sleighs (track.json render.cars = "sleigh") send sleigh rows (kind
-"sleigh"), so every other round sounds exactly as before. Cheap for the Pi: every hoof thud and
-bell is a pre-made sound overlap-added where it falls (a few dozen small adds per chunk).
+"sleigh"), so every other round sounds exactly as before. Cheap for the Pi: every bell is a
+pre-made sound overlap-added where it falls.
 """
 from __future__ import annotations
 
@@ -19,27 +19,6 @@ from .engine import DIST_EXP, NEAR_M, RATE, SEAT_H
 SLEIGH_GAIN = 1.3               # one sleigh's bells at the seat's distance from a passing car: the lead sound
 BRIGHT_M = 220.0                # far bells are duller: the bright set is heard mostly within about this distance
 SLEIGH_RATE = (1.0, 16.0)       # jingles per second: standing still / flat out (scaled by speed)
-HOOF_GAIN = 0.26                # one team's hooves at the seat's distance: texture, well under the bells
-HOOF_NEAR_M = 70.0              # hooves fade faster with distance than bells (x 1 / (1 + r / this))
-HOOF_HEARD_M = 300.0            # ...and beyond this are lost in the snow
-HOOF_JITTER_S = 0.03            # each hoof fall lands up to this early or late (no two strides alike)
-HOOF_SKIP = 0.25                # ...and this share of them aren't heard at all (soft snow)
-STRIDE_HZ = (1.6, 4.2)          # gallop strides per second, from a canter to flat out (v / 80 m/s)
-STRIDE_SPREAD = 0.14            # each team's own stride rate, up to this much either side (no lock-step)
-GALLOP = (0.0, 0.14, 0.33, 0.47)  # the four hoof falls of a stride, as fractions of it
-
-def _thud(rng, pitch: float) -> np.ndarray:
-    """A hoof in packed snow: a soft low thump with a crunch of snow on top, no ring."""
-    n = int(0.14 * RATE)
-    t = np.arange(n) / RATE
-    f = 80.0 * pitch
-    body = np.sin(2 * np.pi * f * t * (1 - 0.3 * t / t[-1])) * np.exp(-t / 0.045)
-    noise = rng.standard_normal(n)
-    crunch = np.convolve(noise, np.ones(10) / 10, mode="same") * np.exp(-t / 0.03)
-    sig = body + 0.45 * crunch
-    sig *= np.minimum(1.0, t / 0.008)                  # a soft landing, no click
-    return (sig / np.abs(sig).max()).astype(np.float32)
-
 
 def _dull(sig: np.ndarray) -> np.ndarray:
     """A bell heard from across the circuit: its brightest partials lost to the air."""
@@ -77,9 +56,7 @@ class Bells:
         self.sounds = {
             "sleigh": [_jingle(r, p, 3) for p in (0.95, 1.0, 1.05, 1.1)],
             "far": [_dull(j) for j in [_jingle(r, p, 3) for p in (0.95, 1.0, 1.05, 1.1)]],
-            "hoof": [_thud(r, p) for p in (0.8, 0.9, 1.0, 1.1, 1.25)],
         }
-        self.stride: dict[str, float] = {}           # each team's place in its stride (0..1)
         self.tail = np.zeros((2, int(0.5 * RATE)), dtype=np.float32)
 
     def render(self, sleighs, n: int) -> np.ndarray | None:
@@ -90,28 +67,11 @@ class Bells:
         out[:, : self.tail.shape[1]] += self.tail
         rng = self.rng
         dt = n / RATE
-        stride = {}
         for key, _kind, _team, lx, ly, vx, vy in sleighs:
             r = math.sqrt(lx * lx + ly * ly + SEAT_H * SEAT_H)
             v = math.hypot(vx, vy)
             pan = 0.5 + 0.46 * max(-1.0, min(1.0, lx / r))
             near = 1.0 / (1.0 + r / NEAR_M) ** DIST_EXP          # the same distance law as the cars' engines
-            seed = sum(map(ord, key))
-            ph = stride[key] = self.stride.get(key, rng.random())
-            if v > 2.0:                                  # the gallop: four hoof falls a stride
-                hz = STRIDE_HZ[0] + (STRIDE_HZ[1] - STRIDE_HZ[0]) * min(1.0, v / 80.0)
-                hz *= 1.0 + STRIDE_SPREAD * ((seed * 37 % 101) / 50.0 - 1.0)
-                stride[key] = (ph + hz * dt) % 1.0
-                if r < HOOF_HEARD_M:
-                    g = (HOOF_GAIN * near / (1.0 + r / HOOF_NEAR_M) * (1.0 - r / HOOF_HEARD_M)
-                         * min(1.0, v / 20.0))
-                    hooves = self.sounds["hoof"]
-                    for k, off in enumerate(GALLOP):
-                        x = (off - ph) % 1.0 / hz        # seconds from now
-                        if x < dt and rng.random() > HOOF_SKIP:
-                            at = int(min(dt, max(0.0, x + rng.uniform(-HOOF_JITTER_S, HOOF_JITTER_S))) * RATE)
-                            h = hooves[(seed + k) % len(hooves)]
-                            self._add(out, h, min(at, n - 1), g * rng.uniform(0.5, 1.0), pan)
             # the bells: heard all the way round, like the engines elsewhere, duller when far
             rate = SLEIGH_RATE[0] + (SLEIGH_RATE[1] - SLEIGH_RATE[0]) * min(1.0, v / 80.0)
             g = SLEIGH_GAIN * near
@@ -119,7 +79,6 @@ class Bells:
             for _ in range(rng.poisson(rate * dt)):
                 bank = self.sounds["sleigh" if rng.random() < bright else "far"]
                 self._add(out, bank[rng.integers(len(bank))], int(rng.uniform(0, n)), g * rng.uniform(0.5, 1.0), pan)
-        self.stride = stride
         self.tail = out[:, n:].copy()
         return out[:, :n]
 

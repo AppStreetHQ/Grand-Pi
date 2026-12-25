@@ -89,10 +89,13 @@ KINDS = {
     # the Moon buggies: no air, so nothing airborne. What a spectator feels is the ground: a low,
     # muffled rumble of six wheels through the regolith and the stand, as a buggy goes by (Nige)
     "buggy": dict(redline=0, idle=0, gears=[], formant=(70, 140, 260), rasp=0.55, gain=0.9),
+    # the North Pole sleighs' reindeer: the same ground rumble, a little lower and softer, as of
+    # hooves drumming through packed snow (Nige: like the moon buggies)
+    "hooves": dict(redline=0, idle=0, gears=[], formant=(60, 125, 240), rasp=0.4, gain=0.75),
     # ...and the spectator dome's own air plant: a faint, steady hum
     "dome": dict(redline=0, idle=0, gears=[], formant=(55, 110, 180), rasp=0.25, gain=0.07),
 }
-GROUND_KINDS = ("buggy", "dome")     # felt, not heard through air: no Doppler, no crackle
+GROUND_KINDS = ("buggy", "dome", "hooves")     # felt, not heard through air: no Doppler, no crackle
 GROUND_NEAR_M = 60.0                 # ground-borne rumble fades faster with distance: x 1 / (1 + r / this) ** 0.8
 _K = np.arange(TABLE // 2 + 1, dtype=np.float32)
 # the exhaust's puffs through one engine cycle (six firings), looked up by table index: cos^8
@@ -102,6 +105,12 @@ _PUFF = (np.cos(np.arange(TABLE, dtype=np.float64) * (np.pi * 6.0 / TABLE)) ** 8
 def _harmonic_weights(kind: str) -> np.ndarray:
     """Base loudness of each harmonic of the engine cycle (index k = k-th harmonic)."""
     w = np.zeros(_K.size, dtype=np.float32)
+    if kind == "hooves":             # the buggy's rumble, with a touch more just above it for small speakers
+        w = _harmonic_weights("buggy")
+        w[12] = 0.6
+        w[15] = 0.3
+        w[18] = 0.15
+        return w
     if kind == "buggy":              # wheels and suspension thumping: low orders only
         w[1:25] = 0.05
         for h, a in ((2, 0.3), (3, 0.6), (6, 1.0), (9, 0.4), (12, 0.2)):
@@ -137,7 +146,7 @@ class Voice:
         self.formants = [f * (1.0 + (j - 1.0) * tim) for f, j in zip(sp["formant"], jit)]
         self.rasp = sp["rasp"] * _spread(rng.uniform(0.5, 1.7), "team_timbre")
         self.base = _BASE[self.kind].copy()
-        if self.kind != "buggy":
+        if self.kind not in ("buggy", "hooves"):
             k = _K
             half, uneven, tilt = rng.uniform(0.4, 2.2), rng.uniform(0.3, 2.5), rng.uniform(-0.35, 0.35)
             # (at 0: the plain engine of _harmonic_weights: half orders 0.3, the rest 0.1 of the firing orders)
@@ -176,6 +185,8 @@ class Voice:
         """Engine speed for this road speed (m/s) and acceleration, shifting gears as needed."""
         sp = self.spec
         self.t += dt
+        if self.kind == "hooves":
+            return 450.0 + v * 26.0              # (its main thump ~ rpm / 20: ~ 90 Hz at full gallop)
         if self.kind == "buggy":
             return 500.0 + v * 30.0              # wheel 'rpm': its main thump is rpm / 20 (~115 Hz flat out)
         if self.kind == "dome":
@@ -233,7 +244,7 @@ class Voice:
         g = sp["gain"] * fade / (1.0 + r / NEAR_M) ** DIST_EXP
         if ground:
             g /= (1.0 + r / GROUND_NEAR_M) ** 0.8
-            if self.kind == "buggy":
+            if self.kind in ("buggy", "hooves"):
                 g *= min(1.0, v / 45.0) ** 1.3             # a standing buggy makes no rumble; a fast one most
         g *= (OFF_GAIN + (1 - OFF_GAIN) * thr) * (1.0 + 0.4 * self.blip) * (1.0 - SHIFT_CUT * self.cut) * (1.0 + self.rough_g)
         if sp["redline"]:
@@ -399,9 +410,9 @@ class Grandstand:
         if stops:
             cars = [c for c in cars if len(c) != 8]
         stops = self._smooth(stops, dt)
-        sleighs = [c for c in cars if c[1] == "sleigh"]          # (no engine: bells.py's hooves and bells)
-        if sleighs:
-            cars = [c for c in cars if c[1] != "sleigh"]
+        sleighs = [c for c in cars if c[1] == "sleigh"]          # no engine: bells (bells.py) and hooves:
+        if sleighs:                                              # a ground rumble like the Moon buggies'
+            cars = [c[:1] + ("hooves",) + c[2:] if c[1] == "sleigh" else c for c in cars]
         if self.pool is not None and self.pool.alive():
             mine = self.pool.send(cars if phase != "q" else [], phase, dt)   # the workers start on theirs...
             parts = [self.bank.render(mine, phase, dt)]                       # ...while this one does its own
