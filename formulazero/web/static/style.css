@@ -176,3 +176,18 @@ label.chk input { width: auto; }
 .energy i { display: block; height: 100%; background: #f28c28; }
 td .code ~ .energy { margin-left: 6px; }
 .spechead { grid-column: 1 / -1; margin-top: 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .1em; color: var(--dim); font-weight: 700; }
+
+/* championship standings, as the TV shows them between rounds and at the season's end */
+.standhead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap;
+             border-top: 2px solid var(--accent); padding: 10px 4px 6px; }
+.standcols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+@media (max-width: 760px) { .standcols { grid-template-columns: 1fr; } }
+.standcols h3 { color: var(--accent); margin: 8px 0 4px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; }
+table.stand { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.stand td { padding: 3px 5px; }
+table.stand tr:nth-child(even) { background: rgba(255,255,255,.04); }
+table.stand .mv { width: 12px; font-size: 9px; } table.stand .up { color: var(--green); } table.stand .down { color: #ff5050; }
+table.stand .gain { color: var(--green); } table.stand .pts { color: #ffdc00; font-weight: 800; width: 40px; }
+table.stand tr.gold td, .standfoot .gold { color: #ffc83c; }
+.tbar { display: inline-block; width: 3px; height: 12px; margin-right: 6px; vertical-align: -1px; }
+.standfoot { margin-top: 14px; line-height: 1.7; }

@@ -41,7 +41,8 @@
       <button class="btn ghost" id="skipbtn" title="Race the rest flat out and go straight to the result (it still counts)">Skip to result ⏭</button>
     </div>
   </div>
-  <div class="grid2 live">
+  <div id="stand" class="panel" hidden style="margin-bottom:14px"></div>
+  <div class="grid2 live" id="racebox">
     <div class="panel" style="padding:6px 6px 10px">
       <table>
         <thead><tr>
@@ -85,7 +86,7 @@ function render(s) {
   const mode = s.mode || {};
   const again = s.phase === "finished" && mode.kind !== "season";
   document.getElementById("againsame").hidden = document.getElementById("againnew").hidden = !again;
-  document.getElementById("title").textContent = s.track.name;
+  document.getElementById("title").textContent = s.idle && s.standings ? `${s.standings.season}: final standings` : s.track.name;
   document.title = `${s.track.name} · Live timing`;
   const what = mode.kind === "season" ? `${FZ.esc(mode.season)}, round ${mode.round} of ${mode.rounds}` : "One-off race";
   document.getElementById("subtitle").innerHTML = `${what} · ${s.laps} laps · ${s.code ? `race <span class="mono">${s.code}</span>` : `seed <span class="mono">${s.seed}</span>`}`;
@@ -98,6 +99,12 @@ function render(s) {
   document.getElementById("speed").textContent = `x${s.speed}`;
   document.getElementById("clock").textContent = s.phase === "grid" ? "" : FZ.clock(s.t);
 
+  const stand = document.getElementById("stand");
+  stand.hidden = !s.standings;
+  if (s.standings) stand.innerHTML = FZ.standings(s.standings);
+  document.getElementById("racebox").hidden = !!s.idle;    // the final standings: no race behind them
+  for (const el of document.querySelectorAll(".controls, .lapbox, #flag, #clock")) el.hidden = !!s.idle;
+  if (s.idle) document.getElementById("subtitle").textContent = "The championship is over. Start a new one or a one-off race from Start a race.";
   const iv = interval(s);
   document.getElementById("gaphead").textContent = iv ? "Interval" : "Gap";
   const finished = s.phase === "finished" || s.phase === "standings";

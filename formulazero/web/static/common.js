@@ -70,6 +70,23 @@ const FZ = {
       return lv ? `<span class="chip ${b ? "b" : "g"}${lv}" title="${FZ.esc(t.label)}: ${b ? racy[lv] : word[lv]} (${FZ.esc(t.about)})">${FZ.esc(t.label)}</span>` : "";
     }).join("")}</div>`;
   },
+  // the TV's championship standings screen: Drivers' table, Constructors' table, champions or next round
+  standings(st) {
+    const arrow = m => m > 0 ? `<span class="up">▲</span>` : m < 0 ? `<span class="down">▼</span>` : "";
+    const table = (rows, team) => `<table class="stand">${rows.map((r, i) => `<tr class="${st.final && i === 0 ? "gold" : ""}">
+      <td class="r mono b">${r.pos}</td><td class="mv">${arrow(r.moved)}</td>
+      <td><span class="tbar" style="background:${FZ.esc(r.colour)}"></span>${team ? FZ.esc(r.name.toUpperCase())
+        : `<b>${FZ.esc(r.code)}</b> <span class="muted">${FZ.esc(r.name.toUpperCase())}</span>`}</td>
+      <td class="r mono gain">${r.gained ? "+" + r.gained : ""}</td><td class="r mono pts">${r.points}</td></tr>`).join("")}</table>`;
+    const foot = st.champions ? `<h3 class="gold">World champions</h3>
+        <div><span class="tbar" style="background:${FZ.esc(st.champions.driver_colour)}"></span><b>${FZ.esc(st.champions.driver.toUpperCase())}</b></div>
+        <div><span class="tbar" style="background:${FZ.esc(st.champions.team_colour)}"></span><b>${FZ.esc(st.champions.team.toUpperCase())}</b></div>`
+      : st.next ? `<div class="muted small">NEXT &nbsp;ROUND ${st.done + 1}/${st.total}</div><div><b>${FZ.esc(st.next.toUpperCase())}</b></div>` : "";
+    return `<div class="standhead"><b>${FZ.esc(st.season.toUpperCase())} &nbsp;${st.final ? "FINAL STANDINGS" : "CHAMPIONSHIP"}</b>
+        <span class="muted">AFTER ROUND ${st.done}/${st.total}${st.last ? " &nbsp;" + FZ.esc(st.last.toUpperCase()) : ""}</span></div>
+      <div class="standcols"><div><h3>Drivers</h3>${table(st.drivers, false)}</div>
+        <div><h3>Constructors</h3>${table(st.constructors, true)}<div class="standfoot">${foot}</div></div></div>`;
+  },
   esc(s) {
     return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   },

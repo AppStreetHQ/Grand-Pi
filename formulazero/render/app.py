@@ -221,6 +221,7 @@ class Display:
         self.recorded = False
         self.skipping = False
         self.standings_at = None    # season mode: when the standings screen went up
+        self.idle = False           # a finished championship's final standings: no race behind them
         self.phase_t = 0.0          # real seconds spent in pre-race
         self.finished_at = None
         self.parked: dict[int, tuple[float, float, float]] = {}
@@ -313,7 +314,36 @@ class Display:
             phase = "racing"
         mode = dict(kind="season", season=self.champ.season.name, round=self.round_no, rounds=self.champ.total) \
             if self.champ is not None else dict(kind="one-off")
-        return snapshot(self.race, phase, paused, self.speed, dict(mode=mode, grid=self.grid, waiting=self.waiting))
+        snap = snapshot(self.race, phase, paused, self.speed, dict(mode=mode, grid=self.grid, waiting=self.waiting))
+        if self.standings_at is not None:
+            snap["standings"] = self._web_standings()
+        if self.idle:                      # no race behind the final standings: nothing to time
+            snap.update(idle=True, rows=[], events=[], fastest=None, lap=0, t=0)
+        return snap
+
+    def _web_standings(self) -> dict:
+        """The TV's standings screen, for the web pages to draw the same way."""
+        champ = self.champ
+        key = (champ.done, champ.complete)
+        if getattr(self, "_stand_key", None) == key:
+            return self._stand
+        last = champ.rounds[-1] if champ.rounds else None
+        nxt = champ.next_round()
+
+        def rows(table, team):
+            return [dict(pos=s.pos, moved=s.moved, colour=s.colour, code=s.code,
+                         name=s.name if team else s.name.split(" ", 1)[-1], gained=s.gained, points=s.points)
+                    for s in table]
+        drivers, teams = champ.drivers(), champ.constructors()
+        self._stand = dict(season=champ.season.name, final=champ.complete, done=champ.done, total=champ.total,
+                           last=last["name"] if last else None,
+                           next=load_track(nxt[1]).name if nxt else None,
+                           drivers=rows(drivers, False), constructors=rows(teams, True),
+                           champions=dict(driver=drivers[0].name, driver_colour=drivers[0].colour,
+                                          team=teams[0].name, team_colour=teams[0].colour)
+                           if champ.complete and drivers and drivers[0].points else None)
+        self._stand_key = key
+        return self._stand
 
     def sound_phase(self) -> str:
         """For the grandstand sound: g (on the grid), l (red lights: revs up), r (racing), e (race over:
@@ -331,6 +361,8 @@ class Display:
     # ------------------------------------------------------------------ simulation pacing
     def advance(self, real_dt: float):
         race = self.race
+        if self.idle:                      # the final standings: nothing races behind them
+            return
         start_t = PRE_GRID_S + 5 * LIGHT_STEP_S + 0.6
         if self.phase_t < start_t:
             if not self.waiting:
@@ -779,6 +811,9 @@ class Display:
             tex, rw, rh = self.snow_tex, rain.SPR_W * k, rain.SPR_H * k
             for x, y in rain.places(now_real % 3600.0, falling, snow=True):
                 tex.draw(dstrect=(ox + x * k, oy + y * k, rw, rh))
+        if view and self.standings_at is not None:      # the standings screen covers everything on the TV
+            view = False
+            self.view_frame = dict(standings=True)
         if view:
             self.view_frame = dict(t=round(now_real, 3), rain=round(falling, 2), cars=vcars, parked=vparked, flags=vflags,
                                    lead=vlead, bursts=vbursts, track=TRACK_W, mapcar=MAP_CAR, w=W, h=H,
@@ -1036,6 +1071,7 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
     d = Display(track_id, laps, seed, speed, grid, champ=champ)
     if champ is not None and champ.complete:
         d.standings_at = time.monotonic()
+        d.idle = True
     size = window.size
     d.prepare(renderer, _scale_for(size))
     clock = pygame.time.Clock()
@@ -1122,7 +1158,7 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                     d.hold = True                      # stays on its results screen (no --loop restart)
                     d.prepare(renderer, _scale_for(size))
                     paused = False
-                elif cmd["cmd"] == "restart" and not (d.champ is not None and d.race.finished):
+                elif cmd["cmd"] == "restart" and not d.idle and not (d.champ is not None and d.race.finished):
                     # same venue, laps and grid, a fresh race from the lights (a round restarts uncounted)
                     hold = getattr(d, "hold", False)
                     d = Display(d.track.id, d.laps, None, d.speed, d.grid, champ=d.champ)

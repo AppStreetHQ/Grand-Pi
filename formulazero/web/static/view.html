@@ -65,6 +65,7 @@ main.wide { max-width: 1500px; }
       <button class="btn ghost" id="fsbtn" title="Full screen">⛶</button>
     </div>
   </div>
+  <div id="stand" class="panel" hidden></div>
   <div id="stage">
     <div id="canvasbox"><canvas id="cv"></canvas><div id="radio" hidden></div><div id="ticker"></div><div id="msg">Connecting…</div></div>
     <div id="tower" class="panel" style="padding:4px"><div id="thead"><small id="tround">-</small><span id="flag" class="pill dim">-</span>
@@ -102,6 +103,10 @@ async function loadAssets(key) {
 function onFrame(f) {
   if (f.key == null) { msg.textContent = "The race view needs the HDMI display running (not fz web)."; msg.hidden = false; return; }
   if (!assets || assets.key !== f.key) { loadAssets(f.key); }
+  const standing = !!f.standings;           // the TV is showing the championship standings
+  document.getElementById("stand").hidden = !standing;
+  document.getElementById("stage").hidden = standing;
+  if (standing) { frames = []; return; }
   if (f.skipping) { msg.textContent = "Simulating the rest of the race…"; msg.hidden = false; frames = []; return; }
   const now = performance.now() / 1000;
   const off = now - f.t;
@@ -273,9 +278,10 @@ requestAnimationFrame(draw);
 // ---------------------------------------------------------------- tower (live timing, 2 a second)
 const teamColour = {};   // driver code -> team colour, for the replay label
 function onLive(s) {
+  if (s.standings) document.getElementById("stand").innerHTML = FZ.standings(s.standings);
   if (!s.rows) return;
   for (const r of s.rows) teamColour[r.code] = r.colour;
-  document.getElementById("title").textContent = s.track.name;
+  document.getElementById("title").textContent = s.idle && s.standings ? `${s.standings.season}: final standings` : s.track.name;
   const mode = s.mode || {};
   document.getElementById("subtitle").textContent = mode.kind === "season" ? `${mode.season}, round ${mode.round} of ${mode.rounds}` : "One-off race";
   document.getElementById("tround").textContent = mode.kind === "season" ? `ROUND ${mode.round}/${mode.rounds}` : "ONE-OFF RACE";
