@@ -90,10 +90,12 @@ class Championship:
                 rounds = []
         lib = with_ratings(lib, ratings)       # a season keeps the performance it started with
         full = list(season.calendar)
+        from .track import list_tracks
+        known = set(full) | set(list_tracks())          # special events (e.g. North Pole GP) can be rounds too
         if order:
             # a season under way keeps the venues and order it started with: a venue added to the
             # calendar since joins from the next season (reset), one dropped since is skipped
-            season.calendar = [t for t in order if t in full]
+            season.calendar = [t for t in order if t in known]
         # a finished championship is frozen: races run after it (once a bug let them count) are dropped
         return cls(season, lib, rounds[:len(season.calendar)], path, full, ratings)
 
@@ -123,8 +125,16 @@ class Championship:
 
     def next_calendar(self) -> list[str]:
         """...limited to the circuits picked on the web page (all of them if none were picked)."""
-        picked = [t for t in load_circuits().get("tracks") or [] if t in self.calendar_all]
-        return [t for t in self.calendar_all if t in picked] if picked else list(self.calendar_all)
+        offered = self.calendar_all + self.specials
+        picked = [t for t in load_circuits().get("tracks") or [] if t in offered]
+        return [t for t in offered if t in picked] if picked else list(self.calendar_all)
+
+    @property
+    def specials(self) -> list[str]:
+        """Special events: venues not on the season calendar (one-offs such as North Pole GP), which
+        can still be ticked as rounds of the next season."""
+        from .track import list_tracks
+        return [t for t in list_tracks() if t not in self.calendar_all]
 
     def archive(self) -> Path | None:
         """Keep a copy of the progress so far (before a new championship wipes it); None if nothing raced."""

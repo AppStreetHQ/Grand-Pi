@@ -152,12 +152,14 @@ def circuits(season_id: str) -> dict:
     from ..sim.championship import Championship, load_circuits
     champ = Championship.load(season_id)
     n = load_circuits().get("random")
-    return dict(all=champ.calendar_all, chosen=champ.next_calendar(), random=int(n) if n else None)
+    return dict(all=champ.calendar_all, special=champ.specials, chosen=champ.next_calendar(),
+                random=int(n) if n else None)
 
 
 def save_circuits(season_id: str, body: dict) -> dict:
     from ..sim.championship import Championship, save_circuits as store
-    offered = Championship.load(season_id).calendar_all
+    champ = Championship.load(season_id)
+    offered = champ.calendar_all + champ.specials
     tracks = [t for t in offered if t in (body.get("tracks") or [])]
     if not tracks:
         raise ValueError("Pick at least one circuit")

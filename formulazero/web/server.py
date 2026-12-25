@@ -109,6 +109,13 @@ _track_cache: dict[str, dict] = {}
 
 
 def track_list() -> list[dict]:
+    """Every venue; special = not on the season calendar (one-off events such as North Pole GP)."""
+    from ..sim.championship import season_path
+    from ..sim.entities import Season
+    try:
+        calendar = set(Season.load(season_path("season-1")).calendar)
+    except (OSError, ValueError, KeyError):
+        calendar = set()
     out = []
     for tid in list_tracks():
         if tid not in _track_cache:
@@ -116,7 +123,7 @@ def track_list() -> list[dict]:
             _track_cache[tid] = dict(id=t.id, name=t.name, length_km=round(t.length / 1000, 3),
                                      default_laps=t.default_laps, laps=watched_laps(t), direction=t.direction,
                                      corners=len(t.corners()) if hasattr(t, "corners") else None)
-        out.append(_track_cache[tid])
+        out.append(dict(_track_cache[tid], special=tid not in calendar))
     return out
 
 

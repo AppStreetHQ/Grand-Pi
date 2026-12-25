@@ -134,8 +134,10 @@ function collect() {
 
 let tracks = {};
 function renderCircuits(c) {
-  document.getElementById("circs").innerHTML = c.all.map(id => `<label class="chk">
-    <input type="checkbox" value="${id}" ${c.chosen.includes(id) ? "checked" : ""}> ${FZ.esc(tracks[id] || id)}</label>`).join("");
+  const box = id => `<label class="chk">
+    <input type="checkbox" value="${id}" ${c.chosen.includes(id) ? "checked" : ""}> ${FZ.esc(tracks[id] || id)}</label>`;
+  document.getElementById("circs").innerHTML = c.all.map(box).join("")
+    + ((c.special || []).length ? `<div class="spechead">Special events</div>` + c.special.map(box).join("") : "");
   const sp = document.getElementById("surprise"), n = document.getElementById("surprisen");
   sp.checked = c.random != null;
   n.value = c.random ?? Math.min(5, c.chosen.length); n.max = c.chosen.length; n.disabled = !sp.checked;

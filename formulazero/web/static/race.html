@@ -90,11 +90,14 @@ document.getElementById("nextbtn").onclick = async () => {
 (async () => {
   const tracks = await fetch("/api/tracks").then(r => r.json());
   trackLaps = Object.fromEntries(tracks.map(t => [t.id, t.laps]));
-  document.getElementById("tracks").innerHTML = tracks.map(t => `
+  const card = t => `
     <button class="track" data-id="${t.id}">
       <img src="/tracks/${t.id}/preview.png" alt="" loading="lazy">
       <div><b>${FZ.esc(t.name)}</b><span class="sub">${t.length_km.toFixed(2)} km · ${t.corners ?? "?"} turns · ${t.direction === "ccw" ? "anticlockwise" : "clockwise"}</span></div>
-    </button>`).join("");
+    </button>`;
+  const special = tracks.filter(t => t.special);
+  document.getElementById("tracks").innerHTML = tracks.filter(t => !t.special).map(card).join("")
+    + (special.length ? `<div class="spechead">Special events</div>` + special.map(card).join("") : "");
   document.querySelectorAll(".track").forEach(el => el.onclick = () => pick(el.dataset.id));
   if (tracks.length) pick(tracks[0].id);
   const c = await fetch("/api/championship").then(r => r.json()).catch(() => null);

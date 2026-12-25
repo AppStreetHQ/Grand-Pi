@@ -175,3 +175,4 @@ label.chk input { width: auto; }
 .energy { display: inline-block; width: 18px; height: 6px; border-radius: 3px; background: #3a2a20; vertical-align: middle; overflow: hidden; }
 .energy i { display: block; height: 100%; background: #f28c28; }
 td .code ~ .energy { margin-left: 6px; }
+.spechead { grid-column: 1 / -1; margin-top: 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .1em; color: var(--dim); font-weight: 700; }
