@@ -78,6 +78,9 @@ TYRE_MARGIN_S = (0.5, 4.0)     # a team only stops if it gains at least this muc
 UNDERCUT_GAP_S = 2.0           # within this of the car ahead (on old tyres too), try to jump it by stopping first...
 SC_WINDOW = 0.45               # under the SC, a car with at least this much wear...
 SC_EAGER_S = 6.0               # ...pits if the cheap stop is within this of its best plan
+RAIN_HOLD_LAPS = 2             # with rain forecast close, the strategists put off a dry tyre stop for
+                               # up to this many laps (wets may be next), unless the set is past its
+                               # life (Nige, Dec 25: rivals threw a stop away just before the rain)
 TYRE_STOP_S = (2.0, 2.6)       # stationary time for a clean tyre stop
 STUCK_P = 0.15                 # chance a wheel nut sticks...
 STUCK_S = (2.5, 6.5)           # ...and the time it costs
@@ -346,6 +349,7 @@ class CarState:
     stop_laps: list = field(default_factory=list)   # (lap, compound fitted) of each stop made
     tyre_call: bool = False        # next_compound was picked by them (the strategists leave it alone)
     pit_now: bool = False          # this stop was the Team Principal's Pit now (radio: BOX! BOX! BOX!)
+    rain_hold: int | None = None   # lap its pit wall started holding a dry stop for the rain forecast
 
     @property
     def in_pit(self) -> bool:
@@ -1323,6 +1327,10 @@ class Race:
             c.pit_due, c.pit_for = True, "tyres"         # the Team Principal's planned stop: in now
         if not c.pit_due and self._weather_on(c):
             self._weather_call(c)                        # last look at the sky: straight in, if it's worth it
+        if c.pit_due and c.pit_for == "tyres" and not c.pit_now and c.plan_lap is None \
+                and not self._weather_on(c) and self._rain_hold(c):
+            c.pit_due = False                            # called in before the forecast turned: stay out
+            return False
         if not c.pit_due:
             if not (self.control.neutralised and c.plan_lap is None and not self._weather_on(c)
                     and self._wants_tyres(c, entry=True)):
@@ -1358,6 +1366,18 @@ class Race:
 
     def _stop_cost(self) -> float:
         return (self.track.pit_lane or {}).get("loss_s", PIT_LOSS_S) + sum(TYRE_STOP_S) / 2 + STUCK_P * sum(STUCK_S) / 2
+
+    def _rain_hold(self, c: CarState) -> bool:
+        """With rain forecast close, does this car's pit wall put off its dry stop (for at most
+        RAIN_HOLD_LAPS laps, and not once the tyres are past their life)? Only the strategists'
+        calls: a Team Principal's planned stop or Pit now goes ahead."""
+        if self.outlook != "close" or c.tyre >= 1.0:
+            c.rain_hold = None
+            return False
+        if c.rain_hold is None:
+            c.rain_hold = c.laps
+            self.emit("hold", f"{c.entry.team.short.upper()} KEEP {c.code} OUT: RAIN IS CLOSE", (c.number,))
+        return c.laps - c.rain_hold < RAIN_HOLD_LAPS
 
     def _start_tyres(self, c: CarState) -> str:
         """Before the start each pit wall costs the sensible races, from each slick: its sums for
@@ -1441,6 +1461,8 @@ class Race:
             return False
         if j == 0:
             return True                               # straight in under the Safety Car
+        if self._rain_hold(c):
+            return False                              # rain close: wets may be the next stop
         c.pit_due, c.pit_for = True, "tyres"
         self.emit("box", f"{c.entry.team.short.upper()} CALL {c.code} IN FOR {TYRE_NAMES.get(c.next_compound, 'TYRES')}{why}", (c.number,))
         return False
