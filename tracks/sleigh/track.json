@@ -811,8 +811,8 @@
     "A NEW NOSE": "STRAIGHTENED RUNNERS",
     "NEW NOSE": "STRAIGHT RUNNERS",
     "STUCK WHEEL": "TANGLED REINS",
-    "TYRES": "CARROTS",
-    "TYRE": "CARROT",
+    "TYRES": "FEED",
+    "TYRE": "FEED",
     "ENGINE FAILURE": "EXHAUSTED REINDEER",
     "GEARBOX FAILURE": "SNAPPED HARNESS",
     "HYDRAULICS": "LOST THE PRESENTS",
@@ -821,8 +821,8 @@
     "BROKEN SUSPENSION": "SNAPPED RUNNER",
     "ACCIDENT DAMAGE": "SLEIGH IN PIECES",
     "MEDIUMS": "CARROTS",
-    "SOFTS": "CARROTS",
-    "HARDS": "CARROTS"
+    "SOFTS": "SUGAR LUMPS",
+    "HARDS": "OATS"
   },
   "radio": {
     "hitter": [
@@ -847,12 +847,12 @@
     "box": [
       "BOX! BOX! BOX!",
       "BOX THIS LAP. WE'LL STRAIGHTEN THE RUNNERS",
-      "BOX, BOX. NEW RUNNERS AND CARROTS READY"
+      "BOX, BOX. NEW RUNNERS AND A NOSEBAG READY"
     ],
     "boxtyres": [
-      "BOX THIS LAP FOR CARROTS",
-      "BOX, BOX. CARROTS ARE READY",
-      "THE REINDEER ARE FLAGGING. BOX FOR CARROTS"
+      "BOX THIS LAP. THE NOSEBAGS ARE READY",
+      "BOX, BOX. FRESH FEED WAITING",
+      "THE REINDEER ARE FLAGGING. BOX TO FEED THEM"
     ],
     "stuck": [
       "COME ON ELVES! WHAT HAPPENED?",
@@ -861,7 +861,7 @@
     ],
     "stucksorry": [
       "SORRY, TANGLED REINS. PUSH NOW",
-      "THE REINDEER WOULDN'T LEAVE THE CARROTS. KEEP PUSHING"
+      "THE REINDEER WOULDN'T LEAVE THE NOSEBAG. KEEP PUSHING"
     ],
     "defend": [
       "{X} IS RIGHT BEHIND YOU. DEFEND",
@@ -870,7 +870,7 @@
     ],
     "sc": [
       "SAFETY REINDEER, SAFETY REINDEER. KEEP THE TEAM WARM",
-      "SAFETY REINDEER OUT. GOOD TIME FOR CARROTS"
+      "SAFETY REINDEER OUT. GOOD TIME TO FEED THEM"
     ],
     "held": [
       "{X} IS SO SLOW IN THE CORNERS",
@@ -879,8 +879,9 @@
     ],
     "tyres": [
       "MY REINDEER ARE RUNNING OUT OF PUFF",
-      "THE REINDEER NEED CARROTS!",
-      "RUDOLPH'S NOSE IS FADING, I NEED CARROTS"
+      "THE REINDEER NEED FEEDING!",
+      "RUDOLPH'S NOSE IS FADING, THEY NEED A SNACK",
+      "THAT SUGAR RUSH IS WEARING OFF"
     ],
     "crash": [
       "SORRY GUYS. I'M IN A SNOWDRIFT {G}",
@@ -893,9 +894,13 @@
     ],
     "win": [
       "GET IN THERE! WHAT A RACE!",
-      "YES! YES! CARROTS ALL ROUND!",
+      "YES! YES! EXTRA OATS ALL ROUND!",
       "THANK YOU ELVES, WHAT A SLEIGH!"
     ]
   },
-  "carrots": true
+  "carrots": true,
+  "racing": {
+    "frail": 1.7,
+    "breakdowns": 2.0
+  }
 }

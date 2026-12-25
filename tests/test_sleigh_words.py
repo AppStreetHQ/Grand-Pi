@@ -60,18 +60,22 @@ class SleighWordsTests(unittest.TestCase):
         self.assertEqual(load_track("moon").radio, {})
 
 
-class CarrotStopTests(unittest.TestCase):
-    def test_carrot_stops_only_at_the_north_pole(self):
-        """One hidden compound and carrot stops at the North Pole GP (Nige: "keep it simple for
-        fun"); every other venue keeps soft, medium and hard."""
+class FeedStopTests(unittest.TestCase):
+    def test_feeds_at_the_north_pole(self):
+        """The reindeer's feed in place of tyres (Nige: a choice of feed, so stopping halfway isn't
+        always the answer): sugar lumps, carrots and oats are soft, medium and hard underneath,
+        named as feeds in the commentary, and the teams pick a mix of them."""
         from formulazero.sim.weather import SLICKS
         race = Race(load_track("sleigh"), default_entries(), laps=20, seed=5)
-        self.assertEqual(race.slicks, ("medium",))
-        race.set_strategy(race.cars[0].number, tyre="soft")       # a stray pit wall call is ignored
+        self.assertEqual(race.slicks, SLICKS)
+        self.assertTrue(race.track.carrots)
         while not race.finished:
             race.step()
-        self.assertEqual({c.compound for c in race.cars}, {"medium"})
-        running = [c.pits for c in race.cars if c.status != "DNF"]
-        self.assertGreater(sum(p >= 1 for p in running), len(running) // 2)   # about one carrot stop is normal
+        fed = {c.compound for c in race.cars} | {k for c in race.cars for _, k in c.stop_laps}
+        self.assertGreaterEqual(len(fed), 2)
+        texts = " ".join(e.text for e in race.events)
+        self.assertRegex(texts, r"SUGAR LUMPS|CARROTS|OATS")
+        self.assertEqual(race.track.venue_text("PITS FOR SOFTS"), "PITS FOR SUGAR LUMPS")
+        self.assertEqual(race.track.venue_text("IN FOR HARDS"), "IN FOR OATS")
         for t in ("neon-strip", "moon", "oval"):
-            self.assertEqual(Race(load_track(t), default_entries(), laps=3, seed=5).slicks, SLICKS)
+            self.assertFalse(load_track(t).carrots)

@@ -49,11 +49,13 @@ const FZ = {
     }[o];
     return `<svg class="skyicon" viewBox="0 0 13 10" role="img" aria-label="Forecast: ${tip}"><title>Forecast: ${tip}</title>${body}</svg>`;
   },
+  // a carrot-stop venue's feeds (North Pole GP), in place of soft, medium and hard
+  feeds: { soft: ["S", "Sugar lumps"], medium: ["C", "Carrots"], hard: ["O", "Oats"] },
   // the tyres a car is on: S red, M yellow, H white, I green, W blue
   wetTyre(r) {
     if (r.tyre && r.tyre.carrots) {           // carrot stops (North Pole GP): the reindeer's energy, not a tyre
-      const e = Math.max(0, Math.min(1, 1 - r.tyre.wear));
-      return `<span class="energy" title="Reindeer energy ${Math.round(e * 100)}%"><i style="width:${Math.round(e * 100)}%"></i></span>`;
+      const e = Math.max(0, Math.min(1, 1 - r.tyre.wear)), f = FZ.feeds[r.tyre.compound] || FZ.feeds.medium;
+      return `<span class="wt feed ${r.tyre.compound}" title="On ${f[1].toLowerCase()}, reindeer energy ${Math.round(e * 100)}%"><i class="tl"><i style="height:${Math.round(e * 100)}%"></i></i>${f[0]}</span>`;
     }
     const k = r.tyre && r.tyre.compound;
     const t = { soft: ["S", "softs"], medium: ["M", "mediums"], hard: ["H", "hards"], inter: ["I", "intermediates"], wet: ["W", "wets"] }[k];

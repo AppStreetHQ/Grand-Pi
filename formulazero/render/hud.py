@@ -37,6 +37,9 @@ TYRE_BAR_X, TYRE_X = 95.0, 101.0     # (with the bar, the letter starts 1.2 afte
 PANEL_DARK = (40, 42, 62)
 TYRE_MARK = {"soft": ("S", (235, 72, 77)), "medium": ("M", (242, 201, 76)), "hard": ("H", (235, 235, 240)),
              "inter": ("I", TYRE_INTER), "wet": ("W", TYRE_WET)}   # timing tower: the tyres each car is on
+# a carrot-stop venue (North Pole GP): the reindeer's feed in place of the tyres, and the same
+# meter for how much puff is left (Nige: sugar lumps, carrots or oats)
+FEED_MARK = {"soft": ("S", (240, 120, 180)), "medium": ("C", (242, 140, 40)), "hard": ("O", (214, 186, 130))}
 PANEL = (14, 15, 30)
 STRIPE = (18, 19, 38)
 HILITE = (20, 60, 50)
@@ -402,14 +405,7 @@ class Hud:
                 c.text("bold", "FL", (255, 255, 255), (X + COL_FL + 6.5 - c.size("bold", "FL") / 2, y), mid=m)
             if not out:
                 self._sector_blocks(c, car, X + COL_SECTORS, y + 4)
-                if race.track.carrots:                       # carrot stops: the reindeer's energy, not a tyre
-                    e = max(0.0, min(1.0, 1.0 - car.tyre))
-                    c.rect((58, 42, 32), (X + TYRE_BAR_X, m - 1.6, 8, 3.2), radius=1.2)
-                    if e > 0.02:
-                        c.rect((242, 140, 40), (X + TYRE_BAR_X, m - 1.6, 8 * e, 3.2), radius=1.2)
-                    mark = ""
-                else:
-                    self._tyre_mark(c, car, X, m)
+                self._tyre_mark(c, car, X, m, FEED_MARK if race.track.carrots else TYRE_MARK)
             g = fmt_gap(r, interval)
             if g == "INTERVAL":
                 g = "INT"                                # (the full word would run into the tyre column)
@@ -423,11 +419,11 @@ class Hud:
             cw = c.text("code", race.car(num).code, (200, 200, 220), (X + 23, 0), mid=261.5)
             c.text("mono", fmt_lap(ft), (200, 200, 220), (X + 26 + cw, 0), mid=261.5)
 
-    def _tyre_mark(self, c, car, X, m):
+    def _tyre_mark(self, c, car, X, m, marks=None):
         """The tyres a car is on, in the compound's colour, and how much life is left in them (Nige:
         like the reindeer's carrot meter): a thin bar beside the letter, full on a fresh set, empty
         at the cliff."""
-        mark, col = TYRE_MARK.get(car.compound, ("", None))
+        mark, col = (marks or TYRE_MARK).get(car.compound, ("", None))
         if not mark:
             return
         x = X + TYRE_X

@@ -191,3 +191,7 @@ table.stand .gain { color: var(--green); } table.stand .pts { color: #ffdc00; fo
 table.stand tr.gold td, .standfoot .gold { color: #ffc83c; }
 .tbar { display: inline-block; width: 3px; height: 12px; margin-right: 6px; vertical-align: -1px; }
 .standfoot { margin-top: 14px; line-height: 1.7; }
+/* a carrot-stop venue's feeds (North Pole GP): sugar lumps pink, carrots orange, oats tan */
+.wt.feed.soft { color: #f078b4; } .wt.feed.medium { color: #f28c28; } .wt.feed.hard { color: #d6ba82; }
+.wt.feed.soft .tl i { background: #f078b4; } .wt.feed.medium .tl i { background: #f28c28; } .wt.feed.hard .tl i { background: #d6ba82; }
+.tyre.feed.soft { border-color: #f078b4; } .tyre.feed.medium { border-color: #f28c28; } .tyre.feed.hard { border-color: #d6ba82; }

@@ -431,7 +431,7 @@ class Race:
         g = track.grid
         self.cars: list[CarState] = []
         self.track_wear, self._wear_shape = wear_map(track)
-        if track.carrots:            # carrot stops: reindeer tire like a medium set at a hard-wearing circuit,
+        if track.carrots:            # feed stops: reindeer tire as tyres do at a hard-wearing circuit,
             self.track_wear = max(self.track_wear, CARROT_WEAR)     # so about one stop is the norm
         for pos, num in enumerate(order):
             e = by_num[num]
@@ -461,7 +461,7 @@ class Race:
         # how much of the slow-corner loss a whole lap here feels (for the pit walls' sums)
         self._wet_share = sum(speed_share(v) / max(v, 1.0) for v in ref) / sum(1.0 / max(v, 1.0) for v in ref)
         # the compounds the pit walls choose from: one hidden one at a carrot-stop venue
-        self.slicks = ("medium",) if track.carrots else SLICKS
+        self.slicks = SLICKS              # (at a carrot venue these are the feeds: sugar lumps, carrots, oats)
         self.forecast = Forecast(track.rain if weather is True else 0.0, self.weather, f"{track.id}:{seed}",
                                  self.laps, L / self._v_lap)
         self.wet = 0.0                                       # how wet the track is now, 0..1
@@ -480,6 +480,11 @@ class Race:
         ppm = (track.render or {}).get("px_per_m")
         self._foot_m = track.racing.get("gap", FOOT_SHARE) * DRAWN_CAR_PX / ppm if ppm else 0.0
         self._attempt = ATTEMPT * track.racing.get("attempt", 1.0)
+        # a venue whose machines are frailer than a car (sleighs: wooden runners, harnesses, tired
+        # reindeer) scales how readily an off ends the race and how badly a knock damages them,
+        # and how often something gives out. Crashes still only come from the racing itself.
+        self._frail = track.racing.get("frail", 1.0)
+        self._wear_out = track.racing.get("breakdowns", 1.0)
         self._brake_pts = sorted(z.brake_i * DS for z in self.zones)   # for followers' pull-out
         n = len(track.curvature)
         sharp = [abs(k) > BEND_CURV for k in track.curvature]
@@ -527,7 +532,7 @@ class Race:
             return
         if tyre == "slick":
             tyre = "medium"                # (pit wall pages from before the dry compounds)
-        if tyre in COMPOUNDS and (tyre in self.slicks or not self.track.carrots):
+        if tyre in COMPOUNDS:
             c.next_compound = tyre
             if not c.started:
                 c.compound = tyre
@@ -563,7 +568,7 @@ class Race:
     def _new_lap_rolls(self, c: CarState) -> None:
         d, L, rng = c.entry.driver, self.track.length, c.rng
         c.pace = 1.0 + rng.gauss(0.0, d.lap_sigma)
-        fail = c.entry.team.failure_per_lap + BODY_FAIL * c.body * c.body
+        fail = c.entry.team.failure_per_lap * self._wear_out + BODY_FAIL * c.body * c.body
         c.fail_at = rng.uniform(0, L) if rng.random() < fail else None
 
     def _target(self, c: CarState, lap_s: float) -> float:
@@ -705,7 +710,7 @@ class Race:
             self.emit("error", f"{c.code} GOES OFF AT {z.name}", (c.number,))
             self.control.incident(c, "off")
         else:
-            crash = min(0.9, (CRASH_BASE + CRASH_PER_X * (x - OFF_X * hold)) * z.v_apex * (1.0 - (self._grip_loss(c.compound) if self.wet else 0.0)) / 70.0)
+            crash = min(0.9, (CRASH_BASE + CRASH_PER_X * (x - OFF_X * hold)) * z.v_apex * (1.0 - (self._grip_loss(c.compound) if self.wet else 0.0)) / 70.0 * self._frail)
             if rng.random() < crash:
                 self._retire(c, f"crashed at {z.name}")
                 self.control.incident(c, "crash")
@@ -871,7 +876,7 @@ class Race:
         rng = c.rng
         if rng.random() >= DAMAGE_P[0] + (DAMAGE_P[1] - DAMAGE_P[0]) * impact:
             return
-        sev = min(1.0, impact * rng.uniform(0.4, 1.4))
+        sev = min(1.0, impact * rng.uniform(0.4, 1.4) * self._frail)
         if rng.random() < (0.7 if hitter else 0.35):
             c.wing = min(1.0, c.wing + sev)
             if c.wing >= WING_PIT and (not c.pit_due or c.pit_for != "nose"):
