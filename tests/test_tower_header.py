@@ -93,9 +93,74 @@ class TowerHeaderTests(unittest.TestCase):
                         seen["sectors"] = (r[0], r[0] + r[2])
 
             hud.tower(Row(pygame.Surface(((W - TRACK_W) * 4, H * 4)), 4.0, TRACK_W, 0))
-            head = seen["LEADER" if race.t < 60 else "INTERVAL"]
+            head = seen["LEADER" if race.t < 60 else "INT"]
             self.assertLess(seen["sectors"][1], seen["W"][0])
             self.assertLess(seen["W"][1] + 0.5, head[0], seen)
+
+
+    def test_row_items_never_touch(self):
+        """Every row at its fullest (damage, stops, arrow, FL, sectors, tyre and its meter, the widest
+        gaps and labels), in gap and interval mode, with the widest code in the field: nothing in a
+        row overlaps anything else in it."""
+        race = Race(load_track("airfield"), default_entries(), laps=20, seed=1, grid="pace", weather=False)
+        race.run(until=200.0)
+        hud = Hud(race)
+        kinds = ("soft", "medium", "hard", "inter", "wet")
+        for i, car in enumerate(race.cars):
+            car.compound, car.tyre = kinds[i % 5], (i % 3) / 2
+            hud.moved[car.number] = (1 if i % 2 else -1, race.t)
+        orig = race.tower
+
+        def tower():
+            rows = orig()
+            for i, r in enumerate(rows):
+                r.update(pits=3, damaged=True, fastest=i < 3)
+                if i:
+                    r["gap"] = r["interval"] = 12.345
+                if i in (7, 8):
+                    r["laps_down"] = i - 6
+                if i == 9:
+                    r["pit"] = True
+            return rows
+        race.tower = tower
+        for toggle in (1e9, race.t / 1.5):              # gaps, then intervals
+            import formulazero.render.hud as hudmod
+            keep, hudmod.TOGGLE_S = hudmod.TOGGLE_S, toggle
+            rows = {}
+
+            def note(y, item):
+                if y >= 27:
+                    rows.setdefault(int((y - 27) // 10), []).append(item)
+
+            class Row(Canvas):
+                def text(self, font, s, colour, pos, right=False, mid=None):
+                    w = super().text(font, s, colour, pos, right=right, mid=mid)
+                    x = pos[0] - w if right else pos[0]
+                    if mid is not None:
+                        note(mid, (s, x, x + w))
+                    return w
+
+                def rect(self, colour, r, width=0, radius=0):
+                    super().rect(colour, r, width, radius)
+                    if r[2] < 20:                        # (not the row stripes)
+                        note(r[1] + r[3] / 2, ("rect", r[0], r[0] + r[2]))
+
+                def circle(self, colour, centre, rad, width=0):
+                    super().circle(colour, centre, rad, width)
+                    if not width:
+                        note(centre[1], ("helmet", centre[0] - rad, centre[0] + rad))
+
+            try:
+                hud.tower(Row(pygame.Surface(((W - TRACK_W) * 4, H * 4)), 4.0, TRACK_W, 0))
+            finally:
+                hudmod.TOGGLE_S = keep
+            self.assertGreater(len(rows), 10)
+            for k, items in rows.items():
+                for a, b in itertools.combinations(items, 2):
+                    inside = lambda t, r: r[0] == "rect" and t[1] >= r[1] - 0.01 and t[2] <= r[2] + 0.01
+                    if inside(a, b) or inside(b, a):      # FL on its badge, a meter's fill in its slot
+                        continue
+                    self.assertFalse(a[1] < b[2] and b[1] < a[2], (toggle, k, a, b))
 
 
 if __name__ == "__main__":

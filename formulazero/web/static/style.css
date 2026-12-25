@@ -137,6 +137,8 @@ table.edit td.bar i { height: 30px; }
 .stop { display: inline-flex; align-items: center; gap: 5px; background: var(--row); border-radius: 6px; padding: 3px 8px; margin: 0 6px 4px 0; font-size: 13px; }
 .wt { font-weight: 900; font-size: 12px; } .wt.soft { color: #e5484d; } .wt.medium { color: #f2c94c; } .wt.hard { color: #e8e8ee; } .wt.wet { color: #5aa0ff; } .wt.inter { color: #3cd278; }
 td .code ~ .wt { margin-left: 6px; }
+.wt .tl { display: inline-block; position: relative; width: 3px; height: 10px; margin-right: 2px; background: #2a2c3e; border-radius: 1px; vertical-align: -1px; }
+.wt .tl i { position: absolute; left: 0; right: 0; bottom: 0; background: currentColor; border-radius: 1px; }
 .skyicon { width: 29px; height: 22px; vertical-align: middle; }
 .tlabel.wx { background: #324f8c; color: #fff; } .tlabel.wx.rain { background: #286ee6; }
 .stop .tyre { width: 18px; height: 18px; font-size: 10px; border-width: 2px; }

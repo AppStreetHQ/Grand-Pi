@@ -25,6 +25,16 @@ ORANGE = (255, 150, 40)
 GREEN = (60, 230, 120)
 RAIN, WETC = (40, 110, 230), (50, 80, 140)            # weather label: raining / wet or drying
 TYRE_WET, TYRE_INTER = (90, 160, 255), (60, 210, 120)
+TYRE_METER = "side"            # "side": a small bar beside the letter drains; "fill": the letter itself drains
+# Tower row columns, from the panel's left (Dec 25, Nige: even gaps, tyres clear of the sectors).
+# Each item's left edge unless said: position (right edge), team stripe, driver code (at most
+# CODE_MAX_W wide; helmet, damage and stop count follow the widest code), place-change arrow,
+# FL badge, sector blocks (3.5 wide, 4.1 apart), tyre-life bar, tyre letter (centre). The gap or
+# interval is right-aligned at pw - 5; the widest gap, +12.345, starts 2 px clear of a W.
+COL_POS, COL_TEAM, COL_CODE, CODE_MAX_W = 13.0, 15.5, 19.5, 21.0
+COL_ARROW, COL_FL, COL_SECTORS = 59.5, 65.5, 80.5
+TYRE_BAR_X, TYRE_X = 95.0, 101.0     # (with the bar, the letter starts 1.2 after it)
+PANEL_DARK = (40, 42, 62)
 TYRE_MARK = {"soft": ("S", (235, 72, 77)), "medium": ("M", (242, 201, 76)), "hard": ("H", (235, 235, 240)),
              "inter": ("I", TYRE_INTER), "wet": ("W", TYRE_WET)}   # timing tower: the tyres each car is on
 PANEL = (14, 15, 30)
@@ -356,7 +366,7 @@ class Hud:
         y0, rh = 27, 10
         # helmet dot and damage marker sit in fixed columns after the widest code in the field,
         # so they line up down the tower (capped so arrows/FL keep their own columns)
-        hx = X + 22 + min(23.5, max(c.size("code", car.code) for car in race.cars)) + 4.2
+        hx = X + COL_CODE + min(CODE_MAX_W, max(c.size("code", car.code) for car in race.cars)) + 5.2
         for r in rows:
             y = y0 + (r["pos"] - 1) * rh
             if y > H - 22:
@@ -371,38 +381,38 @@ class Hud:
                 c.rect(STRIPE, (X + 2, y + 2, pw - 4, rh - 1))
             out = r["status"] == DNF
             fg = DIMC if out else WHITE
-            c.text("monob", f"{r['pos']}", fg, (X + 15, y), right=True, mid=m)
-            c.rect(hex_rgb(r["colour"]), (X + 18, y + 3.5, 1.5, 6))
-            c.text("code", r["code"], fg, (X + 22, y), mid=m)
+            c.text("monob", f"{r['pos']}", fg, (X + COL_POS, y), right=True, mid=m)
+            c.rect(hex_rgb(r["colour"]), (X + COL_TEAM, y + 3.5, 1.5, 6))
+            c.text("code", r["code"], fg, (X + COL_CODE, y), mid=m)
             car = race.car(n)
             c.circle(hex_rgb(car.entry.driver.helmet), (hx, m), 2.7)
             c.circle((0, 0, 0), (hx, m), 2.7, 1)
             if r.get("damaged"):
-                c.rect((255, 150, 40), (hx + 4.6, y + 4, 1.5, 5))   # damage marker
+                c.rect((255, 150, 40), (hx + 4.4, y + 4, 1.5, 5))   # damage marker
             if r.get("pits"):                                       # pit stops made, in grey
-                c.text("small", str(r["pits"]), (150, 150, 180), (min(hx + 7.4, X + 52.5), y), mid=m)
+                c.text("small", str(r["pits"]), (150, 150, 180), (hx + 7.6, y), mid=m)
             if mv and race.t - mv[1] < ARROW_S:
-                ax = X + 57
+                ax = X + COL_ARROW
                 if mv[0] > 0:
                     c.polygon(GREEN, [(ax, m + 1.8), (ax + 4, m + 1.8), (ax + 2, m - 1.8)])
                 else:
                     c.polygon(RED, [(ax, m - 1.8), (ax + 4, m - 1.8), (ax + 2, m + 1.8)])
             if r["fastest"]:
-                c.rect(PURPLE, (X + 64, y + 2.5, 15, 8), radius=1.5)
-                c.text("bold", "FL", (255, 255, 255), (X + 71.5 - c.size("bold", "FL") / 2, y), mid=m)
+                c.rect(PURPLE, (X + COL_FL, y + 2.5, 13, 8), radius=1.5)
+                c.text("bold", "FL", (255, 255, 255), (X + COL_FL + 6.5 - c.size("bold", "FL") / 2, y), mid=m)
             if not out:
-                self._sector_blocks(c, car, X + 80.5, y + 4)
+                self._sector_blocks(c, car, X + COL_SECTORS, y + 4)
                 if race.track.carrots:                       # carrot stops: the reindeer's energy, not a tyre
                     e = max(0.0, min(1.0, 1.0 - car.tyre))
-                    c.rect((58, 42, 32), (X + 94, m - 1.6, 8, 3.2), radius=1.2)
+                    c.rect((58, 42, 32), (X + TYRE_BAR_X, m - 1.6, 8, 3.2), radius=1.2)
                     if e > 0.02:
-                        c.rect((242, 140, 40), (X + 94, m - 1.6, 8 * e, 3.2), radius=1.2)
+                        c.rect((242, 140, 40), (X + TYRE_BAR_X, m - 1.6, 8 * e, 3.2), radius=1.2)
                     mark = ""
                 else:
-                    mark, col = TYRE_MARK.get(car.compound, ("", None))
-                if mark:
-                    c.text("bold", mark, col, (X + 98 - c.size("bold", mark) / 2, y), mid=m)
+                    self._tyre_mark(c, car, X, m)
             g = fmt_gap(r, interval)
+            if g == "INTERVAL":
+                g = "INT"                                # (the full word would run into the tyre column)
             col = RED if out else (ORANGE if r.get("pit") else YELLOW if r["pos"] == 1 else ((160, 160, 180) if r["laps_down"] else (200, 200, 220)))
             c.text("small" if g[:1].isalpha() else "mono", g, col, (X + pw - 5, y), right=True, mid=m)
         c.line((50, 52, 80), (X + 4, 250), (X + pw - 4, 250))
@@ -412,6 +422,37 @@ class Hud:
             c.text("bold", "FL", (255, 255, 255), (X + 11.5 - c.size("bold", "FL") / 2, 0), mid=261.5)
             cw = c.text("code", race.car(num).code, (200, 200, 220), (X + 23, 0), mid=261.5)
             c.text("mono", fmt_lap(ft), (200, 200, 220), (X + 26 + cw, 0), mid=261.5)
+
+    def _tyre_mark(self, c, car, X, m):
+        """The tyres a car is on, in the compound's colour, and how much life is left in them (Nige:
+        like the reindeer's carrot meter): a thin bar beside the letter, full on a fresh set, empty
+        at the cliff."""
+        mark, col = TYRE_MARK.get(car.compound, ("", None))
+        if not mark:
+            return
+        x = X + TYRE_X
+        if TYRE_METER == "side":
+            x = X + TYRE_BAR_X + 2.6 + c.size("bold", mark) / 2      # the letter just after its bar
+        life = max(0.0, min(1.0, 1.0 - car.tyre))
+        w = c.size("bold", mark)
+        pos = (x - w / 2, 0)
+        if TYRE_METER == "side":
+            c.text("bold", mark, col, pos, mid=m)
+            bx = X + TYRE_BAR_X
+            c.rect(PANEL_DARK, (bx, m - 3.2, 1.4, 6.4))
+            if life > 0.02:
+                c.rect(col, (bx, m + 3.2 - 6.4 * life, 1.4, 6.4 * life))
+            return
+        dim = tuple(int(v * 0.32 + 22) for v in col)
+        c.text("bold", mark, dim, pos, mid=m)
+        if life > 0.02:
+            top, bot = m - 3.4, m + 3.4                  # the capital's height
+            y0 = bot - (bot - top) * life
+            r = c._r((x - w, y0, 2 * w, bot - y0 + 1))
+            old = c.surf.get_clip()
+            c.surf.set_clip(r.clip(old) if old else r)
+            c.text("bold", mark, col, pos, mid=m)
+            c.surf.set_clip(old)
 
     def _sector_blocks(self, c, car, x, y):
         """Three small blocks, one per sector (as on a TV timing tower): white = done, green = the driver's
@@ -430,7 +471,7 @@ class Hud:
                 col = SECTOR_GREEN
             else:
                 col = (235, 235, 240)
-            c.rect(col, (x + k * 4.5, y + 0.5, 3.5, 4), radius=0.5)
+            c.rect(col, (x + k * 4.1, y + 0.5, 3.5, 4), radius=0.5)
 
     # ------------------------------------------------------------------ overlays
     def lights_rect(self):

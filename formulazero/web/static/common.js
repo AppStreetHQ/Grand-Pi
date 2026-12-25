@@ -57,7 +57,9 @@ const FZ = {
     }
     const k = r.tyre && r.tyre.compound;
     const t = { soft: ["S", "softs"], medium: ["M", "mediums"], hard: ["H", "hards"], inter: ["I", "intermediates"], wet: ["W", "wets"] }[k];
-    return t ? `<span class="wt ${k}" title="On ${t[1]}">${t[0]}</span>` : "";
+    if (!t) return "";
+    const life = Math.max(0, Math.min(100, Math.round(100 * (1 - (r.tyre.wear || 0)))));   // empty = at the cliff
+    return `<span class="wt ${k}" title="On ${t[1]}, ${life}% life left"><i class="tl"><i style="height:${life}%"></i></i>${t[0]}</span>`;
   },
   esc(s) {
     return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
