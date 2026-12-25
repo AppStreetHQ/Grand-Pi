@@ -321,13 +321,26 @@ def _lake(bk, x0, y0, x1, y1):
     for k in range(60):                                     # skate trails
         t = k / 60 * 2 * math.pi
         bk.px(cx + math.sin(t) * r.w * 0.3, cy + math.sin(2 * t) * r.h * 0.22, (222, 236, 248))
-    for k in range(6):                                      # skaters
+    cols = [(200, 40, 48), (40, 140, 70), (60, 100, 210), (240, 200, 60), (150, 70, 170), (230, 120, 40),
+            (246, 246, 246), (40, 170, 190)]
+    spots = []
+    for k in range(6):                                      # skaters on the figure-of-eight
         t = k / 6 * 2 * math.pi + 0.4
-        sx, sy = cx + math.sin(t) * r.w * 0.3, cy + math.sin(2 * t) * r.h * 0.22
-        c = [(200, 40, 48), (40, 140, 70), (60, 100, 210), (240, 200, 60), (150, 70, 170), (230, 120, 40)][k]
+        spots.append((cx + math.sin(t) * r.w * 0.3, cy + math.sin(2 * t) * r.h * 0.22))
+    tries = 0
+    while len(spots) < 18 and tries < 400:                  # more skating freely all over the ice
+        tries += 1
+        a, d = rnd.uniform(0, 2 * math.pi), math.sqrt(rnd.random()) * 0.95
+        x, y = cx + math.cos(a) * d * (r.w / 2 - 4), cy + math.sin(a) * d * (r.h / 2 - 5)
+        if all(abs(x - px) > 4 or abs(y - py) > 6 for px, py in spots):
+            spots.append((x, y))
+            for j in range(1, 6):                           # a short scratched trail behind
+                bk.px(x - j * math.cos(a + 1.3), y + 2 - j * math.sin(a + 1.3) * 0.6, (214, 230, 246))
+    for k, (sx, sy) in enumerate(spots):
+        c = cols[k % len(cols)]
         bk.px(sx, sy - 2, (240, 200, 170))                       # head
         bk.px(sx - 1, sy - 1, c); bk.px(sx, sy - 1, c); bk.px(sx + 1, sy - 1, c)   # arms out, gliding
-        bk.px(sx, sy, c); bk.px(sx + 1, sy - 2, (250, 250, 250))  # body, and a scarf end
+        bk.px(sx, sy, c); bk.px(sx + 1, sy - 2, cols[(k + 3) % len(cols)])          # body, scarf end
         bk.px(sx - 1, sy + 1, (40, 40, 60)); bk.px(sx + 1, sy + 1, (40, 40, 60))   # legs
         bk.px(sx - 1, sy + 2, (210, 214, 224)); bk.px(sx + 1, sy + 2, (210, 214, 224))   # blades
 
