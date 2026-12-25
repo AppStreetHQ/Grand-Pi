@@ -40,15 +40,38 @@ def sprite() -> pygame.Surface:
     return s
 
 
-def places(t: float, strength: float):
-    """Top-left of each pair of stripes at time t (s), in whole world px."""
+# snow (a venue with render.snow): the same machinery, a few scattered flakes per sprite,
+# drifting down slowly and a little sideways; it falls all race and doesn't touch the sim
+FLAKES = [(1, 0), (0, 1), (1, 1), (2, 1), (1, 2), (6, 4), (4, 8), (8, 10)]
+SNOW_FALL = (18.0, 34.0)
+SNOW_SLANT = -0.18
+SNOW_COLOUR = (244, 248, 255)
+SNOW_DROPS = [(x, y, v * (SNOW_FALL[0] + (SNOW_FALL[1] - SNOW_FALL[0]) * (v - FALL[0]) / (FALL[1] - FALL[0])) / v)
+              for x, y, v in DROPS]
+SNOW_STRENGTH = 0.7
+
+
+def snow_sprite() -> pygame.Surface:
+    s = pygame.Surface((SPR_W, SPR_H), pygame.SRCALPHA)
+    s.fill((*SNOW_COLOUR, 0))
+    for x, y in FLAKES:
+        s.set_at((x, y), (*SNOW_COLOUR, 230))
+    return s
+
+
+def places(t: float, strength: float, snow: bool = False):
+    """Top-left of each pair of stripes (or flakes) at time t (s), in whole world px."""
     span_y, span_x = H + SPR_H, TRACK_W - SPR_W
-    for x0, y0, v in DROPS[:round(PAIRS * min(1.0, strength))]:
+    drops, slant = (SNOW_DROPS, SNOW_SLANT) if snow else (DROPS, SLANT)
+    for x0, y0, v in drops[:round(PAIRS * min(1.0, strength))]:
         fall = y0 + v * t
-        yield int((x0 - SLANT * fall) % span_x), int(fall % span_y) - SPR_H
+        yield int((x0 - slant * fall) % span_x), int(fall % span_y) - SPR_H
 
 
-def web_config() -> dict:
-    """What the browser needs to draw the same rain."""
+def web_config(snow: bool = False) -> dict:
+    """What the browser needs to draw the same rain (or snow)."""
+    if snow:
+        return dict(drops=[[round(v, 2) for v in d] for d in SNOW_DROPS], stripes=FLAKES, slant=SNOW_SLANT,
+                    size=[SPR_W, SPR_H], colour="rgba(%d,%d,%d,0.9)" % SNOW_COLOUR)
     return dict(drops=[[round(v, 2) for v in d] for d in DROPS], stripes=STRIPES, slant=SLANT,
                 size=[SPR_W, SPR_H], colour="rgba(%d,%d,%d,%.2f)" % (*COLOUR, ALPHA / 255))

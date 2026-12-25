@@ -31,7 +31,8 @@ from ..sim.track import load_track, watched_laps
 from . import hotspot, rain, standings
 from .canvas import Canvas, reset as canvas_reset
 from .hud import Fonts, Hud
-from .sprites import buggy_hires_pixel, car_hires_pixel, make_car_hires, sb_hires_pixel, sc_hires_pixel
+from .sprites import (buggy_hires_pixel, car_hires_pixel, make_car_hires, sb_hires_pixel, sc_hires_pixel,
+                      sleigh_hires_pixel, sr_hires_pixel)
 from .trackhd import track_layer, track_window
 from ..sim.rewind import REWIND_S, Rewind
 from .replay import BOX_H, BOX_W, BURST_PX, BURST_S, REPLAY_CAR, ZOOM, Incidents, burst_surface
@@ -119,7 +120,8 @@ def _overlap(a, b) -> bool:
 
 def _car_surface(body: str, accent: str, helmet: str, scale: float, kind: str = "car") -> pygame.Surface:
     """Hi-res car sprite, cached on disk (drawing them is slow-ish on the Pi Zero).
-    kind "sc" is the Safety Car (a road-going sports coupe), "buggy" a race car as a moon buggy,
+    kind "sc" is the Safety Car (a road-going sports coupe), "buggy" a race car as a moon buggy
+    ("sb" its Safety Buggy), "sleigh" one as a Christmas sleigh ("sr" its Safety Reindeer sleigh),
     otherwise a race car."""
     tag = "v1" if kind == "car" else f"{kind}-v1"
     key = hashlib.sha1(f"{tag}:{body}:{accent}:{helmet}:{scale:.3f}".encode()).hexdigest()[:16]
@@ -128,7 +130,8 @@ def _car_surface(body: str, accent: str, helmet: str, scale: float, kind: str = 
         return pygame.image.load(str(path))
     except (FileNotFoundError, pygame.error):
         surf = make_car_hires(body, accent, helmet, scale,
-                              pixel={"sc": sc_hires_pixel, "sb": sb_hires_pixel, "buggy": buggy_hires_pixel}.get(kind, car_hires_pixel))
+                              pixel={"sc": sc_hires_pixel, "sb": sb_hires_pixel, "buggy": buggy_hires_pixel,
+                                     "sleigh": sleigh_hires_pixel, "sr": sr_hires_pixel}.get(kind, car_hires_pixel))
         try:
             CACHE.mkdir(parents=True, exist_ok=True)
             pygame.image.save(surf, str(path))
@@ -182,19 +185,23 @@ class Display:
                                        kind=self.track.render.get("cars", "car")) for e in self.entries}
         self.car_tex = {n: _texture(renderer, surf, True) for n, surf in cars.items()}
         # two frames of the Safety Car, its light bar flashing between them
-        sc = [_car_surface("#d8dce2", a, a, scale, kind="sb" if self.track.render.get("cars") == "buggy" else "sc")
+        sc = [_car_surface("#d8dce2", a, a, scale, kind={"buggy": "sb", "sleigh": "sr"}.get(self.track.render.get("cars"), "sc"))
               for a in ("#ff7a00", "#ffc428")]
         self.sc_tex = [_texture(renderer, surf, True) for surf in sc]
         tri = pygame.Surface((5, 3), pygame.SRCALPHA)
         pygame.draw.polygon(tri, (255, 230, 90), [(0, 0), (4, 0), (2, 2)])
         self.lead_tex = _texture(renderer, tri, smooth=False)
+        self.snow = bool(self.track.render.get("snow"))      # a snowy venue: flakes fall all race
         self.rain_tex = _texture(renderer, rain.sprite(), smooth=False) if self.track.rain else None
+        self.snow_tex = _texture(renderer, rain.snow_sprite(), smooth=False) if self.snow else None
         self.burst_tex = _texture(renderer, burst_surface(max(8, round(BURST_PX * scale))), True)
         # the same pictures for the web race view (the browser draws its own copy)
         Display._view_n += 1
         self.view_assets = ViewAssets(f"{os.getpid():x}{int(time.time()) % 1000000:x}x{Display._view_n}", scale, world, deck, cars, sc)
         if self.track.rain:
             self.view_assets.rain = rain.web_config()
+        elif self.snow:
+            self.view_assets.rain = rain.web_config(snow=True)
         self.layers: dict = {}       # hi-res HUD pieces: name -> [key, texture, world rect]
         self.hud_at = -1.0
 
@@ -736,6 +743,11 @@ class Display:
         if falling > 0.0:
             tex, rw, rh = self.rain_tex, rain.SPR_W * k, rain.SPR_H * k
             for x, y in rain.places(now_real % 3600.0, falling):
+                tex.draw(dstrect=(ox + x * k, oy + y * k, rw, rh))
+        elif self.snow_tex is not None:
+            falling = rain.SNOW_STRENGTH                  # the web view draws it from the same numbers
+            tex, rw, rh = self.snow_tex, rain.SPR_W * k, rain.SPR_H * k
+            for x, y in rain.places(now_real % 3600.0, falling, snow=True):
                 tex.draw(dstrect=(ox + x * k, oy + y * k, rw, rh))
         if view:
             self.view_frame = dict(t=round(now_real, 3), rain=round(falling, 2), cars=vcars, parked=vparked, flags=vflags,

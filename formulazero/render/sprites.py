@@ -251,6 +251,60 @@ def sb_hires_pixel(lx: float, ly: float, body, accent, _unused=None):
     return buggy_hires_pixel(lx, ly, body, (255, 140, 30), (236, 236, 240))
 
 
+def sleigh_hires_pixel(lx: float, ly: float, body, accent, helmet):
+    """A race car as Santa-style sleigh (a venue can ask for these, see track.json render.cars),
+    from above, in the same footprint, facing +x: two gold runners curling up and in at the
+    front, a swooping tub in the team colour with an accent rim, the driver's helmet in the
+    seat (so team-mates still tell apart) and a sack of presents with a wrapped box at the back."""
+    ay = abs(ly)
+    # runners: long gold blades either side, curling inward at the nose
+    if 4.4 < lx <= 6.1:
+        d = math.hypot(lx - 4.4, ay - 2.05)
+        if 0.65 <= d <= 1.25 and ay >= 1.2:
+            return (250, 214, 110) if d < 0.9 else (206, 160, 52)
+    if -5.4 <= lx <= 4.4 and 2.55 <= ay <= 3.25:
+        if lx < -5.0 and ay > 2.9:
+            return None
+        return (250, 214, 110) if ay < 2.8 else (206, 160, 52)
+    # struts from the runners up to the tub
+    if 2.05 <= ay < 2.55 and (abs(lx + 2.8) < 0.3 or abs(lx - 1.9) < 0.3):
+        return (120, 92, 40)
+    # the tub: square back, a rounded swoop at the front
+    inside = -4.9 <= lx <= 2.4 and ay <= 2.1
+    if 2.4 < lx <= 4.3:
+        inside = ((lx - 2.4) / 1.9) ** 2 + (ay / 2.1) ** 2 <= 1.0
+    if not inside:
+        return None
+    edge = ay >= 1.7 or lx <= -4.55 or (lx > 2.4 and ((lx - 2.4) / 1.55) ** 2 + (ay / 1.7) ** 2 > 1.0)
+    if edge:
+        return accent if lx > -4.55 else _shade(body, -45)       # rim (dark backrest)
+    if (lx - 0.9) ** 2 + ly ** 2 <= 0.8 ** 2:                       # the driver's helmet
+        return _shade(helmet, 50) if lx > 1.1 and ly < -0.15 else helmet
+    if (lx - 1.6) ** 2 + ly ** 2 <= 0.9 ** 2 and lx > 1.45:
+        return (30, 30, 36)                                         # visor
+    if -2.0 <= lx <= 0.4 and ay <= 1.25:
+        return (200, 40, 48) if ay < 1.0 else (246, 246, 246)       # a red coat with white trim
+    # the sack of presents, and one wrapped box poking out of it
+    if -2.9 <= lx <= -1.9 and -1.5 <= ly <= -0.3:
+        return (250, 214, 110) if abs(lx + 2.4) < 0.15 or abs(ly + 0.9) < 0.15 else (40, 150, 70)
+    if (lx + 3.2) ** 2 + (ly * 1.15) ** 2 <= 1.35 ** 2:
+        return (168, 120, 72) if (lx + 3.4) ** 2 + (ly - 0.3) ** 2 > 0.35 else (196, 150, 96)
+    if abs(lx - 3.1) < 0.12:
+        return _shade(body, -40)                                    # dash seam
+    return _shade(body, 18) if lx > 2.4 else body
+
+
+def sr_hires_pixel(lx: float, ly: float, body, accent, _unused=None):
+    """The Safety Reindeer's sleigh: the race sleigh in silver with a flashing light bar across
+    the tub behind the driver; ``accent`` is the bar's colour this frame."""
+    if -1.0 <= lx <= -0.15 and abs(ly) <= 1.95:
+        if lx < -0.9 or lx > -0.25 or abs(ly) > 1.85:
+            return (36, 36, 42)
+        other = (255, 196, 40) if accent[1] < 150 else (255, 122, 0)
+        return accent if int((ly + 1.85) / 0.62) % 2 == 0 else other
+    return sleigh_hires_pixel(lx, ly, body, (200, 40, 48), (236, 236, 240))
+
+
 def make_car_hires(body_hex: str, accent_hex: str, helmet_hex: str, scale: float,
                    pixel=car_hires_pixel) -> pygame.Surface:
     """The car drawn at output resolution (scale = screen px per world px), facing +x, with

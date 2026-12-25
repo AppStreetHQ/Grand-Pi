@@ -15,6 +15,7 @@ class TrackTests(unittest.TestCase):
         self.assertIn("hills", ids)
         self.assertIn("park", ids)
         self.assertIn("oval", ids)
+        self.assertIn("sleigh", ids)
         self.assertIn("moon", ids)
         for tid in ids:
             t = load_track(tid)

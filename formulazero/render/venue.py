@@ -3,7 +3,7 @@
 The result is cached as ``tracks/<id>/background.png`` so the Pi only pays for it once. Hand-drawn
 art can replace that file later; the renderer just loads whatever is there.
 Scenery styles are procedural for now: ``neon-city`` (night street circuit), ``forest`` and
-``airfield`` (scenery_airfield.py), ``royal-park`` (scenery_park.py), ``oval`` (scenery_oval.py), ``harbour-town`` / ``riviera`` / ``caspian`` (waterfront street circuits, in scenery_harbour.py).
+``airfield`` (scenery_airfield.py), ``royal-park`` (scenery_park.py), ``oval`` (scenery_oval.py), ``snow`` (scenery_snow.py), ``harbour-town`` / ``riviera`` / ``caspian`` (waterfront street circuits, in scenery_harbour.py).
 """
 from __future__ import annotations
 
@@ -34,6 +34,7 @@ CIRCUIT = {
     "hills": dict(runoff=(150, 152, 146), barrier=(220, 222, 228), asphalt=(58, 60, 68), sheen=(66, 68, 76)),
     "lunar": dict(runoff=(110, 108, 106), barrier=(214, 216, 222), asphalt=(50, 52, 60), sheen=(60, 62, 72)),
     "royal-park": dict(runoff=(150, 152, 140), barrier=(220, 222, 228), asphalt=(56, 58, 64), sheen=(64, 66, 72)),
+    "snow": dict(runoff=(214, 222, 236), barrier=(236, 240, 248), asphalt=(70, 76, 94), sheen=(80, 86, 104)),
     "oval": dict(runoff=(96, 98, 108), barrier=(226, 228, 236), asphalt=(54, 56, 64), sheen=(62, 64, 74)),
 }
 DEFAULT_CIRCUIT = CIRCUIT["neon-city"]
@@ -686,7 +687,7 @@ class _Baker:
 
     def bake(self) -> pygame.Surface:
         style = self.scn.get("style", "neon-city")
-        from . import scenery_airfield, scenery_harbour, scenery_hills, scenery_lunar, scenery_oval, scenery_park
+        from . import scenery_airfield, scenery_harbour, scenery_hills, scenery_lunar, scenery_oval, scenery_park, scenery_snow
         styles = {"neon-city": self.neon_city, "forest": self.forest,
                   "harbour-town": lambda: scenery_harbour.draw(self, "harbour-town"),
                   "riviera": lambda: scenery_harbour.draw(self, "riviera"),
@@ -695,7 +696,8 @@ class _Baker:
                   "hills": lambda: scenery_hills.draw(self),
                   "lunar": lambda: scenery_lunar.draw(self),
                   "royal-park": lambda: scenery_park.draw(self),
-                  "oval": lambda: scenery_oval.draw(self)}
+                  "oval": lambda: scenery_oval.draw(self),
+                  "snow": lambda: scenery_snow.draw(self)}
         styles.get(style, self.neon_city)()
         return self.surf
 
