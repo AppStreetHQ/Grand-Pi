@@ -46,7 +46,15 @@ const keyName = `fzTeamKey:${teamId}`;
 const urlKey = new URLSearchParams(location.search).get("key");
 if (urlKey) { localStorage.setItem(keyName, urlKey); history.replaceState(null, "", location.pathname); }
 const teamKey = localStorage.getItem(keyName) || "";
-const call = (number, body) => FZ.post("/api/strategy", Object.assign({ number, key: teamKey }, body)).catch(err);
+// A call that's refused (e.g. no team link from outside) must not leave the page showing a choice
+// the car doesn't have: redraw that car from the race's own state.
+const call = (number, body) => FZ.post("/api/strategy", Object.assign({ number, key: teamKey }, body)).catch(e => {
+  err(e);
+  const el = document.querySelector(`.pwcar[data-n="${number}"]`);
+  if (el) el.dataset.html = "";
+  dragging[number] = false;
+  render();
+});
 const badge = k => { const t = TYRES.find(x => x[0] === k) || TYRES[1]; return `<span class="tyre ${t[0]}">${t[2]}</span>`; };
 
 function carHtml(r) {

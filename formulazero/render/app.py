@@ -253,6 +253,7 @@ class Display:
         if back is None:
             return False
         went = self.race.t - back.t
+        back.keep_calls(self.race)            # the pit walls' calls made since still stand
         self.race = back
         n = len(back.events)
         self.hud = Hud(back, self.round_no, self.champ.total if self.champ else 1)

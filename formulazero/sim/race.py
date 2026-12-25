@@ -542,6 +542,18 @@ class Race:
         elif pit_now is False and c.pit_due and c.pit_for == "tyres":
             c.pit_due = c.pit_now = False
 
+    def keep_calls(self, now: "Race") -> None:
+        """After a rewind (self = the earlier copy): the Team Principals' calls made since still
+        stand (next tyres, planned stop, who runs the car); a stop that has already happened in
+        the rewound time is not replayed as a plan."""
+        for c in self.cars:
+            n = now._by_num.get(c.number)
+            if n is None or c.status != RUNNING:
+                continue
+            c.next_compound, c.tyre_call, c.managed = n.next_compound, n.tyre_call, n.managed
+            if n.plan_lap is None or n.plan_lap > c.laps:
+                c.plan_lap = n.plan_lap
+
     def emit(self, kind: str, text: str, cars: tuple = ()) -> None:
         self.events.append(Event(round(self.t, 3), kind, self.track.venue_text(text), cars))
 

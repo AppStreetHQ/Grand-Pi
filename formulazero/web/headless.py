@@ -60,6 +60,7 @@ class Runner:
         elif c == "rewind" and self.race is not None and self.wait <= 0:
             back = self.rewinder.back(self.race)
             if back is not None:
+                back.keep_calls(self.race)
                 self.race = back
         elif c == "strategy" and self.race is not None:
             self.race.set_strategy(cmd["number"], cmd.get("tyre"), cmd.get("plan_lap", "keep"), cmd.get("pit_now"))

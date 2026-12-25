@@ -148,3 +148,22 @@ def test_manual_stop_keeps_the_car_with_the_team_principal():
     race.set_strategy(1, plan_lap=2)
     race.set_strategy(1, plan_lap=None)            # ticked Team decides again
     assert race.car(1).team_decides
+
+
+def test_rewind_keeps_the_pit_wall_calls():
+    """Going back 15 s must not undo a Team Principal's calls made since (Nige: unticked Team
+    decides, then it was back)."""
+    from formulazero.sim.entities import default_entries
+    from formulazero.sim.race import Race
+    from formulazero.sim.rewind import Rewind
+    from formulazero.sim.track import load_track
+    race = Race(load_track("neon-strip"), default_entries(), laps=20, seed=4)
+    rw = Rewind()
+    while race.t < 40:
+        rw.note(race)
+        race.step()
+    race.set_strategy(1, tyre="hard", plan_lap=12)
+    back = rw.back(race)
+    back.keep_calls(race)
+    c = back.car(1)
+    assert (c.plan_lap, c.managed, c.next_compound) == (12, True, "hard")
