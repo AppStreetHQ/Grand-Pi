@@ -60,7 +60,7 @@ LINES = {
     "crash": ["SORRY GUYS. I'M IN THE WALL {G}", "I LOST IT {G}. I'M OUT, SORRY"],
     "failure": ["I'VE LOST POWER! STOPPING {G}", "ENGINE'S GONE. I'M STOPPING {G}",
                 "NO DRIVE! PULLING OVER {G}"],
-    # Nige's favourite: once a race, a car its Team Principal runs with no stop planned, tyres going
+    # Nige's favourite: once a race, a car its Team Principal runs, tyres going, no stop imminent
     "when": ["WHEN AM I STOPPING?"],
     "deciding": ["WE'RE STILL DECIDING"],
     "tea": ["HAVE A CUP OF TEA WHILE YOU'RE AT IT!"],
@@ -184,7 +184,7 @@ class Radio:
             else:
                 self.held_since.pop(c.number, None)
             self._pressed(c, t)
-            if not self.tea and getattr(c, "managed", False) and c.plan_lap is None and not c.pit_due \
+            if not self.tea and getattr(c, "managed", False) and self._not_stopping(c) \
                     and c.tyre >= TEA_WORN and c.laps + 3 < race.laps and self.rng.random() < 0.003:
                 self.tea = True
                 self._add("when", c, every_s=0)
@@ -234,6 +234,11 @@ class Radio:
                 self._add("push", race.car(n), race.car(a), every_s=400, extra=f"{gap:.1f}")   # the number alone (Nige)
 
     @staticmethod
+    def _not_stopping(c) -> bool:
+        """Not called in, in the pits, or due in within a couple of laps on its Team Principal's plan."""
+        return not c.pit_due and not c.in_pit and (c.plan_lap is None or c.plan_lap > c.laps + 2)
+
+    @staticmethod
     def _still_true(kind, car, other) -> bool:
         """Being-held-up moans only make sense while the car is still right behind `other`:
         a queued one that is no longer true is dropped, an aired one is taken down."""
@@ -242,7 +247,7 @@ class Radio:
         if kind in BOX:     # the call stands until the car comes in
             return car.status == RUNNING and car.pit_due and not car.in_pit
         if kind == "when":
-            return car.status == RUNNING and car.plan_lap is None and not car.pit_due and not car.in_pit
+            return car.status == RUNNING and Radio._not_stopping(car)
         if kind not in ("teammate", "held"):
             return True
         ah = car.ahead

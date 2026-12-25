@@ -37,7 +37,7 @@ class RadioRetirementTests(unittest.TestCase):
 
 class CupOfTeaTests(unittest.TestCase):
     def test_cup_of_tea_once_a_race(self):
-        """A car its Team Principal runs with no stop planned and worn tyres asks when it's
+        """A car its Team Principal runs, not stopped yet, a stop set for later and worn tyres asks when it's
         stopping, the pit wall is still deciding, and the driver offers them a cup of tea (Nige).
         Once per race, however many cars qualify."""
         race = Race(load_track("neon-strip"), default_entries(), laps=20, seed=3)
@@ -45,7 +45,8 @@ class CupOfTeaTests(unittest.TestCase):
         while race.t < 30.0:
             race.step()
         for c in race.cars[:4]:
-            c.managed, c.tyre = True, 0.85
+            race.set_strategy(c.number, plan_lap=15)    # their stop set for later on the slider
+            c.tyre = 0.85
         heard, now = [], 0.0
         for _ in range(1500):
             race.step()
