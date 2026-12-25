@@ -220,7 +220,7 @@ class Radio:
             was = old.get(n)
             if was and was[0] == a and 0.9 < gap < 3.0 and was[1] - gap >= PUSH_GAIN_S \
                     and self.rng.random() < 0.3:
-                self._add("push", race.car(n), race.car(a), every_s=400, extra=f"{gap:.1f}S")
+                self._add("push", race.car(n), race.car(a), every_s=400, extra=f"{gap:.1f}")   # the number alone (Nige)
 
     @staticmethod
     def _still_true(kind, car, other) -> bool:
