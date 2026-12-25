@@ -369,6 +369,8 @@ class Grandstand:
             self.pool = Pool(workers, seed)
         from .pitlane import PitLane
         self.pit = PitLane()
+        from .bells import Bells
+        self.bells = Bells()
         self.pit_clock: dict[str, float] = {}                                    # each stop's smoothed clock
         self.echo = np.zeros((2, int(0.045 * RATE)), dtype=np.float32)          # the stand roof's slap-back
         self.level = 0.0
@@ -397,6 +399,9 @@ class Grandstand:
         if stops:
             cars = [c for c in cars if len(c) != 8]
         stops = self._smooth(stops, dt)
+        sleighs = [c for c in cars if c[1] == "sleigh"]          # (no engine: bells.py's hooves and bells)
+        if sleighs:
+            cars = [c for c in cars if c[1] != "sleigh"]
         if self.pool is not None and self.pool.alive():
             mine = self.pool.send(cars if phase != "q" else [], phase, dt)   # the workers start on theirs...
             parts = [self.bank.render(mine, phase, dt)]                       # ...while this one does its own
@@ -404,6 +409,7 @@ class Grandstand:
         else:
             parts = [self.bank.render(cars, phase, dt)]
         parts.append(self.pit.render(stops, n))
+        parts.append(self.bells.render(sleighs if phase != "q" else [], n))
         parts = [p for p in parts if p is not None]
         both = np.zeros((2, n), dtype=np.float32) if not parts else parts[0]
         for p in parts[1:]:

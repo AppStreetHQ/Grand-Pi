@@ -115,7 +115,7 @@ def cars_heard(race, seat: Seat, show_finished_s: float = COOL_HEARD_S) -> list[
     except ImportError:              # (no numpy: no sound anyway)
         lateral = 1.0
     tr = race.track
-    kind = "buggy" if (tr.render or {}).get("cars") == "buggy" else "car"
+    kind = {"buggy": "buggy", "sleigh": "sleigh"}.get((tr.render or {}).get("cars"), "car")   # (sleigh: hooves + bells, bells.py)
     out = []
     for c in race.cars:
         if c.in_pit:
@@ -147,7 +147,7 @@ def cars_heard(race, seat: Seat, show_finished_s: float = COOL_HEARD_S) -> list[
         s = race.car(ctl.sc_leader).s + max(45.0, ctl.queue_m)
         x, y, hd = tr.position(s)
         v = race.car(ctl.sc_leader).v
-        out.append(("sc", "buggy" if kind == "buggy" else "sc", "safety-car") +
+        out.append(("sc", kind if kind in ("buggy", "sleigh") else "sc", "safety-car") +
                    seat.to_seat(x, y, v * math.cos(hd), v * math.sin(hd)))
     if kind == "buggy":
         out.append(("dome", "dome", "dome", 0.0, -30.0, 0.0, 0.0))     # the spectator dome's air plant, behind the seat

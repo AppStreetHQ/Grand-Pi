@@ -251,9 +251,64 @@ def sb_hires_pixel(lx: float, ly: float, body, accent, _unused=None):
     return buggy_hires_pixel(lx, ly, body, (255, 140, 30), (236, 236, 240))
 
 
+SLEIGH_X, SLEIGH_SX, SLEIGH_SY = -3.2, 0.57, 0.75   # the sleigh fills the back half of the car's footprint
+REINDEER_AHEAD = 3.25                              # ...its reindeer the front half: their sprite's centre (canvas px)
+
+
 def sleigh_hires_pixel(lx: float, ly: float, body, accent, helmet):
-    """A race car as Santa-style sleigh (a venue can ask for these, see track.json render.cars),
-    from above, in the same footprint, facing +x: two gold runners curling up and in at the
+    """A race car as a Santa-style sleigh (a venue can ask for these, see track.json render.cars),
+    drawn in the back half of the car's footprint; its reindeer (reindeer_hires_pixel, a separate
+    sprite, so they bend round the corners ahead of it) fill the front half."""
+    return _sleigh_body((lx - SLEIGH_X) / SLEIGH_SX, ly / SLEIGH_SY, body, accent, helmet)
+
+
+def reindeer_hires_pixel(lx: float, ly: float, *_):
+    """A sleigh's team from above, facing +x, centred REINDEER_AHEAD in front of the sleigh's car
+    centre: two reindeer side by side, and the lead reindeer in front with a glowing red nose,
+    in red and gold harness, traces running back to the sleigh."""
+    fur, dark, belly = (128, 84, 52), (88, 56, 34), (176, 132, 92)
+    antler = (246, 236, 206)
+
+    def deer(dx, dy, lead=False):
+        if (dx / 1.25) ** 2 + (dy / 0.62) ** 2 <= 1.0:                       # body
+            if abs(dx - 0.15) < 0.16:
+                return (200, 40, 48) if abs(dy) < 0.5 else (250, 214, 110)   # harness band
+            return belly if dx < -0.9 else (fur if abs(dy) < 0.38 else dark)
+        if (dx - 1.65) ** 2 / 0.5 ** 2 + dy ** 2 / 0.36 ** 2 <= 1.0:          # head
+            return fur
+        if 2.05 <= dx <= 2.45 and abs(dy) <= 0.2:                           # muzzle and nose
+            if dx > 2.2:
+                return (255, 40, 40) if lead else (40, 28, 22)
+            return belly
+        a = abs(dy)
+        if 1.1 <= dx <= 1.9 and 0.3 <= a <= 1.05:                           # antlers
+            if abs(a - 0.3 - (dx - 1.1) * 0.85) < 0.17 or (abs(dx - 1.6) < 0.14 and a < 0.9) \
+                    or (abs(dx - 1.3) < 0.12 and a > 0.55):
+                return antler
+        for lxp, lyp in ((0.85, 0.55), (-0.85, 0.5)):                      # legs reaching out
+            if abs(dx - lxp - (0.2 if dy > 0 else -0.2)) < 0.14 and lyp <= a <= lyp + 0.32:
+                return dark
+        return None
+
+    if lx > 0.2:                                                        # the lead reindeer, red nose
+        c = deer(lx - 1.5, ly, lead=True)
+        if c:
+            return c
+    else:
+        for side in (-0.85, 0.85):
+            c = deer(lx + 1.35, ly - side)
+            if c:
+                return c
+    # traces back to the sleigh
+    if abs(abs(ly) - 0.3) < 0.08 and -0.15 < lx < 0.3:
+        return (250, 214, 110)
+    if abs(abs(ly) - 0.85) < 0.08 and -3.2 <= lx < -2.55:
+        return (250, 214, 110)
+    return None
+
+
+def _sleigh_body(lx: float, ly: float, body, accent, helmet):
+    """The sleigh itself, in its own unsquashed frame (lx -5.4..6.1), facing +x: two gold runners curling up and in at the
     front, a swooping tub in the team colour with an accent rim, the driver's helmet in the
     seat (so team-mates still tell apart) and a sack of presents with a wrapped box at the back."""
     ay = abs(ly)

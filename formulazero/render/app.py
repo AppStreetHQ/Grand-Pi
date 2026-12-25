@@ -32,7 +32,8 @@ from . import hotspot, rain, standings
 from .canvas import Canvas, reset as canvas_reset
 from .hud import Fonts, Hud
 from .sprites import (buggy_hires_pixel, car_hires_pixel, make_car_hires, sb_hires_pixel, sc_hires_pixel,
-                      sleigh_hires_pixel, sr_hires_pixel)
+                      sleigh_hires_pixel, sr_hires_pixel,
+                      reindeer_hires_pixel, REINDEER_AHEAD)
 from .trackhd import track_layer, track_window
 from ..sim.rewind import REWIND_S, Rewind
 from .replay import BOX_H, BOX_W, BURST_PX, BURST_S, REPLAY_CAR, ZOOM, Incidents, burst_surface
@@ -123,7 +124,7 @@ def _car_surface(body: str, accent: str, helmet: str, scale: float, kind: str = 
     kind "sc" is the Safety Car (a road-going sports coupe), "buggy" a race car as a moon buggy
     ("sb" its Safety Buggy), "sleigh" one as a Christmas sleigh ("sr" its Safety Reindeer sleigh),
     otherwise a race car."""
-    tag = "v1" if kind == "car" else f"{kind}-v1"
+    tag = "v1" if kind == "car" else f"{kind}-v2" if kind in ("sleigh", "sr", "rd") else f"{kind}-v1"
     key = hashlib.sha1(f"{tag}:{body}:{accent}:{helmet}:{scale:.3f}".encode()).hexdigest()[:16]
     path = CACHE / f"{key}.png"
     try:
@@ -131,7 +132,8 @@ def _car_surface(body: str, accent: str, helmet: str, scale: float, kind: str = 
     except (FileNotFoundError, pygame.error):
         surf = make_car_hires(body, accent, helmet, scale,
                               pixel={"sc": sc_hires_pixel, "sb": sb_hires_pixel, "buggy": buggy_hires_pixel,
-                                     "sleigh": sleigh_hires_pixel, "sr": sr_hires_pixel}.get(kind, car_hires_pixel))
+                                     "sleigh": sleigh_hires_pixel, "sr": sr_hires_pixel,
+                                     "rd": reindeer_hires_pixel}.get(kind, car_hires_pixel))
         try:
             CACHE.mkdir(parents=True, exist_ok=True)
             pygame.image.save(surf, str(path))
@@ -183,7 +185,11 @@ class Display:
         self.deck_tex = _texture(renderer, deck, smooth=False) if deck is not None else None
         cars = {e.number: _car_surface(e.team.primary, e.team.accent, e.driver.helmet, scale,
                                        kind=self.track.render.get("cars", "car")) for e in self.entries}
+        if self.track.render.get("cars") == "sleigh":     # each sleigh's reindeer: their own sprite, "rd"
+            cars["rd"] = _car_surface("#000000", "#000000", "#000000", scale, kind="rd")
         self.car_tex = {n: _texture(renderer, surf, True) for n, surf in cars.items()}
+        self.rd_tex = self.car_tex.get("rd")
+        self.pose_at = {}
         # two frames of the Safety Car, its light bar flashing between them
         sc = [_car_surface("#d8dce2", a, a, scale, kind={"buggy": "sb", "sleigh": "sr"}.get(self.track.render.get("cars"), "sc"))
               for a in ("#ff7a00", "#ffc428")]
@@ -651,6 +657,7 @@ class Display:
             else:
                 hd = prev + ((want - prev + math.pi) % (2 * math.pi) - math.pi) * ease
             self.heading[key] = hd
+            self.pose_at[key] = (s2, lat, (hd - hd_c + math.pi) % (2 * math.pi) - math.pi)
             t0 = self.spins.get(key)
             if t0 is not None and 0.0 <= race.t - t0 < SPIN_DRAW_S:
                 # a spin: one full turn, quick at first and slowing as it scrubs off speed
@@ -662,6 +669,24 @@ class Display:
             w, h = tex.width * MAP_CAR, tex.height * MAP_CAR
             tex.draw(dstrect=pygame.FRect(ox + x * k - w / 2, oy + y * k - h / 2, w, h),
                      angle=math.degrees(heading), origin=(w / 2, h / 2))
+
+        def reindeer(key, x, y, hd, below):
+            """A sleigh's reindeer, a fixed distance ahead of it but pointing along the track
+            there, so the team swings round a bend ahead of the sleigh (and turns with it when
+            it slides or spins)."""
+            d = REINDEER_AHEAD * MAP_CAR
+            ang, hr = hd, hd
+            st = self.pose_at.get(key)
+            if st is not None and abs(st[2]) < 0.6:
+                s2, lat, yaw = st
+                px, py, hdr = self.proj.at(s2 + 1.4 * d / self.proj.ppm, lat)
+                ang, hr = math.atan2(py - y, px - x), hdr + yaw
+                ang = hd + ((ang - hd + math.pi) % (2 * math.pi) - math.pi)
+            rx, ry = x + d * math.cos(ang), y + d * math.sin(ang)
+            car(self.rd_tex, rx, ry, hr)
+            poses.append(("rd", rx, ry, hr))
+            if view:
+                vcars.append(["rd", round(rx, 2), round(ry, 2), round(hr, 3), int(below)])
 
         view = self.want_view
         vcars, vparked, vflags = [], [], []
@@ -712,6 +737,8 @@ class Display:
                                 OFF_EDGE if c.off else ON_EDGE)
                 car(self.car_tex[c.number], x, y, hd)
                 poses.append((c.number, x, y, hd))
+                if self.rd_tex is not None:
+                    reindeer(c.number, x, y, hd, below)
                 if view:
                     vcars.append([c.number, round(x, 2), round(y, 2), round(hd, 3), int(below)])
             if s_sc is not None and (not self.deck_tex or under(s_sc) == below):
@@ -719,6 +746,8 @@ class Display:
                 sc_frame = int(race.t * 4) % 2
                 car(self.sc_tex[sc_frame], x, y, hd)
                 poses.append((("sc", sc_frame), x, y, hd))
+                if self.rd_tex is not None:
+                    reindeer("sc", x, y, hd, below)
                 if view:
                     vcars.append([f"sc{sc_frame}", round(x, 2), round(y, 2), round(hd, 3), int(below)])
             if below:

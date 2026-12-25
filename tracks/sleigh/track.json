@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "sleigh",
-  "name": "Jingle Ridge GP",
+  "name": "North Pole GP",
   "version": "0.1.0",
   "notes": "Original, fictional one-off Christmas round: a snowy night circuit through a pine forest by a toy workshop. Low grip on packed snow (geometry.grip). Every car is drawn as a sleigh in its team colours (render.cars = sleigh). Centreline authored as closed Catmull-Rom control points in metres (corner vertices with fillet radii, resampled); S/F line is the first point.",
   "vibe": {
@@ -692,12 +692,6 @@
         230,
         214
       ],
-      "workshop_px": [
-        62,
-        162,
-        128,
-        204
-      ],
       "tree_px": [
         176,
         170,
@@ -763,6 +757,38 @@
           186,
           16
         ]
+      ],
+      "stalls_px": [
+        [
+          70,
+          196,
+          0
+        ],
+        [
+          88,
+          196,
+          1
+        ],
+        [
+          106,
+          196,
+          2
+        ],
+        [
+          124,
+          196,
+          3
+        ]
+      ],
+      "santa_px": [
+        172,
+        262
+      ],
+      "sign_px": [
+        104,
+        3,
+        322,
+        21
       ]
     },
     "cars": "sleigh",
