@@ -13,7 +13,7 @@ import time
 
 from ..sim.character import traits
 from ..sim.control import SC, SC_IN, VSC, VSC_ENDING
-from ..sim.race import DNF, FINISHED, RUNNING, Race
+from ..sim.race import DNF, FINISHED, RUNNING, WING_PIT, Race
 from .cast import Caster
 from .png import png_bytes
 
@@ -52,7 +52,7 @@ def snapshot(race: Race, phase: str, paused: bool = False, speed: float = 1.0, e
             laps=r["laps"], gap=r["gap"], interval=r["interval"], laps_down=r["laps_down"],
             last_lap=r["last_lap"], best_lap=r["best_lap"], fastest=r["fastest"],
             sectors=sector_states(race, c), dnf_reason=r["dnf_reason"], pit=bool(r["pit"]), pits=c.pits,
-            damaged=r["damaged"], team_id=c.entry.team.id,
+            damaged=r["damaged"], nose=c.wing >= WING_PIT, team_id=c.entry.team.id,
             tyre=dict(compound=c.compound, next=c.next_compound, wear=round(c.tyre, 3), laps=c.tyre_laps,
                       **({"carrots": True} if race.track.carrots else {})),
             stops=[dict(lap=l, compound=k) for l, k in c.stop_laps], plan_lap=c.plan_lap, managed=c.managed,

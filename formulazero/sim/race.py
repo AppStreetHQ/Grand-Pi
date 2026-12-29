@@ -359,8 +359,9 @@ class CarState:
 
     @property
     def team_decides(self) -> bool:
-        """Are the team's strategists calling this car's tyre stops? (Not once its Team Principal
-        has set a lap or called it in, until they tick Team decides again; rain calls stay the team's.)"""
+        """Are the team's strategists calling this car's stops? Not once its Team Principal has set
+        a lap or called it in, until they tick Team decides again: then everything is theirs, rain,
+        the Safety Car, worn tyres and a broken wing included (Nige)."""
         return self.plan_lap is None and not self.managed
     finish_time: float | None = None
     dnf_reason: str = ""
@@ -881,7 +882,8 @@ class Race:
         if rng.random() < (0.7 if hitter else 0.35):
             c.wing = min(1.0, c.wing + sev)
             if c.wing >= WING_PIT and (not c.pit_due or c.pit_for != "nose"):
-                c.pit_due, c.pit_for = True, "nose"
+                if c.team_decides:              # a Team Principal's car: theirs to call in (Nige)
+                    c.pit_due, c.pit_for = True, "nose"
                 self.emit("damage", f"{c.code} HAS FRONT WING DAMAGE", (c.number,))
         else:
             c.body = min(1.0, c.body + sev * rng.uniform(0.5, 1.2))
@@ -1298,7 +1300,7 @@ class Race:
                 c.cur_sectors[prev] = sec_t
                 if c.laps >= 1 or prev > 0 or k >= 1:
                     self._sector_done(c, prev, sec_t)
-                if si == 2 and self._weather_on(c):
+                if si == 2 and c.team_decides and self._weather_on(c):
                     self._weather_call(c)            # wets or slicks? In at the end of this lap if so
                 if si == 0:
                     self._lap_done(c, tc)
@@ -1317,7 +1319,7 @@ class Race:
         """In for a new nose (and tyres with it) or just tyres: half the pit lane, the stop (now
         and then a wheel nut sticks), the other half."""
         pit = self.track.pit_lane or {}
-        nose = c.pit_for == "nose"
+        nose = c.pit_for == "nose" or c.wing >= WING_PIT    # (a Team Principal's stop mends the wing too)
         clean = c.rng.uniform(*(NOSE_S if nose else TYRE_STOP_S))
         stuck = c.rng.uniform(*STUCK_S) if c.rng.random() < STUCK_P else 0.0
         to_box = self._lane_m * PIT_BOX_AT / PIT_V      # seconds down the lane to the box...
@@ -1358,7 +1360,7 @@ class Race:
             return False
         if c.plan_lap is not None and c.laps + 1 >= c.plan_lap and not c.pit_due:
             c.pit_due, c.pit_for = True, "tyres"         # the Team Principal's planned stop: in now
-        if not c.pit_due and self._weather_on(c):
+        if not c.pit_due and c.team_decides and self._weather_on(c):
             self._weather_call(c)                        # last look at the sky: straight in, if it's worth it
         if c.pit_due and c.pit_for == "tyres" and not c.pit_now and c.team_decides \
                 and not self._weather_on(c) and self._rain_hold(c):
@@ -1462,7 +1464,7 @@ class Race:
             sc_lane = self._lane_m * (1.0 / PIT_V - 1.0 / (self._v_lap * SC_FIELD_PACE))
             plans[0] = green - (self.track.pit_lane or {}).get("loss_s", PIT_LOSS_S) + sc_lane + rest[n]
         j_best = min(plans, key=plans.get)
-        if not c.tyre_call:
+        if not c.tyre_call and c.team_decides:
             c.next_compound = fit[n - j_best]         # the set for the rest of the race (a new nose too)
         if 0 in plans and plans[0] < stay \
                 and plans[0] <= min(plans[k] for k in plans if k) + SC_EAGER_S:
@@ -1516,6 +1518,8 @@ class Race:
         elif sky == "dry":
             self.emit("rain", "THE TRACK IS DRY AGAIN")
         for c in self.cars:
+            if not c.team_decides:
+                continue                           # a Team Principal's car: tyres are theirs to pick (Nige)
             if sky == "rain" or was == "rain":
                 c.tyre_call = False                # tyres picked before it turned no longer stand
             if sky in ("rain", "dry") and not c.tyre_call:
@@ -1615,6 +1619,8 @@ class Race:
             cost += lap_cost(c.compound, wets[a], tyre + r / 2)
             tyre += r
             later = min(later, cost + (best[a + 1][0] if a + 1 < n else 0.0))
+        if not c.team_decides:
+            return                                       # a Team Principal's car: all theirs (Nige)
         if not c.tyre_call:
             c.next_compound = fit                        # (what a new nose comes with, too)
         elif (c.next_compound in SLICKS) != (fit in SLICKS):

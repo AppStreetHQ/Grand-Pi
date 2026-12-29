@@ -25,7 +25,9 @@
     </div>
     <div class="panel" id="hint" hidden style="margin-bottom:12px"></div>
     <div class="pw" id="cars"></div>
-    <div class="note">The strategists decide when to stop unless you set a lap; slide to the far end for no stop at all, to the flag. Pit now beats any plan; you can stop as often as you like
+    <div class="note">With Team decides ticked the strategists run the car: tyre stops, rain, the Safety Car, a broken wing. Untick it (or set a lap, or press Pit now)
+      and everything is yours, the weather and repairs included: the team won't bring the car in or change its tyres. Any stop you call fixes a broken wing.
+      Slide to the far end for no stop at all, to the flag. Pit now beats any plan; you can stop as often as you like
       (damage, Safety Car, the weather). On a dry track softs are quickest but hit the cliff after about 7 laps, hards are
       about 2 s a lap slower but can go the whole race, mediums sit between. In the rain slicks have next to no grip: wets are much quicker, inters suit a damp track.
       Inters and wets are slower and wear out fast on a dry one. Left to the team, the strategists switch tyres for you; if you set a lap,
@@ -82,6 +84,7 @@ function carHtml(r) {
     <div class="pwtyre">${badge(r.tyre.compound)}
       <div class="wear"><i style="width:${Math.min(100, wear)}%;background:${wcol}"></i></div>
       <span class="mono">${wear}%</span><span class="muted">${r.tyre.laps} laps</span></div>`}
+    ${r.nose && !out ? `<div class="pwdmg"><b>Front wing damaged.</b> ${auto ? "The team will call it in for a new nose." : "It's yours to call: any stop fits a new nose."}</div>` : r.damaged && !out ? `<div class="pwdmg"><b>Damaged.</b> A stop can't fix it: bring it home.</div>` : ""}
     <label style="margin-top:12px">${kit.carrots ? "Feed stops" : "Stops"}</label>
     <div>${r.stops.length ? r.stops.map((s, i) => `<span class="stop">${i + 1}: lap ${s.lap} ${badge(s.compound, kit.carrots)}</span>`).join("")
       : '<span class="muted">None yet</span>'}</div>

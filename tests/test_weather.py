@@ -153,6 +153,25 @@ class WetRaceTests(unittest.TestCase):
         self.assertEqual([lap for lap, _ in r.car(1).stop_laps][:1], [7])
         self.assertEqual(r.car(2).stop_laps[0][1], "inter")
 
+    def test_team_principal_runs_it_all(self):
+        """With Team decides unticked the team never calls the car in, rain included; a stop the
+        Team Principal calls mends a broken wing; ticking the box hands it all back (Nige)."""
+        r = field(weather=shower())
+        r.set_strategy(1, plan_lap=r.laps)          # theirs, no stop: to the flag
+        r.set_strategy(2, plan_lap=r.laps)
+        r.run(until=200)
+        self.assertFalse(r.car(1).stop_laps)        # raining: still out on slicks, their call
+        r.set_strategy(2, plan_lap=None)            # Team decides again: the team brings it in
+        r.car(1).wing = 0.6                         # a broken wing: not called in either
+        r.run(until=300)
+        self.assertFalse(r.car(1).stop_laps)
+        self.assertTrue(r.car(2).stop_laps)
+        r.set_strategy(1, tyre="wet", pit_now=True)
+        r.run(until=420)
+        self.assertEqual(r.car(1).stop_laps[0][1], "wet")
+        self.assertEqual(r.car(1).wing, 0.0)        # their stop fitted a new nose
+        self.assertTrue(any("NEW NOSE" in e.text and r.car(1).code in e.text for e in r.events))
+
     def test_rewind_replays_the_same_rain(self):
         r = field(weather=shower())
         r.run(until=200)
