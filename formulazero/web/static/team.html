@@ -84,7 +84,7 @@ function carHtml(r) {
     ${kit.carrots ? `<label>Reindeer energy</label>
     <div class="pwtyre">${badge(r.tyre.compound, true)}<div class="wear"><i style="width:${left}%;background:#f28c28"></i></div>
       <span class="mono">${gone ? "Out of energy" : left + "% left"}</span><span class="muted">${r.tyre.laps} laps since feeding</span></div>`
-    : `<label>${FZ.esc(kit.tyres)} on the ${FZ.esc(kit.car)}</label>
+    : `<label>${FZ.esc(kit.tyres.replace(/s$/, ""))} life on the ${FZ.esc(kit.car)}</label>
     <div class="pwtyre">${badge(r.tyre.compound)}
       <div class="wear"><i style="width:${left}%;background:${wcol}"></i></div>
       <span class="mono"${gone ? ' style="color:var(--red)"' : ""}>${gone ? "Worn out" : left + "% left"}</span><span class="muted">${r.tyre.laps} laps</span></div>`}
