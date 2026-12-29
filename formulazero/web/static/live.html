@@ -177,12 +177,7 @@ document.getElementById("skipbtn").onclick = () => {
 };
 document.querySelectorAll("[data-a]").forEach(b => b.onclick = () => FZ.post("/api/control", { action: b.dataset.a }));
 
-function connect() {
-  const es = new EventSource("/api/live/stream");
-  es.onmessage = ev => render(JSON.parse(ev.data));
-  es.onerror = () => { es.close(); document.getElementById("subtitle").textContent = "Reconnecting…"; setTimeout(connect, 3000); };
-}
-connect();
+FZ.stream("/api/live/stream", render, () => { document.getElementById("subtitle").textContent = "Reconnecting…"; });
 </script>
 </body>
 </html>

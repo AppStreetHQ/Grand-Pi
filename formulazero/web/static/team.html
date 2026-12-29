@@ -135,11 +135,7 @@ function render() {
   });
 }
 
-function connect() {
-  const es = new EventSource("/api/live/stream");
-  es.onmessage = ev => { live = JSON.parse(ev.data); render(); };
-  es.onerror = () => { es.close(); setTimeout(connect, 3000); };
-}
+function connect() { FZ.stream("/api/live/stream", s => { live = s; render(); }); }
 
 (async () => {
   const s = await fetch("/api/setup").then(r => r.json());

@@ -18,12 +18,12 @@ from __future__ import annotations
 import errno
 import ipaddress
 import json
-import queue
 import mimetypes
 import re
 import socket
 import threading
 import time
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -46,7 +46,7 @@ GUEST_GET_RE = re.compile(r"/team/[\w-]+|/static/[\w.-]+|/api/view/\w+/\w+\.png|
 PROXY_HEADERS = ("X-Forwarded-For", "Forwarded", "X-Real-IP", "CF-Connecting-IP", "CF-Ray", "True-Client-IP",
                  "X-Forwarded-Host", "Via")
 # Outside viewers at once, per stream, so the TV can't be slowed down (home viewers aren't counted).
-GUEST_LIMITS = {"live": 20, "view": 10, "audio": 4}
+GUEST_LIMITS = {"live": 40, "view": 20, "audio": 12}
 
 
 _gw_cache: tuple[float, set[str]] = (0.0, set())
@@ -108,6 +108,41 @@ ACTIONS = {"pause", "resume", "faster", "slower", "rewind", "next_round", "skip"
 _track_cache: dict[str, dict] = {}
 
 
+class _Answers:
+    """Answers worked out from the season, library and name files, kept until one of those files changes.
+    Each takes the Pi about half a second, out of the TV's time, and every guest's page asks for them."""
+
+    def __init__(self):
+        self._kept: dict = {}
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def _stamp() -> tuple:
+        from ..sim.entities import data_dir, user_data_dir
+        files = [tracks_dir()]
+        for d in (data_dir() / "library", data_dir() / "seasons", user_data_dir(), user_data_dir() / "seasons"):
+            files += sorted(d.glob("*.json"))
+        out = []
+        for f in files:
+            try:
+                st = f.stat()
+                out.append((str(f), st.st_mtime_ns, st.st_size, st.st_ino))
+            except OSError:
+                pass
+        return tuple(out)
+
+    def get(self, key, make) -> bytes:
+        with self._lock:                 # guests arriving together: one works it out, the rest get the same
+            stamp = self._stamp()
+            kept = self._kept.get(key)
+            if kept is None or kept[0] != stamp:
+                kept = self._kept[key] = (stamp, json.dumps(make(), separators=(",", ":")).encode())
+            return kept[1]
+
+
+_answers = _Answers()
+
+
 def track_list() -> list[dict]:
     """Every venue; special = not on the season calendar (one-off events such as North Pole GP)."""
     from ..sim.championship import season_path
@@ -155,13 +190,23 @@ def make_handler(hub: Hub, public: bool = False):
 
         # ---------------------------------------------------------------- helpers
         def _send(self, code: int, body: bytes, ctype: str, cache: bool = False):
+            packed = len(body) > 1000 and not ctype.startswith("image/") and self._gzip_ok()
+            if packed:
+                body = zlib.compress(body, 6, 31)          # 31: gzip
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
+            if packed:
+                self.send_header("Content-Encoding", "gzip")
+            if not ctype.startswith("image/"):
+                self.send_header("Vary", "Accept-Encoding")
             self.send_header("Cache-Control", "max-age=3600" if cache else "no-store")
             self.end_headers()
             if self.command != "HEAD":
                 self.wfile.write(body)
+
+        def _gzip_ok(self) -> bool:
+            return "gzip" in (self.headers.get("Accept-Encoding") or "")
 
         def _json(self, obj, code: int = 200):
             self._send(code, json.dumps(obj, separators=(",", ":")).encode(), "application/json")
@@ -242,7 +287,7 @@ def make_handler(hub: Hub, public: bool = False):
                 if path == "/api/live":
                     return self._send(200, hub.latest()[1].encode(), "application/json")
                 if path == "/api/live/stream":
-                    return self._limited("live", self._stream, hub)
+                    return self._limited("live", self._stream, hub.live)
                 if path == "/api/view/stream":
                     return self._limited("view", self._stream, hub.view)
                 if path == "/api/view/audio":
@@ -258,11 +303,13 @@ def make_handler(hub: Hub, public: bool = False):
                         return self._json({"error": "not found"}, 404)
                     return self._send(200, data, "image/png", cache=True)
                 if path == "/api/tracks":
-                    return self._json(track_list())
+                    return self._send(200, _answers.get("tracks", track_list), "application/json")
                 if path == "/api/championship":
-                    return self._json(championship(hub.season))
+                    return self._send(200, _answers.get(("championship", hub.season), lambda: championship(hub.season)),
+                                      "application/json")
                 if path == "/api/setup":
-                    return self._json(setup.current(hub.season))
+                    return self._send(200, _answers.get(("setup", hub.season), lambda: setup.current(hub.season)),
+                                      "application/json")
                 if path == "/api/settings":
                     from ..sim.entities import load_settings
                     return self._json(dict(autorun=bool(load_settings().get("autorun"))))
@@ -412,40 +459,24 @@ def make_handler(hub: Hub, public: bool = False):
             from ..audio.engine import CHUNK, RATE
             if not hub.audio.available:
                 return self._json({"error": "no race sound here"}, 404)
-            self.send_response(200)
-            self.send_header("Content-Type", "application/octet-stream")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Connection", "close")
-            self.end_headers()
-            q = hub.audio.join()
-            try:
-                self.wfile.write(json.dumps(dict(rate=RATE, channels=2, chunk=CHUNK)).encode().ljust(64) )
-                while not hub.closed:
-                    try:
-                        self.wfile.write(q.get(timeout=5.0))
-                    except queue.Empty:
-                        continue                      # quiet (paused / between races): keep waiting
-            finally:
-                hub.audio.leave(q)
+            self._stream_head("application/octet-stream", False)
+            hub.caster.serve(self.connection, None, head=json.dumps(dict(rate=RATE, channels=2, chunk=CHUNK)).encode().ljust(64))
 
         def _stream(self, src):
+            packed = self._gzip_ok() and "plain=1" not in self.path
+            self._stream_head("text/event-stream", packed)
+            hub.caster.serve(self.connection, src, packed)
+
+        def _stream_head(self, ctype: str, packed: bool):
+            self.close_connection = True
             self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Type", ctype)
             self.send_header("Cache-Control", "no-store")
+            if packed:
+                self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
             self.send_header("Connection", "close")
             self.end_headers()
-            version, data = src.latest()
-            while not src.closed:
-                self.wfile.write(b"data: " + data.encode() + b"\n\n")
-                self.wfile.flush()
-                new_version, data = src.wait(version, timeout=15.0)
-                if new_version == version:          # nothing new: keep the connection alive
-                    self.wfile.write(b": ping\n\n")
-                    self.wfile.flush()
-                    new_version, data = src.wait(version, timeout=15.0)
-                    if new_version == version:
-                        continue
-                version = new_version
 
     return Handler
 

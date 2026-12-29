@@ -5,6 +5,7 @@ plain-dict snapshot a couple of times a second and drains commands() once per fr
 """
 from __future__ import annotations
 
+import base64
 import json
 import queue
 import threading
@@ -12,6 +13,8 @@ import time
 
 from ..sim.control import SC, SC_IN, VSC, VSC_ENDING
 from ..sim.race import DNF, FINISHED, RUNNING, Race
+from .cast import Caster
+from .png import png_bytes
 
 PUBLISH_S = 0.5     # live timing refresh (about 2 Hz)
 VIEW_S = 0.1        # race view (car positions) refresh: 10 Hz, the browser interpolates between
@@ -85,40 +88,25 @@ def snapshot(race: Race, phase: str, paused: bool = False, speed: float = 1.0, e
 
 
 class Channel:
-    """One JSON message, replaced as it changes; any number of viewers wait on it (SSE)."""
+    """One JSON message, replaced as it changes; any number of viewers follow it (SSE, web/cast.py)."""
 
-    def __init__(self, first: str):
-        self._cond = threading.Condition()
-        self._json = first
-        self._version = 0
-        self.closed = False
+    def __init__(self, first: str, caster: Caster):
+        self._caster = caster
+        self._state = (0, first)       # swapped whole, so readers need no lock
 
     def publish(self, data: str) -> None:
-        with self._cond:
-            self._json = data
-            self._version += 1
-            self._cond.notify_all()
-
-    def close(self) -> None:
-        with self._cond:
-            self.closed = True
-            self._version += 1
-            self._cond.notify_all()
+        self._state = (self._state[0] + 1, data)
+        self._caster.wake()
 
     def latest(self) -> tuple[int, str]:
-        with self._cond:
-            return self._version, self._json
-
-    def wait(self, after: int, timeout: float = 15.0) -> tuple[int, str]:
-        with self._cond:
-            self._cond.wait_for(lambda: self._version != after, timeout=timeout)
-            return self._version, self._json
+        return self._state
 
 
 class ViewAssets:
     """The race view's pictures, as the display made them: the baked track (venue + hi-res
     track surface + turn labels), a figure-eight's bridge deck, and the car sprites, all at the
-    display's scale k (screen px per world px). PNG-encoded lazily, once, by the first viewer."""
+    display's scale k (screen px per world px). PNG-encoded lazily, once, by the first viewer
+    (web/png.py, so the TV's picture keeps moving meanwhile); the pixels are let go after that."""
 
     def __init__(self, key: str, k: float, world, deck, cars: dict, sc: list):
         self.key, self.k = key, k
@@ -126,81 +114,71 @@ class ViewAssets:
         self._surfs = {"track": world, **({"deck": deck} if deck is not None else {}),
                        **{f"car{n}": s for n, s in cars.items()}, **{f"sc{i}": s for i, s in enumerate(sc)}}
         self._png: dict[str, bytes] = {}
-        self._lock = threading.Lock()
+        self._lock = threading.Lock()          # the dicts: held for moments only, the display takes it too
+        self._encoding = threading.Lock()      # one viewer encodes, the others wait for the result
         self.sizes = {name: list(s.get_size()) for name, s in self._surfs.items()}
+        self._sprites = [n for n in self._surfs if n not in ("track", "deck")]
+        self._inline: dict[str, str] | None = None
 
     def add(self, name: str, surf) -> None:
         """A picture made during the race (the replay inset's hi-res window)."""
         with self._lock:
             self._surfs[name] = surf
             self.sizes[name] = list(surf.get_size())
-            for old in [n for n in self._surfs if n.startswith("rp") and n != name]:
-                del self._surfs[old], self.sizes[old]
+            for old in [n for n in self.sizes if n.startswith("rp") and n != name]:
+                del self.sizes[old]
+                self._surfs.pop(old, None)
                 self._png.pop(old, None)
 
     def meta(self) -> dict:
-        return dict(key=self.key, k=self.k, sizes=self.sizes, rain=self.rain)
+        """What the page needs to load: the small car pictures come along in it (one request, not 25)."""
+        if self._inline is None:
+            self._inline = {n: "data:image/png;base64," + base64.b64encode(self.png(n)).decode() for n in self._sprites}
+        with self._lock:
+            sizes = dict(self.sizes)
+        return dict(key=self.key, k=self.k, sizes=sizes, rain=self.rain, data=self._inline)
 
     def png(self, name: str) -> bytes | None:
-        with self._lock:
-            if name not in self._png:
-                surf = self._surfs.get(name)
-                if surf is None:
-                    return None
-                import io
-                import pygame
-                buf = io.BytesIO()
-                pygame.image.save(surf, buf, "x.png")
-                self._png[name] = buf.getvalue()
-            return self._png[name]
+        with self._encoding:
+            with self._lock:
+                data, surf = self._png.get(name), self._surfs.get(name)
+            if data is None and surf is not None:
+                data = png_bytes(surf)
+                with self._lock:
+                    if name in self.sizes:           # (a replay picture may have been replaced meanwhile)
+                        self._png[name] = data
+                    self._surfs.pop(name, None)
+            return data
 
 
 class AudioCast:
-    """The race sound for web listeners: each gets its own short queue of chunks; one that
-    falls behind just misses chunks, so nobody holds up the sound process or anyone else."""
+    """The race sound for web listeners. Each chunk goes to every listener; one that falls
+    behind just misses chunks, so nobody holds up the sound process or anyone else."""
 
-    def __init__(self):
-        self._lock = threading.Lock()
-        self._queues: set[queue.Queue] = set()
+    def __init__(self, caster: Caster):
+        self._caster = caster
         self.available = False         # the display has a sound process to listen to
 
     def listening(self) -> bool:
-        return bool(self._queues)
-
-    def join(self) -> queue.Queue:
-        q: queue.Queue = queue.Queue(maxsize=10)
-        with self._lock:
-            self._queues.add(q)
-        return q
-
-    def leave(self, q: queue.Queue) -> None:
-        with self._lock:
-            self._queues.discard(q)
+        return self._caster.has_listeners
 
     def publish(self, frame: bytes) -> None:
-        with self._lock:
-            qs = list(self._queues)
-        for q in qs:
-            try:
-                q.put_nowait(frame)
-            except queue.Full:
-                pass
+        self._caster.sound(frame)
 
 
 class Hub:
     def __init__(self):
-        self._cond = threading.Condition()
-        self._json = json.dumps({"phase": "idle"})
-        self._version = 0
+        self.caster = Caster()         # the one thread that sends every live stream
+        self.live = Channel(json.dumps({"phase": "idle"}), self.caster)      # live timing
         self._cmds: queue.Queue = queue.Queue()
         self._last_publish = 0.0
         self.trust_loopback = False    # tests and dev only: treat 127.0.0.1 as home
         self.season = "season-1"       # the championship the pages show and "next round" continues
         self.closed = False
         self.visitor = None            # called with each web visitor's IP (the display's hotspot panel)
-        self.view = Channel(json.dumps({"key": None}))   # race view frames (display only, not headless)
+        self.view = Channel(json.dumps({"key": None}), self.caster)   # race view frames (display only, not headless)
         self.view_assets: ViewAssets | None = None
-        self.audio = AudioCast()
+        self.audio = AudioCast(self.caster)
         self._last_view = 0.0
 
     # ---- race loop side
@@ -209,11 +187,7 @@ class Hub:
 
     def publish(self, snap: dict) -> None:
         self._last_publish = time.monotonic()
-        data = json.dumps(snap, separators=(",", ":"))
-        with self._cond:
-            self._json = data
-            self._version += 1
-            self._cond.notify_all()
+        self.live.publish(json.dumps(snap, separators=(",", ":")))
 
     def commands(self) -> list[dict]:
         out = []
@@ -224,11 +198,8 @@ class Hub:
                 return out
 
     def close(self) -> None:
-        with self._cond:
-            self.closed = True
-            self._version += 1
-            self._cond.notify_all()
-        self.view.close()
+        self.closed = True
+        self.caster.close()
 
     def view_due(self) -> bool:
         return time.monotonic() - self._last_view >= VIEW_S
@@ -244,10 +215,4 @@ class Hub:
         self._cmds.put(cmd)
 
     def latest(self) -> tuple[int, str]:
-        with self._cond:
-            return self._version, self._json
-
-    def wait(self, after: int, timeout: float = 15.0) -> tuple[int, str]:
-        with self._cond:
-            self._cond.wait_for(lambda: self._version != after, timeout=timeout)
-            return self._version, self._json
+        return self.live.latest()

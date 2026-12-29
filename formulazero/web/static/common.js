@@ -89,6 +89,29 @@ const FZ = {
       <div class="standcols"><div><h3>Drivers</h3>${table(st.drivers, false)}</div>
         <div><h3>Constructors</h3>${table(st.constructors, true)}<div class="standfoot">${foot}</div></div></div>`;
   },
+  // a live stream that looks after itself: reconnects when it drops, and also when it goes silent (a phone
+  // that changed network or slept often isn't told). A healthy one says something every 5 s (web/cast.py). If one
+  // opens but nothing ever comes through, the next try asks for it uncompressed.
+  stream(url, fn, lost) {
+    let es, heard, got = false, plain = false, retry = null;
+    const open = () => {
+      retry = null; heard = Date.now();
+      es = new EventSource(plain ? url + "?plain=1" : url);
+      es.onmessage = ev => { heard = Date.now(); got = true; fn(JSON.parse(ev.data)); };
+      es.addEventListener("ping", () => { heard = Date.now(); });
+      es.onerror = again;
+    };
+    const again = () => {
+      if (retry) return;
+      es.close();
+      if (lost) lost();
+      retry = setTimeout(open, 2000 + Math.random() * 2000);    // spread out: everyone comes back after a restart
+    };
+    const check = () => { if (!retry && Date.now() - heard > 12000) { if (!got) plain = !plain; again(); } };
+    setInterval(check, 3000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
+    open();
+  },
   esc(s) {
     return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   },

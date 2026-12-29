@@ -74,6 +74,11 @@ uses 8080 alone; `--port N` serves on N only:
 pages with races run headless (no screen or pygame needed), handy for working on the pages.
 Standard library only (no web framework), to stay light on the Pi Zero 2 W.
 
+The pages are served from inside the display process, so their work comes out of the TV's frame time. One
+thread sends every live stream to every viewer (`web/cast.py`: each message packed once, slow viewers skip to
+the newest), pictures are encoded without stopping the race (`web/png.py`), and answers read from files are kept
+until a file changes. Places for outside viewers are set by `GUEST_LIMITS` in `web/server.py`.
+
 ### Championship
 `data/seasons/season-1.json` holds the line-up and calendar (all eight venues, in order). Points are
 25-18-15-12-10-8-6-4-2-1 plus 1 for the fastest lap if that driver finishes in the top ten; ties are
