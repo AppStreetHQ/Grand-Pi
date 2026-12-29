@@ -115,7 +115,8 @@ function render() {
   const hint = document.getElementById("hint");
   const sc = live.flag === "sc" || live.flag === "vsc", wx = FZ.sky(live), wet = wx ? Math.round(live.weather.wet * 100) : 0;
   hint.hidden = !(sc || wx || live.waiting);
-  hint.innerHTML = (live.waiting ? `<div><b>Waiting for the start.</b> ${live.track && live.track.carrots ? "Pick the starting feed and plan your feed stops now" : "Pick your starting " + FZ.esc(((live.track && live.track.tyres) || "Tyres").toLowerCase()) + " and planned stops now"}; the race starts when Start race is pressed.</div>` : "")
+  const about = (live.track && live.track.character || []).map(FZ.esc).join(" · ");   // what the circuit is like
+  hint.innerHTML = (live.waiting ? `<div><b>Waiting for the start.</b> ${about ? `<b>${about}.</b> ` : ""}${live.track && live.track.carrots ? "Pick the starting feed and plan your feed stops now" : "Pick your starting " + FZ.esc(((live.track && live.track.tyres) || "Tyres").toLowerCase()) + " and planned stops now"}; the race starts when Start race is pressed.</div>` : "")
     + (wx ? `<div><span class="tlabel wx ${live.weather.sky}">${wx}</span> <b>Track ${wet}% wet.</b> ${
     { rain: "It's raining: slicks slide, wets grip.", wet: "The rain has stopped, but the track is still soaked.",
       drying: "The track is drying: wets will soon overheat, slicks are coming back." }[live.weather.sky]}</div>` : "")

@@ -25,6 +25,7 @@ from pathlib import Path
 import pygame
 from pygame._sdl2 import video
 
+from ..sim.character import traits
 from ..sim.entities import default_entries
 from ..sim.race import DNF, RUNNING, Race
 from ..sim.track import load_track, watched_laps
@@ -387,14 +388,26 @@ class Display:
             race.step()
 
     def _waiting_card(self, c):
+        """While a round waits on the grid: what the circuit is like (Nige: "long straights",
+        "tight street circuit", "changeable weather"), to help pick a strategy, and how to start."""
         x, y, w, h = TRACK_W // 2 - 110, 96, 220, 52
         c.rect((10, 11, 24), (x, y, w, h), radius=4)
         c.rect(self.hud.accent, (x, y, w, 3))
-        for k, (style, text, col) in enumerate((
-                ("code", "WAITING FOR THE START", (240, 240, 250)),
-                ("small", "Team Principals: set tyres and stops on the pit wall", (150, 152, 175)),
-                ("small", "Then press Start race on the web page", (150, 152, 175)))):
-            c.text(style, text, col, (x + w / 2 - c.size(style, text) / 2, y + 8 + k * 13))
+        words = traits(self.race)
+        lines, cur = [], ""
+        for t in words:                               # the phrases, a line or two of them
+            nxt = f"{cur}  ·  {t}" if cur else t
+            if cur and c.size("small", nxt) > w - 12:
+                lines.append(cur)
+                nxt = t
+            cur = nxt
+        lines.append(cur)
+        rows = [("code", "WAITING FOR THE START", (240, 240, 250))]
+        rows += [("small", ln, self.hud.accent) for ln in lines[:2]]
+        rows.append(("small", "Set strategy on the pit wall, then press Start race", (150, 152, 175)))
+        step = (h - 12) / len(rows)
+        for k, (style, text, col) in enumerate(rows):
+            c.text(style, text, col, (x + w / 2 - c.size(style, text) / 2, y + 6 + k * step))
 
     def _skip_screen(self, c, race):
         c.fill((10, 11, 24))
@@ -994,7 +1007,7 @@ class Display:
         if self.skipping and not race.finished:      # skip: hide the race while it is simulated
             self._layer("skipping", race.leader_lap(), (0, 0, W, H), lambda c: self._skip_screen(c, race), opaque=True)
         if self.waiting:
-            self._layer("waiting", self.round_no, (TRACK_W // 2 - 110, 96, 220, 52), self._waiting_card)
+            self._layer("waiting", (self.round_no, self.race.track.id), (TRACK_W // 2 - 110, 96, 220, 52), self._waiting_card)
         mon = hotspot.MONITOR
         if mon is not None and mon.showing():         # friends' night: how to join, until someone does
             self._layer("hotspot", mon.cfg["url"], hotspot.rect(TRACK_W),

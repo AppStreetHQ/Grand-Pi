@@ -11,6 +11,7 @@ import queue
 import threading
 import time
 
+from ..sim.character import traits
 from ..sim.control import SC, SC_IN, VSC, VSC_ENDING
 from ..sim.race import DNF, FINISHED, RUNNING, Race
 from .cast import Caster
@@ -76,7 +77,7 @@ def snapshot(race: Race, phase: str, paused: bool = False, speed: float = 1.0, e
         track=dict(id=race.track.id, name=race.track.name,
                    safety=race.track.venue_text("SAFETY CAR").capitalize(),
                    tyres=race.track.venue_text("Tyres"), car=race.track.venue_text("car"),
-                   carrots=race.track.carrots),
+                   carrots=race.track.carrots, character=traits(race)),
         lap=race.leader_lap(), laps=race.laps, t=round(race.t, 1), seed=race.seed, code=race.code, grid=race.grid_mode,
         phase=phase, paused=paused, speed=speed, flag=flag, yellow=bool(yellow), flag_label=label, fastest=fl, rows=rows, chart=race.lap_chart(),
         weather=dict(sky=race.sky, wet=round(race.wet, 2), outlook=race.outlook, night=race.night),

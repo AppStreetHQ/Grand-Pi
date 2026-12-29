@@ -14,6 +14,7 @@
     <div>
       <h1 id="title">Live timing</h1>
       <div class="sub" id="subtitle">Waiting for the race…</div>
+      <div class="sub" id="about" hidden></div>
     </div>
     <div class="lapbox"><small>LAP</small> <span id="lap">-</span></div>
   </div>
@@ -89,6 +90,9 @@ function render(s) {
   document.getElementById("title").textContent = s.idle && s.standings ? `${s.standings.season}: final standings` : s.track.name;
   document.title = `${s.track.name} · Live timing`;
   const what = mode.kind === "season" ? `${FZ.esc(mode.season)}, round ${mode.round} of ${mode.rounds}` : "One-off race";
+  const about = document.getElementById("about"), ch = (s.track && s.track.character) || [];   // the circuit, while it waits
+  about.hidden = !(s.waiting && ch.length);
+  about.innerHTML = `<b>${ch.map(FZ.esc).join(" · ")}</b>`;
   document.getElementById("subtitle").innerHTML = `${what} · ${s.laps} laps · ${s.code ? `race <span class="mono">${s.code}</span>` : `seed <span class="mono">${s.seed}</span>`}`;
   document.getElementById("lap").textContent = s.phase === "grid" ? `0/${s.laps}` : `${s.lap}/${s.laps}`;
   const flag = document.getElementById("flag");
