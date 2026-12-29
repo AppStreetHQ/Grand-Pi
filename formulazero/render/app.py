@@ -39,7 +39,7 @@ from .trackhd import track_layer, track_window
 from ..sim.rewind import REWIND_S, Rewind
 from .replay import BOX_H, BOX_W, BURST_PX, BURST_S, REPLAY_CAR, ZOOM, Incidents, burst_surface
 from ..sim.line import half_width_m
-from ..web.hub import ViewAssets
+from ..web.hub import ViewAssets, setting_up
 from .venue import (TRACK_W, W, H, Projection, background, flag_post_xy, moved_flag_posts,
                     retirement_bays, turn_labels)
 
@@ -1061,6 +1061,28 @@ def _scale_for(size: tuple[int, int]) -> float:
     return min(size[0] / W, size[1] / H)
 
 
+def _setting_up_card(renderer, size: tuple[int, int], track_id: str, grid: str) -> None:
+    """On the TV while a race is set up: that holds the display for several seconds on a Pi, and it
+    used to freeze on whatever came before. Sits where the "waiting for the start" box will be."""
+    doing, name = setting_up(track_id, grid)
+    k = _scale_for(size)
+    surf = pygame.Surface((round(W * k), round(H * k)))
+    surf.fill((10, 11, 24))
+    c = Canvas(surf, k)
+    x, y, w, h = TRACK_W // 2 - 110, 96, 220, 52
+    c.rect((22, 24, 44), (x, y, w, h), radius=4)
+    c.rect((255, 210, 60), (x, y, w, 3))
+    for style, text, col, dy in (("big", name.upper(), (240, 240, 250), 9), ("code", doing.upper(), (255, 210, 60), 31)):
+        c.text(style, text, col, (x + w / 2 - c.size(style, text) / 2, y + dy))
+    tex = _texture(renderer, surf, smooth=False)
+    tex.blend_mode = 0
+    for _ in range(2):              # twice: a page flip can leave the newest frame waiting for the next one
+        renderer.draw_color = (0, 0, 0, 255)
+        renderer.clear()
+        tex.draw(dstrect=pygame.FRect((size[0] - surf.get_width()) / 2, (size[1] - surf.get_height()) / 2, *surf.get_size()))
+        renderer.present()
+
+
 def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, loop=False,
         grid="quali", show_fps=False, max_fps: int = FPS, season: str | None = None,
         web_port: int | None = 0, sound: bool = True, sound_device: str | None = None,
@@ -1084,6 +1106,8 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
             track_id = champ.season.calendar[-1]
         else:
             track_id = champ.next_round()[1]
+    if not (champ is not None and champ.complete):    # (then it goes to the final standings instead)
+        _setting_up_card(renderer, window.size, track_id, grid)
     d = Display(track_id, laps, seed, speed, grid, champ=champ)
     if champ is not None and champ.complete:
         d.standings_at = time.monotonic()
@@ -1091,6 +1115,12 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
     size = window.size
     d.prepare(renderer, _scale_for(size))
     clock = pygame.time.Clock()
+
+    def setting_up_next(tid: str, how: str) -> None:       # said on the TV and the web pages before each set-up
+        _setting_up_card(renderer, window.size, tid, how)
+        if hub is not None:
+            hub.building(tid, how)
+
     paused = False
     muted = False
     fps_font = Fonts().small
@@ -1170,7 +1200,7 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                 elif cmd["cmd"] == "slower":
                     d.speed = max(0.25, d.speed / 2)
                 elif cmd["cmd"] == "start":            # a one-off race: never counts for the championship
-                    hub.building(cmd["track"], cmd["grid"])
+                    setting_up_next(cmd["track"], cmd["grid"])
                     d = Display(cmd["track"], cmd["laps"], cmd["seed"], d.speed, cmd["grid"], hold_start=True)
                     d.hold = True                      # stays on its results screen (no --loop restart)
                     d.prepare(renderer, _scale_for(size))
@@ -1178,7 +1208,7 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                 elif cmd["cmd"] == "restart" and not d.idle and not (d.champ is not None and d.race.finished):
                     # same venue, laps and grid, a fresh race from the lights (a round restarts uncounted)
                     hold = getattr(d, "hold", False)
-                    hub.building(d.track.id, d.grid)
+                    setting_up_next(d.track.id, d.grid)
                     d = Display(d.track.id, d.laps, None, d.speed, d.grid, champ=d.champ, hold_start=hold)
                     d.hold = hold
                     d.prepare(renderer, _scale_for(size))
@@ -1189,7 +1219,7 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                         champ = Championship.load(hub.season)
                     champ = type(champ).load(champ.season.id)    # pick up rounds saved since
                     if not champ.complete:
-                        hub.building(champ.next_round()[1], grid)
+                        setting_up_next(champ.next_round()[1], grid)
                         d = Display(champ.next_round()[1], laps, None, d.speed, grid, champ=champ)
                         d.prepare(renderer, _scale_for(size))
                         paused = False
@@ -1207,8 +1237,7 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                 d.standings_at = now
             if d.standings_at is not None and not d.champ.complete and \
                     (d.standings_at < 0 or now - d.standings_at > STANDINGS_S):
-                if hub is not None:
-                    hub.building(d.champ.next_round()[1], grid)
+                setting_up_next(d.champ.next_round()[1], grid)
                 d = Display(d.champ.next_round()[1], laps, None, d.speed, grid, champ=d.champ)
                 d.prepare(renderer, _scale_for(size))
         elif loop and not getattr(d, "hold", False) and d.finished_at and time.monotonic() - d.finished_at > RESULTS_S:
