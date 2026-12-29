@@ -539,7 +539,8 @@ class Race:
             else:
                 c.tyre_call = True         # stands until the stop, or until the weather turns
         if plan_lap != "keep":
-            c.plan_lap = None if plan_lap is None else max(1, min(self.laps - 1, int(plan_lap)))
+            # the race's last lap (the slider's far end) = no stop: run to the flag (Nige)
+            c.plan_lap = None if plan_lap is None or int(plan_lap) >= self.laps else max(1, int(plan_lap))
             c.managed = plan_lap is not None
         if pit_now is True and not c.pit_due and not c.in_pit:
             c.pit_due, c.pit_for, c.pit_now = True, "tyres", True

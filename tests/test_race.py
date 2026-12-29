@@ -167,3 +167,20 @@ def test_rewind_keeps_the_pit_wall_calls():
     back.keep_calls(race)
     c = back.car(1)
     assert (c.plan_lap, c.managed, c.next_compound) == (12, True, "hard")
+
+
+def test_slider_end_means_no_stop():
+    """The stop slider's far end (the race's last lap) = no stop: run to the flag, and the team
+    doesn't pit the car by itself (Nige); Pit now still works."""
+    from formulazero.sim.entities import default_entries
+    from formulazero.sim.race import Race
+    from formulazero.sim.track import load_track
+    race = Race(load_track("neon-strip"), default_entries(), laps=40, seed=4)
+    for c in race.cars:
+        race.set_strategy(c.number, plan_lap=40)
+    assert all(c.managed and c.plan_lap is None for c in race.cars)
+    race.run(until=200)
+    race.set_strategy(race.cars[0].number, pit_now=True)
+    race.run()
+    assert not [e for e in race.events if e.kind == "box" and " CALL " in e.text]   # no team calls
+    assert race.cars[0].stop_laps

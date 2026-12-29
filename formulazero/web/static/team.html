@@ -25,7 +25,7 @@
     </div>
     <div class="panel" id="hint" hidden style="margin-bottom:12px"></div>
     <div class="pw" id="cars"></div>
-    <div class="note">The strategists decide when to stop unless you set a lap. Pit now beats any plan; you can stop as often as you like
+    <div class="note">The strategists decide when to stop unless you set a lap; slide to the far end for no stop at all, to the flag. Pit now beats any plan; you can stop as often as you like
       (damage, Safety Car, the weather). On a dry track softs are quickest but hit the cliff after about 7 laps, hards are
       about 2 s a lap slower but can go the whole race, mediums sit between. In the rain slicks have next to no grip: wets are much quicker, inters suit a damp track.
       Inters and wets are slower and wear out fast on a dry one. Left to the team, the strategists switch tyres for you; if you set a lap,
@@ -64,7 +64,7 @@ function carHtml(r) {
                 carrots: !!(live.track && live.track.carrots) };   // a venue's own words; carrot stops (no tyre choice)
   const cur = Math.min(r.laps + 1, live.laps);
   const plan = r.plan_lap, auto = plan == null && !r.managed;   // managed: theirs, no stop planned yet
-  const lo = Math.min(r.laps + 1, live.laps - 1), hi = live.laps - 1;
+  const lo = Math.min(r.laps + 1, live.laps), hi = live.laps;   // far right = no stop, to the flag
   const wear = Math.round(r.tyre.wear * 100);
   const wcol = wear < 60 ? "var(--green)" : wear < 90 ? "#e9cf4c" : wear < 105 ? "#f2902e" : "var(--red)";
   const out = r.status !== "running";
@@ -92,8 +92,8 @@ function carHtml(r) {
     <label style="margin-top:12px">${kit.carrots ? "Next feed stop" : "Next stop"}</label>
     <div class="pwplan">
       <label class="chk"><input type="checkbox" class="auto" ${auto ? "checked" : ""} ${out ? "disabled" : ""}> Team decides</label>
-      <input type="range" class="plan" min="${lo}" max="${hi}" value="${plan ?? Math.min(hi, Math.max(lo, Math.round(live.laps / 2)))}" ${auto || out ? "disabled" : ""}>
-      <span class="mono planlab">${auto ? "—" : plan == null ? "no stop planned" : "lap " + plan}</span>
+      <input type="range" class="plan" min="${lo}" max="${hi}" value="${plan ?? (r.managed ? hi : Math.min(hi, Math.max(lo, Math.round(live.laps / 2))))}" ${auto || out ? "disabled" : ""}>
+      <span class="mono planlab">${auto ? "—" : plan == null ? "no stop: to the flag" : "lap " + plan}</span>
     </div>
     <button class="btn pitnow ${r.boxing ? "boxing" : ""}" ${out || r.pit ? "disabled" : ""}>${r.pit ? "IN THE PITS" : r.boxing ? "BOXING THIS LAP · cancel" : "PIT NOW"}</button>
   </div>`;
@@ -104,7 +104,7 @@ function wire(el, r) {
   el.querySelectorAll("[data-tyre]").forEach(b => b.onclick = () => call(n, { tyre: b.dataset.tyre }));
   const auto = el.querySelector(".auto"), plan = el.querySelector(".plan"), lab = el.querySelector(".planlab");
   auto.onchange = () => call(n, { plan_lap: auto.checked ? null : Number(plan.value) });
-  plan.oninput = () => { dragging[n] = true; lab.textContent = "lap " + plan.value; };
+  plan.oninput = () => { dragging[n] = true; lab.textContent = Number(plan.value) >= live.laps ? "no stop: to the flag" : "lap " + plan.value; };
   plan.onchange = () => { dragging[n] = false; call(n, { plan_lap: Number(plan.value) }); };
   el.querySelector(".pitnow").onclick = () => call(n, { pit_now: !r.boxing });
 }
