@@ -44,12 +44,13 @@ FUEL_PACE_PER_KG = 0.00030     # speed factor lost per kg of fuel
 # once a set is past its life (wear 1.0). Teams watch it and call a driver in when fresh tyres
 # would gain more over the laps left than the stop costs.
 TYRE_LIFE_LAPS = 15.0          # laps an average driver gets out of a set before the cliff
-TYRE_DEG = 0.070               # speed factor lost per unit of wear (0.020 until Dec 20, 0.045 until Dec 23: not stopping won too easily;
-                               # 0.055 until Dec 29: a two-stop never paid in 20 laps)
+TYRE_DEG = 0.060               # speed factor lost per unit of wear (0.020 until Dec 20, 0.045 until Dec 23: not stopping won too easily;
+                               # 0.055 until Dec 29: a two-stop never paid in 20 laps; 0.070 for a day)
 TYRE_CLIFF = 0.20              # x (wear - 1)^2 on top, past the set's life (0.12 for a while: stops did not pay)
 PACE_GAP = 3.0                 # x how much quicker the follower is (car + driver, this lap): counted
                                # like a corner-speed deficit of the car ahead, so a clearly faster
                                # car that keeps getting thwarted makes a move stick a bit more often
+TYRE_DEAD = 0.30               # most a set can lose, down to the canvas (a long race left on dead softs crawled)
 TYRE_GRIP_GAP = 1.0            # x the tyre loss: counted as a corner-speed deficit when following (attacks)
 TYRE_CLIFF_FEAR = 1.2          # the pit wall plans as if the cliff were this much steeper (nobody wants
                                # to find out how hard it drops), so they stop ahead of it
@@ -188,8 +189,10 @@ DAMAGE_DEFEND = 1.5            # x damage: a damaged car can't place itself to c
 WING_PIT = 0.25                # front wing damage at which the team calls the car in for a new nose
 BODY_RETIRE = 0.80             # floor/suspension damage that ends the race on the spot
 BODY_FAIL = 0.20               # x body^2: chance per lap that damage finishes the car later
-PIT_LOSS_S = 20.0              # time lost driving through the pit lane at racing pace (track.json pit_lane.loss_s):
-                               # sets the lane's length
+PIT_LOSS_S = 12.0              # time lost driving through the pit lane at racing pace (track.json pit_lane.loss_s):
+                               # sets the lane's length (20 until Dec 29: a three-stop could never pay)
+COLD_PLAN_S = 2.0              # what the pit wall reckons the cold out-lap and rejoining in traffic cost
+PLAN_STOPS = 3                 # most stops a pit wall's sums look at, from the start
 NOSE_S = (6.0, 10.0)           # stationary time for a nose change (fresh tyres fitted too)
 HAZARD_S = 1.25                 # cars closer than this behind a spin or crash must avoid it
 HAZARD_HIT = 0.45              # chance of hitting it from right behind (less with gap and composure)
@@ -213,10 +216,13 @@ TYRE_NAMES = {"soft": "SOFTS", "medium": "MEDIUMS", "hard": "HARDS", "inter": "I
 # ** LENGTH_PACE: a short race is not just a 20-lapper cut short (where nobody would stop), and a
 # long one is not one played out again and again. 10 laps: none or one stop; 20: mostly one, a
 # two-stop at some tracks; 35: one or two. Hards can always go the distance (as at 20 laps).
-REF_LAPS, LENGTH_PACE = 20, 0.8
+# Dec 29 (Nige): at 20 laps hards with few or no stops, two stops on mediums and three on softs
+# should all be ways to win: softs life 4.5, mediums 8.5 (+2% pace), hards 23 (+4.5%), a shorter
+# pit lane, and LENGTH_PACE 0.3 (was 0.8) keeping 10-lap races to none or one stop.
+REF_LAPS, LENGTH_PACE = 20, 0.3
 SHORT_LAPS = 10                # races shorter than this wear tyres as a 10-lapper (a sprint's are fine)
-COMPOUNDS = {"soft": (0.0, TYRE_LIFE_LAPS / 6.0), "medium": (0.016, TYRE_LIFE_LAPS / 9.0),
-             "hard": (0.035, TYRE_LIFE_LAPS / 23.0), "inter": (0.055, 3.0), "wet": (0.085, 5.0)}
+COMPOUNDS = {"soft": (0.0, TYRE_LIFE_LAPS / 4.5), "medium": (0.020, TYRE_LIFE_LAPS / 8.5),
+             "hard": (0.045, TYRE_LIFE_LAPS / 23.0), "inter": (0.055, 3.0), "wet": (0.085, 5.0)}
 # (inters and wets are slower than any slick on a dry track: 0.03 / 0.06 until Dec 29)
 CARROT_WEAR = 1.1             # a carrot-stop venue's wear (see wear_map): about one stop in 20 laps
 TYRE_GUESS = (0.92, 1.08)      # each pit wall's read of how long each compound lasts, x the truth
@@ -246,7 +252,7 @@ def tyre_loss(wear: float, pace: float = 1.0) -> float:
     """Speed factor lost on a set this worn (1.0 = the end of its life, where the cliff starts);
     pace scales the steady loss for the race length (see LENGTH_PACE)."""
     over = wear - 1.0
-    return TYRE_DEG * pace * wear + (TYRE_CLIFF * over * over if over > 0 else 0.0)
+    return min(TYRE_DEAD, TYRE_DEG * pace * wear + (TYRE_CLIFF * over * over if over > 0 else 0.0))
 
 
 def tyre_dread(wear: float, pace: float = 1.0) -> float:
@@ -653,9 +659,11 @@ class Race:
 
     def _corner_factor(self, c: CarState) -> float:
         # a typical corner: between the slow- and fast-corner effect of floor damage, and the
-        # grip the tyres have left (a car on fresh tyres can follow through the turns and attack)
+        # grip the tyres have left (a car on fresh tyres, or softer ones, can follow through the
+        # turns and attack)
         return (1.0 - WING_SPEED * c.wing - BODY_SPEED[0] * c.body * (1 + BODY_SLOW_CORNER) / 2
-                - TYRE_GRIP_GAP * self._loss(c.tyre) - (self._grip_loss(c.compound) if self.wet else 0.0))
+                - TYRE_GRIP_GAP * (self._loss(c.tyre) + (0.0 if self.wet else self._off(c.compound)))
+                - (self._grip_loss(c.compound) if self.wet else 0.0))
 
     def _slower(self, a: CarState, c: CarState) -> float:
         """How much slower through the corners a is than c because of damage or worn tyres (0 = no worse)."""
@@ -1400,9 +1408,9 @@ class Race:
         self._pit(c, tc)
         return True
 
-    def _tyre_table(self, c: CarState, n: int, lap_t: float, stop: float) -> tuple[list, list]:
+    def _tyre_table(self, c: CarState, n: int, lap_t: float, stop: float, more: int = PLAN_STOPS - 1) -> tuple[list, list]:
         """The pit wall's sums for the last m laps of the race (m = 0..n) starting on a fresh set,
-        with at most one more stop after it: (cost in s, compound to fit) for each m. Costs are the
+        with at most `more` stops after it: (cost in s, compound to fit) for each m. Costs are the
         time lost to tyre wear and to the compound's own pace, as this pit wall reads them."""
         dry = self.slicks
         S = {}
@@ -1413,18 +1421,21 @@ class Race:
                 acc += lap_t * (self._off(k) + self._dread((a + 0.5) * r))
                 row.append(acc)
             S[k] = row
-        one = [min((S[k][m], k) for k in dry) for m in range(n + 1)]       # no more stops
-        two = list(one)
-        for m in range(2, n + 1):
-            for k in dry:
-                for i in range(1, m):
-                    v = S[k][i] + stop + one[m - i][0]
-                    if v < two[m][0]:
-                        two[m] = (v, k)
-        return [v for v, _ in two], [k for _, k in two]
+        best = [min((S[k][m], k) for k in dry) for m in range(n + 1)]      # no more stops
+        for _ in range(more):                                               # ...then one more each time
+            prev, best = best, list(best)
+            for m in range(2, n + 1):
+                for k in dry:
+                    row = S[k]
+                    for i in range(1, m):
+                        v = row[i] + stop + prev[m - i][0]
+                        if v < best[m][0]:
+                            best[m] = (v, k)
+        return [v for v, _ in best], [k for _, k in best]
 
     def _stop_cost(self) -> float:
-        return (self.track.pit_lane or {}).get("loss_s", PIT_LOSS_S) + sum(TYRE_STOP_S) / 2 + STUCK_P * sum(STUCK_S) / 2
+        return (self.track.pit_lane or {}).get("loss_s", PIT_LOSS_S) + sum(TYRE_STOP_S) / 2 + STUCK_P * sum(STUCK_S) / 2 \
+            + COLD_PLAN_S
 
     def _rain_hold(self, c: CarState) -> bool:
         """With rain forecast close, does this car's pit wall put off its dry stop (for at most
@@ -1474,7 +1485,8 @@ class Race:
         if c.tyre_laps >= 2:
             r = max(c.tyre / c.tyre_laps, r * 0.5)   # what this set is actually doing
         w, off = c.tyre, self._off(c.compound)
-        rest, fit = self._tyre_table(c, n, lap_t, green)
+        dry_stops = sum(k in SLICKS for _, k in c.stop_laps)
+        rest, fit = self._tyre_table(c, n, lap_t, green, max(0, PLAN_STOPS - 1 - dry_stops))
 
         def run(w0: float, rate: float, laps: int) -> float:
             return sum(off + self._dread(w0 + (a + 0.5) * rate) for a in range(laps)) * lap_t

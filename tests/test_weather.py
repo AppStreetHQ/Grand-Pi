@@ -148,10 +148,11 @@ class WetRaceTests(unittest.TestCase):
         r = field(weather=shower(), seed=4)         # (a seed where car 1 doesn't break down first)
         r.set_strategy(1, plan_lap=7)               # a set lap: no strategist's stop for the rain
         r.run(until=130)
+        before = len(r.car(2).stop_laps)            # (its team may already have brought it in)
         r.set_strategy(2, tyre="inter", pit_now=True)
         r.run()
         self.assertEqual([lap for lap, _ in r.car(1).stop_laps][:1], [7])
-        self.assertEqual(r.car(2).stop_laps[0][1], "inter")
+        self.assertEqual(r.car(2).stop_laps[before][1], "inter")
 
     def test_team_principal_runs_it_all(self):
         """With Team decides unticked the team never calls the car in, rain included; a stop the
