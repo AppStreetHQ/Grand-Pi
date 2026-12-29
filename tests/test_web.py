@@ -224,3 +224,34 @@ def test_one_off_from_the_web_waits_too(tmp_path, monkeypatch):
     save_settings(autorun=True)
     run.handle(dict(cmd="start", track="park", laps=3, seed=5, grid="quali"))
     assert not run.snap()["waiting"]
+
+
+def test_pit_wall_links_learn_the_public_address(tmp_path, monkeypatch):
+    """Links use the address friends come in on (via the internet-facing listener), kept on the Pi."""
+    monkeypatch.setenv("FZ_DATA", str(tmp_path))
+    from formulazero.sim.entities import load_settings
+    from formulazero.web.server import public_address
+    assert public_address({"Host": "race.example.com"}) == "https://race.example.com"
+    assert public_address({"Host": "race.example.com:443", "X-Forwarded-Proto": "http"}) == "http://race.example.com"
+    for bad in ("192.168.4.24:8080", "localhost:8090", "formulazero.local", "", "evil.com/x"):
+        assert public_address({"Host": bad}) is None, bad
+    hub = Hub()
+    hub.trust_loopback = True
+    web = WebServer(hub, port=0, host="127.0.0.1")
+    web.add_port(0, "127.0.0.1", public=True)
+    web.start(quiet=True)
+    try:
+        home, outside = web.port, web.also[-1].server_address[1]
+        _get(home, "/live")                                       # home visits teach nothing
+        assert not load_settings().get("public_address")
+        req = urllib.request.Request(f"http://127.0.0.1:{outside}/live", headers={"Host": "race.example.com"})
+        urllib.request.urlopen(req, timeout=5).read()
+        assert load_settings()["public_address"] == "https://race.example.com"
+        assert json.loads(_get(home, "/api/settings")[2])["public_address"] == "https://race.example.com"
+        assert _post(home, "/api/settings", {"public_address": "not a url"})[0] == 400
+        assert _post(home, "/api/settings", {"public_address": "https://other.example.org/"})[1] == \
+            {"public_address": "https://other.example.org"}
+        assert _post(outside, "/api/settings", {"public_address": "https://evil.example"})[0] == 403
+        assert _get(home, "/api/teamkeys")[0] == 200
+    finally:
+        web.stop()

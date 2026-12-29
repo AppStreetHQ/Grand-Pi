@@ -94,7 +94,8 @@ function render(d) {
       <td class="bar"><i style="background:linear-gradient(${t.primary} 65%, ${t.accent} 65%)"></i></td>
       <td><input class="tname" maxlength="20" value="${FZ.esc(t.name)}" placeholder="${FZ.esc(t.default.name)}"></td>
       <td class="w3"><input class="tshort mono" maxlength="3" value="${FZ.esc(t.short)}" placeholder="${FZ.esc(t.default.short)}"></td>
-      <td><input class="towner" maxlength="32" value="${FZ.esc(t.owner)}" placeholder="Whose team?"></td>
+      <td class="tpcell"><input class="towner" maxlength="32" value="${FZ.esc(t.owner)}" placeholder="Whose team?">
+        <button class="btn ghost pwlink" data-team="${t.id}" hidden title="Their private pit wall link, to send them">Copy pit wall link</button></td>
       <td>${chips(t.traits, d.traits.team)}</td>
     </tr>`).join("");
   document.getElementById("drivers").innerHTML = d.teams.map(t => t.drivers.map(dr => `
@@ -105,6 +106,11 @@ function render(d) {
       <td class="team tmname" data-team="${t.id}">${FZ.esc(t.name)}</td>
       <td>${chips(dr.traits, d.traits.driver)}</td>
     </tr>`).join("")).join("");
+  FZ.pitLinks().then(links => document.querySelectorAll(".pwlink").forEach(b => {
+    if (!links[b.dataset.team]) return;
+    b.hidden = false;
+    FZ.copyButton(b, links[b.dataset.team], "Copy pit wall link");
+  })).catch(() => {});
   // typing a name suggests the 3-letter code until the code is typed by hand
   document.querySelectorAll(".trow").forEach(row => {
     for (const [n, c, f] of [[".tname", ".tshort", shortOf], [".dname", ".dcode", codeOf]]) {

@@ -71,6 +71,21 @@ def gateways() -> set[str]:
     return gws
 
 
+PUBLIC_HOST_RE = re.compile(r"(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
+
+
+def public_address(headers) -> str | None:
+    """The address friends reach us on (e.g. https://race.example.com), from a request that came in
+    through the internet-facing listener (Caddy passes the visitor's Host on): a real domain name,
+    not an IP, localhost or a .local name. None if it doesn't look like one."""
+    host = (headers.get("X-Forwarded-Host") or headers.get("Host") or "").split(",")[0].strip().lower()
+    host = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+    if not PUBLIC_HOST_RE.fullmatch(host) or host.endswith((".local", ".lan", ".home", ".internal")):
+        return None
+    proto = (headers.get("X-Forwarded-Proto") or "https").split(",")[0].strip().lower()
+    return f"{'http' if proto == 'http' else 'https'}://{host}"
+
+
 def is_home(client_ip: str, headers) -> bool:
     """A visitor on the home network: a private LAN address, not the router itself, and no proxy/tunnel
     headers. Loopback counts as outside (a proxy or tunnel on the Pi arrives from there), and so does
@@ -180,6 +195,7 @@ _slots = _Slots()
 
 
 def make_handler(hub: Hub, public: bool = False):
+    learnt: list = []                    # the public address is known (stop looking)
     slots = _slots          # one count across every listener
 
     class Handler(BaseHTTPRequestHandler):
@@ -236,6 +252,22 @@ def make_handler(hub: Hub, public: bool = False):
         def _seen(self):
             if hub.visitor is not None:
                 hub.visitor(self.client_address[0])
+            if public:
+                self._learn_address()
+
+        def _learn_address(self):
+            """Pit wall links use the address friends come in on, learnt from the first visit through
+            the internet-facing listener (Settings can change it), so nobody has to type it."""
+            if learnt:
+                return
+            from ..sim.entities import load_settings, save_settings
+            if load_settings().get("public_address"):
+                learnt.append(True)
+                return
+            addr = public_address(self.headers)
+            if addr:
+                save_settings(public_address=addr)
+                learnt.append(True)
 
         def _home(self) -> bool:
             if public:                           # the internet-facing listener: never home
@@ -316,7 +348,8 @@ def make_handler(hub: Hub, public: bool = False):
                                       "application/json")
                 if path == "/api/settings":
                     from ..sim.entities import load_settings
-                    return self._json(dict(autorun=bool(load_settings().get("autorun"))))
+                    s = load_settings()
+                    return self._json(dict(autorun=bool(s.get("autorun")), public_address=s.get("public_address") or ""))
                 if path == "/api/wifi":
                     return self._wifi(wifi.status)
                 if path == "/api/wifi/scan":
@@ -393,6 +426,12 @@ def make_handler(hub: Hub, public: bool = False):
                 grid = body.get("grid") if body.get("grid") in ("quali", "pace", "random") else "quali"
                 hub.send(dict(cmd="start", track=track, laps=laps, seed=seed, grid=grid))
                 return self._json({"ok": True})
+            if path == "/api/settings" and "public_address" in body:      # Settings > Pit wall links
+                from ..sim.entities import save_settings
+                addr = str(body.get("public_address") or "").strip().rstrip("/")
+                if addr and not re.fullmatch(r"https?://[\w.-]+(:\d+)?", addr):
+                    return self._json({"error": "the address should look like https://race.example.com"}, 400)
+                return self._json(dict(public_address=save_settings(public_address=addr)["public_address"]))
             if path == "/api/settings":
                 from ..sim.entities import save_settings
                 if not isinstance(body.get("autorun"), bool):

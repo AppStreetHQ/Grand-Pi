@@ -200,3 +200,18 @@ FZ.copy = function (text) {
   t.remove();
   return ok ? Promise.resolve() : Promise.reject(new Error("copy failed"));
 };
+
+// Each team's private pit wall link (home only: /api/teamkeys is refused from outside), on the
+// address friends use: Settings > Pit wall links, learnt from their first visit, else this page's own.
+FZ.pitLinks = async function () {
+  const [keys, s] = await Promise.all([fetch("/api/teamkeys").then(r => r.ok ? r.json() : []),
+                                       fetch("/api/settings").then(r => r.ok ? r.json() : {})]);
+  const base = (s.public_address || localStorage.getItem("fzPublicAddress") || location.origin).replace(/\/+$/, "");
+  return Object.fromEntries(keys.map(t => [t.id, `${base}/team/${t.id}?key=${encodeURIComponent(t.key)}`]));
+};
+// A Copy button: copies at once on the press (Safari only allows it there, so the text is ready first).
+FZ.copyButton = function (b, text, label) {
+  b.onclick = () => FZ.copy(text)
+    .then(() => { b.textContent = "Copied"; setTimeout(() => b.textContent = label, 1500); })
+    .catch(() => window.prompt("Copy this link:", text));
+};

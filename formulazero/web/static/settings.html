@@ -38,7 +38,8 @@
   <h2>Pit wall links</h2>
   <div class="panel">
     <div class="sub" style="margin-bottom:10px">Send each friend their own team's link. From outside your home network it's the only
-      way to make calls on the pit wall, and only for that team. Reset a link to stop it working.</div>
+      way to make calls on the pit wall, and only for that team. Reset a link to stop it working. The same Copy button
+      sits beside each Team Principal on Teams &amp; drivers.</div>
     <label for="pubaddr">Address friends use</label>
     <input id="pubaddr" style="max-width:420px;margin-bottom:10px">
     <table><tbody id="keys"></tbody></table>
@@ -87,11 +88,22 @@
 <script>
 FZ.nav("/settings");
 const pub = document.getElementById("pubaddr");
-pub.value = localStorage.getItem("fzPublicAddress") || location.origin;
-pub.onchange = () => { localStorage.setItem("fzPublicAddress", pub.value.trim().replace(/\/+$/, "")); loadKeys(); };
+// The address is kept on the Pi (learnt from friends' first visit, or typed here); one typed in this
+// browser before that is handed over once.
+pub.onchange = async () => {
+  try { await FZ.post("/api/settings", { public_address: pub.value.trim().replace(/\/+$/, "") }); }
+  catch (e) { window.alert(e.message || e); }
+  loadKeys();
+};
 async function loadKeys() {
-  const teams = await fetch("/api/teamkeys").then(r => r.json());
-  const base = (pub.value.trim() || location.origin).replace(/\/+$/, "");
+  const [teams, s] = await Promise.all([fetch("/api/teamkeys").then(r => r.json()), fetch("/api/settings").then(r => r.json())]);
+  const old = localStorage.getItem("fzPublicAddress");
+  if (!s.public_address && old && old !== location.origin) {
+    try { await FZ.post("/api/settings", { public_address: old }); s.public_address = old; } catch (e) { /* keep going */ }
+  }
+  if (document.activeElement !== pub) pub.value = s.public_address || "";
+  pub.placeholder = `${location.origin} (until a friend visits from outside)`;
+  const base = (s.public_address || location.origin).replace(/\/+$/, "");
   document.getElementById("keys").innerHTML = teams.map(t => {
     const link = `${base}/team/${t.id}?key=${encodeURIComponent(t.key)}`;
     return `<tr><td class="bar"><i style="background:${t.primary}"></i></td>
@@ -100,9 +112,7 @@ async function loadKeys() {
       <td class="r"><button class="btn ghost" data-copy="${FZ.esc(link)}">Copy</button>
         <button class="btn ghost" data-reset="${t.id}">Reset</button></td></tr>`;
   }).join("");
-  document.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => FZ.copy(b.dataset.copy)
-    .then(() => { b.textContent = "Copied"; setTimeout(() => b.textContent = "Copy", 1500); })
-    .catch(() => window.prompt("Copy this link:", b.dataset.copy)));
+  document.querySelectorAll("[data-copy]").forEach(b => FZ.copyButton(b, b.dataset.copy, "Copy"));
   document.querySelectorAll("[data-reset]").forEach(b => b.onclick = async () => {
     if (!window.confirm("Make a new link for this team? The old one stops working.")) return;
     await FZ.post("/api/teamkeys/reset", { team: b.dataset.reset }); loadKeys();
