@@ -23,7 +23,7 @@ TEAM_TRAITS = [
     ("aero_efficiency", "Aero", "low drag: speed on the straights"),
     ("downforce", "Downforce", "grip in fast corners"),
     ("grip", "Grip", "mechanical grip in slow corners"),
-    ("reliability", "Reliability", "red = more likely to break down"),
+    ("reliability", "Reliability", "how rarely it breaks down by itself: nobody is fragile, damage is what takes cars out"),
 ]
 DRIVER_TRAITS = [
     ("pace", "Pace", "raw speed"),
@@ -44,12 +44,15 @@ def _value(obj, key: str) -> float:
 
 
 def _levels(objs: list, traits: list) -> dict[str, dict[str, int]]:
-    """Per object id, per trait: 1-5 by rank within the field (ties share a level)."""
+    """Per object id, per trait: 1-5 by rank within the field (ties share a level); reliability 3-5."""
     out = {o.id: {} for o in objs}
     for key, _, _ in traits:
         vals = [_value(o, key) for o in objs]
         n = len(vals)
         for o, v in zip(objs, vals):
+            if key == "reliability":            # never weak (Nige): average, strong or very strong
+                out[o.id][key] = 3 if v < 89 else 4 if v < 93 else 5
+                continue
             below = sum(x < v for x in vals) + 0.5 * (sum(x == v for x in vals) - 1)
             frac = below / (n - 1) if n > 1 else 0.5
             out[o.id][key] = 1 + min(4, int(frac * 5))

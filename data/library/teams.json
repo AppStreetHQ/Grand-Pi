@@ -10,7 +10,7 @@
     "downforce": 93,
     "grip": 88,
     "braking": 84,
-    "reliability": 80
+    "reliability": 89
   },
   {
     "id": "halcyon",
@@ -23,7 +23,7 @@
     "downforce": 87,
     "grip": 87,
     "braking": 88,
-    "reliability": 92
+    "reliability": 95
   },
   {
     "id": "kestrel",
@@ -36,7 +36,7 @@
     "downforce": 86,
     "grip": 97,
     "braking": 97,
-    "reliability": 84
+    "reliability": 91
   },
   {
     "id": "ardent",
@@ -49,7 +49,7 @@
     "downforce": 83,
     "grip": 84,
     "braking": 86,
-    "reliability": 80
+    "reliability": 89
   },
   {
     "id": "morrow",
@@ -62,7 +62,7 @@
     "downforce": 84,
     "grip": 84,
     "braking": 82,
-    "reliability": 86
+    "reliability": 92
   },
   {
     "id": "solace",
@@ -75,7 +75,7 @@
     "downforce": 80,
     "grip": 82,
     "braking": 78,
-    "reliability": 90
+    "reliability": 94
   },
   {
     "id": "ironvale",
@@ -88,7 +88,7 @@
     "downforce": 72,
     "grip": 76,
     "braking": 74,
-    "reliability": 72
+    "reliability": 85
   },
   {
     "id": "lumen",
@@ -101,7 +101,7 @@
     "downforce": 88,
     "grip": 84,
     "braking": 80,
-    "reliability": 82
+    "reliability": 90
   },
   {
     "id": "corvid",
@@ -114,7 +114,7 @@
     "downforce": 74,
     "grip": 74,
     "braking": 70,
-    "reliability": 70
+    "reliability": 84
   },
   {
     "id": "pelagic",
@@ -127,7 +127,7 @@
     "downforce": 78,
     "grip": 88,
     "braking": 88,
-    "reliability": 82
+    "reliability": 90
   },
   {
     "id": "ember",
@@ -140,6 +140,6 @@
     "downforce": 80,
     "grip": 80,
     "braking": 72,
-    "reliability": 76
+    "reliability": 87
   }
 ]

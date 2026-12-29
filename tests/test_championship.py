@@ -149,8 +149,10 @@ def test_randomised_performance(tmp_path, monkeypatch):
             assert sorted(getattr(t, key) for t in new.teams.values()) == sorted(getattr(t, key) for t in lib.teams.values())
         for objs, traits in (([new.teams[t] for t, _ in season.lineup], TEAM_TRAITS),
                              ([new.drivers[d] for _, ds in season.lineup for d in ds], DRIVER_TRAITS)):
-            for lv in _levels(objs, [t for t in traits if t[0] != "aggression"]).values():
+            for lv in _levels(objs, [t for t in traits if t[0] not in ("aggression", "reliability")]).values():
                 assert max(lv.values()) >= 4 and min(lv.values()) <= 2     # strengths and weaknesses, always
+        for lv in _levels(list(new.teams.values()), TEAM_TRAITS).values():
+            assert lv["reliability"] >= 3                                   # nobody fragile (Nige)
     # a season keeps the performance it started with; the shuffle applies from the next one
     c = Championship.load("season-1")
     c.reset()

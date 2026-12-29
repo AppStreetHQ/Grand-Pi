@@ -13,6 +13,10 @@ from pathlib import Path
 from .physics import CarPhysics
 
 
+# Nobody is fragile as standard (Nige): a car's own breakdowns stay rare; damage is what takes cars out
+RELIABILITY_FLOOR = 84.0
+
+
 def _lerp(a: float, b: float, r: float) -> float:
     return a + (b - a) * max(0.0, min(100.0, r)) / 100.0
 
@@ -48,7 +52,7 @@ class Team:
     @property
     def failure_per_lap(self) -> float:
         """Probability of a mechanical DNF on any given lap."""
-        return _lerp(0.0016, 0.0001, self.reliability)
+        return _lerp(0.0016, 0.0001, max(RELIABILITY_FLOOR, self.reliability))
 
 
 @dataclass(frozen=True)
@@ -279,7 +283,8 @@ def random_ratings(season: "Season", lib: "Library", rng=None) -> dict:
     team_ids = [t for t, _ in season.lineup]
     drv_ids = [d for _, ds in season.lineup for d in ds]
     return dict(
-        teams=deal(team_ids, [lib.teams[t] for t in team_ids], RANDOM_TEAM, RANDOM_TEAM),
+        teams=deal(team_ids, [lib.teams[t] for t in team_ids], RANDOM_TEAM,
+                   [k for k in RANDOM_TEAM if k != "reliability"]),      # reliability is never a weakness
         drivers=deal(drv_ids, [lib.drivers[d] for d in drv_ids], RANDOM_DRIVER,
                      [k for k in RANDOM_DRIVER if k != "aggression"]))   # ambition is neither good nor bad
 
