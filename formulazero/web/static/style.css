@@ -114,6 +114,8 @@ table.edit td.w3 input { width: 58px; min-width: 0; text-transform: uppercase; t
 table.edit td.bar i { height: 30px; }
 .dcell { display: flex; align-items: center; gap: 6px; }
 .chips { display: flex; gap: 3px; flex-wrap: nowrap; }
+.pwcar .chips { flex-wrap: wrap; }      /* a phone's pit wall: all the driver's chips on show */
+@media (max-width: 600px) { .owner { display: block; font-size: 12px; } }   /* long Team Principal names on a phone */
 .chip { font-size: 10.5px; font-weight: 800; padding: 3px 6px; border-radius: 4px; color: #111; letter-spacing: .02em; cursor: help; white-space: nowrap; }
 .chip.g1 { background: #e5484d; } .chip.g2 { background: #f2902e; } .chip.g3 { background: #e9cf4c; }
 .chip.g4 { background: #9ad66f; } .chip.g5 { background: #2fc274; }

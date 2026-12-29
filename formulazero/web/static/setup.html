@@ -94,7 +94,7 @@ function render(d) {
       <td class="bar"><i style="background:linear-gradient(${t.primary} 65%, ${t.accent} 65%)"></i></td>
       <td><input class="tname" maxlength="20" value="${FZ.esc(t.name)}" placeholder="${FZ.esc(t.default.name)}"></td>
       <td class="w3"><input class="tshort mono" maxlength="3" value="${FZ.esc(t.short)}" placeholder="${FZ.esc(t.default.short)}"></td>
-      <td><input class="towner" maxlength="16" value="${FZ.esc(t.owner)}" placeholder="Whose team?"></td>
+      <td><input class="towner" maxlength="32" value="${FZ.esc(t.owner)}" placeholder="Whose team?"></td>
       <td>${chips(t.traits, d.traits.team)}</td>
     </tr>`).join("");
   document.getElementById("drivers").innerHTML = d.teams.map(t => t.drivers.map(dr => `

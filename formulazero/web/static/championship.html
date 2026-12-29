@@ -81,7 +81,7 @@ function renderTable() {
     return `<tr><td class="pos">${s.pos}</td><td style="width:26px">${mv}</td>
       <td class="bar"><i style="background:${s.colour}"></i></td>
       <td><span class="code">${FZ.esc(s.code)}</span> <span class="hide-s" style="margin-left:4px">${FZ.esc(tab === "drivers" ? s.name : "")}</span>
-        ${tab === "constructors" ? FZ.esc(s.name) + (data.owners && data.owners[s.id] ? ` <span class="muted">· ${FZ.esc(data.owners[s.id])}</span>` : "") : ""}</td>
+        ${tab === "constructors" ? FZ.esc(s.name) + (data.owners && data.owners[s.id] ? ` <span class="muted owner">· ${FZ.esc(data.owners[s.id])}</span>` : "") : ""}</td>
       ${tab === "drivers" ? `<td class="team hide-s">${FZ.esc(s.team)}</td>` : ""}
       ${per.map(x => `<td class="c hide-s">${x}</td>`).join("")}
       <td class="r num">${s.wins}</td>

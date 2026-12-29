@@ -13,7 +13,7 @@ from ..sim.entities import (Library, Season, data_dir, load_custom, random_ratin
 from ..sim.championship import season_path
 
 # what the HDMI screens have room for (the standings screen cuts team names at 20 characters)
-TEAM_MAX, DRIVER_MAX, OWNER_MAX, SEASON_MAX = 20, 20, 16, 24
+TEAM_MAX, DRIVER_MAX, OWNER_MAX, SEASON_MAX = 20, 20, 32, 24   # owner: room for "Alexandra Hill-Bridges" (Nige)
 CODE = re.compile(r"[A-Z0-9]{3}")
 
 # What the page shows as colour chips: (key, label, what it means). Levels 1-5 are relative to

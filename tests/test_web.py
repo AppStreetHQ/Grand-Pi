@@ -81,7 +81,7 @@ def test_setup_names_and_new_championship(tmp_path, monkeypatch):
         lv = [t["traits"]["power"] for t in s["teams"]]
         assert min(lv) == 1 and max(lv) == 5 and len(s["traits"]["driver"]) == len(s["teams"][0]["drivers"][0]["traits"])
         t0 = s["teams"][0]
-        t0.update(name="Nige Racing", short="nig", owner="Nige")
+        t0.update(name="Nige Racing", short="nig", owner="Alexandra Hill-Bridges")
         t0["drivers"][0].update(name="Speedy Gonzo", code="spg")
         code, s2 = _post(port, "/api/setup", dict(name="Friends Cup", teams=s["teams"]))
         assert code == 200 and s2["customised"] and s2["name"] == "Friends Cup"
@@ -89,10 +89,10 @@ def test_setup_names_and_new_championship(tmp_path, monkeypatch):
         # the race and the standings use the new names; ids stay
         champ = Championship.load("season-1")
         e = champ.entries()[0]
-        assert (e.team.name, e.team.owner, e.driver.code) == ("Nige Racing", "Nige", "SPG")
+        assert (e.team.name, e.team.owner, e.driver.code) == ("Nige Racing", "Alexandra Hill-Bridges", "SPG")
         assert champ.season.name == "Friends Cup"
         assert default_entries()[0].driver.name == "Speedy Gonzo"
-        assert json.loads(_get(port, "/api/championship")[2])["owners"] == {t0["id"]: "Nige"}
+        assert json.loads(_get(port, "/api/championship")[2])["owners"] == {t0["id"]: "Alexandra Hill-Bridges"}
         # clashing codes and empty names are refused
         bad = json.loads(json.dumps(s["teams"]))
         bad[1]["drivers"][0]["code"] = "SPG"
