@@ -14,6 +14,7 @@ import time
 from ..sim.character import traits
 from ..sim.control import SC, SC_IN, VSC, VSC_ENDING
 from ..sim.race import DNF, FINISHED, RUNNING, WING_PIT, Race
+from ..sim.track import tracks_dir
 from .cast import Caster
 from .png import png_bytes
 
@@ -189,6 +190,19 @@ class Hub:
     def publish(self, snap: dict) -> None:
         self._last_publish = time.monotonic()
         self.live.publish(json.dumps(snap, separators=(",", ":")))
+
+    def building(self, track_id: str, grid: str = "quali") -> None:
+        """A race is about to be set up (several seconds on the Pi, with nothing published meanwhile):
+        the pages show that instead of the race or standings before it, until its first snapshot.
+        Nearly all of that time is qualifying (sim/quali.py), unless the grid is set another way."""
+        doing = "Qualifying under way" if grid == "quali" else "Forming the grid"
+        try:
+            name = json.loads((tracks_dir() / track_id / "track.json").read_text())["name"]
+        except (OSError, ValueError, KeyError):
+            name = ""
+        self.live.publish(json.dumps(dict(phase="building", doing=doing, track=dict(id=track_id, name=name))))
+        if self.view_assets is not None:      # (skipping: what a page opened before this version understands)
+            self.view.publish(json.dumps(dict(key=self.view_assets.key, building=doing, skipping=True)))
 
     def commands(self) -> list[dict]:
         out = []

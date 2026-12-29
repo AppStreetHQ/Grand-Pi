@@ -27,6 +27,7 @@ class Runner:
         self.paused = False
 
     def start(self, track: str, laps, seed, grid: str = "quali", champ=None, hold_start: bool = False):
+        self.hub.building(track, grid)
         self.champ = champ
         entries = champ.entries() if champ else default_entries()
         self.round_no = min(champ.done + 1, champ.total) if champ else 1

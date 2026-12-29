@@ -16,6 +16,7 @@ main.wide { max-width: 1500px; }
 #cv { display: block; width: 100%; aspect-ratio: 340 / 270; background: #0b0c14; }
 #msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
        color: var(--dim); font-weight: 700; text-align: center; padding: 20px; }
+#msg.now { color: #fff; font-size: clamp(18px, 2.6vw, 34px); background: #0b0c14c0; }
 #tower { flex: 0 0 290px; font-size: 13px; }
 #sndbtn { display: inline-flex; align-items: center; gap: 7px; font-weight: 800; letter-spacing: .06em; font-size: 12px;
           min-height: 36px; border: 1.5px solid #4a5078; cursor: pointer; }
@@ -109,6 +110,12 @@ function onFrame(f) {
   document.getElementById("stand").hidden = !standing;
   document.getElementById("stage").hidden = standing;
   if (standing) { frames = []; return; }
+  if (f.building) {
+    msg.textContent = f.building + "…"; msg.classList.add("now"); msg.hidden = false; frames = [];
+    ctx.clearRect(0, 0, cv.width, cv.height);          // not the last race's circuit under the new one's name
+    document.getElementById("ticker").textContent = ""; document.getElementById("radio").hidden = true;
+    return;
+  }
   if (f.skipping) { msg.textContent = "Simulating the rest of the race…"; msg.hidden = false; frames = []; return; }
   const now = performance.now() / 1000;
   const off = now - f.t;
@@ -189,7 +196,7 @@ function draw() {
   requestAnimationFrame(draw);
   resize();
   if (!assets || !frames.length || assets.key !== frames[frames.length - 1].key) return;
-  msg.hidden = true;
+  msg.hidden = true; msg.classList.remove("now");
   const A = assets, f0 = frames[frames.length - 1];
   const s = cv.width / f0.track;             // canvas px per world px
   const track = A.imgs.track;
@@ -281,6 +288,12 @@ requestAnimationFrame(draw);
 const teamColour = {};   // driver code -> team colour, for the replay label
 function onLive(s) {
   if (s.standings) document.getElementById("stand").innerHTML = FZ.standings(s.standings);
+  if (s.phase === "building") {
+    document.getElementById("title").textContent = s.track.name;
+    document.getElementById("subtitle").textContent = s.doing + "…";
+    document.getElementById("rows").innerHTML = document.getElementById("tround").textContent = ""; document.getElementById("lap").textContent = "-";
+    document.getElementById("flag").innerHTML = ""; document.getElementById("paused").hidden = true;
+  }
   if (!s.rows) return;
   for (const r of s.rows) teamColour[r.code] = r.colour;
   document.getElementById("title").textContent = s.idle && s.standings ? `${s.standings.season}: final standings` : s.track.name;
@@ -304,7 +317,9 @@ function onLive(s) {
     <td class="r num">${FZ.gap(r, iv)}</td></tr>`).join("");
 }
 
-FZ.stream("/api/view/stream", onFrame);
+FZ.stream("/api/view/stream", onFrame, () => {       // the last picture stays up behind the message
+  frames = []; msg.textContent = "Reconnecting to the race…"; msg.classList.add("now"); msg.hidden = false;
+});
 FZ.stream("/api/live/stream", onLive);
 
 // ---------------------------------------------------------------- race sound

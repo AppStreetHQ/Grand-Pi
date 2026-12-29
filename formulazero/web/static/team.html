@@ -112,8 +112,17 @@ function wire(el, r) {
   el.querySelector(".pitnow").onclick = () => call(n, { pit_now: !r.boxing });
 }
 
+const note = html => { document.getElementById("cars").innerHTML = `<div class="panel empty">${html}</div>`; dragging = {}; };
+
 function render() {
-  if (!live || !live.rows) return;
+  if (!live) return;
+  if (!live.rows || !live.rows.length) {         // no cars to run (yet)
+    document.getElementById("hint").hidden = true;
+    document.getElementById("lapbox").innerHTML = "";
+    note(live.phase === "building" ? `<b>Building your team…</b><br>${FZ.esc(live.doing)} at ${FZ.esc(live.track.name)}. Your cars appear here once they're on the grid.`
+      : "No race on at the moment. Your cars appear here when one starts.");
+    return;
+  }
   document.getElementById("lapbox").innerHTML = live.phase === "idle" ? "" : `${FZ.skyIcon(live)} <small>LAP</small> ${Math.min(live.lap, live.laps)}/${live.laps}`;
   const hint = document.getElementById("hint");
   const sc = live.flag === "sc" || live.flag === "vsc", wx = FZ.sky(live), wet = wx ? Math.round(live.weather.wet * 100) : 0;
@@ -126,7 +135,8 @@ function render() {
     + (!sc ? "" : `<b>${FZ.esc(live.flag === "sc" ? (live.track.safety || "Safety car") : "Virtual " + (live.track.safety || "Safety car").toLowerCase())}:</b> the field is slow, so a stop costs less now.`);
   const rows = live.rows.filter(r => r.team_id === teamId);
   const box = document.getElementById("cars");
-  if (!rows.length) { box.innerHTML = '<div class="panel empty">This team isn\'t in the race running now.</div>'; return; }
+  if (!rows.length) { note("This team isn't in the race running now."); return; }
+  box.querySelectorAll(".empty").forEach(e => e.remove());
   rows.forEach(r => {
     if (dragging[r.number]) return;          // don't yank the slider while it's being moved
     let el = box.querySelector(`[data-n="${r.number}"]`);
@@ -139,7 +149,11 @@ function render() {
   });
 }
 
-function connect() { FZ.stream("/api/live/stream", s => { live = s; render(); }); }
+function connect() { FZ.stream("/api/live/stream", s => { live = s; render(); }, () => {
+  const h = document.getElementById("hint");       // the next message redraws it
+  h.hidden = false; h.innerHTML = "<b>Reconnecting to the race…</b>";
+  if (!document.querySelector(".pwcar")) note("<b>Reconnecting to the race…</b>");
+}); }
 
 (async () => {
   const s = await fetch("/api/setup").then(r => r.json());

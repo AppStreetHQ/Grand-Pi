@@ -1170,6 +1170,7 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                 elif cmd["cmd"] == "slower":
                     d.speed = max(0.25, d.speed / 2)
                 elif cmd["cmd"] == "start":            # a one-off race: never counts for the championship
+                    hub.building(cmd["track"], cmd["grid"])
                     d = Display(cmd["track"], cmd["laps"], cmd["seed"], d.speed, cmd["grid"], hold_start=True)
                     d.hold = True                      # stays on its results screen (no --loop restart)
                     d.prepare(renderer, _scale_for(size))
@@ -1177,6 +1178,7 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                 elif cmd["cmd"] == "restart" and not d.idle and not (d.champ is not None and d.race.finished):
                     # same venue, laps and grid, a fresh race from the lights (a round restarts uncounted)
                     hold = getattr(d, "hold", False)
+                    hub.building(d.track.id, d.grid)
                     d = Display(d.track.id, d.laps, None, d.speed, d.grid, champ=d.champ, hold_start=hold)
                     d.hold = hold
                     d.prepare(renderer, _scale_for(size))
@@ -1187,6 +1189,7 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                         champ = Championship.load(hub.season)
                     champ = type(champ).load(champ.season.id)    # pick up rounds saved since
                     if not champ.complete:
+                        hub.building(champ.next_round()[1], grid)
                         d = Display(champ.next_round()[1], laps, None, d.speed, grid, champ=champ)
                         d.prepare(renderer, _scale_for(size))
                         paused = False
@@ -1204,6 +1207,8 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                 d.standings_at = now
             if d.standings_at is not None and not d.champ.complete and \
                     (d.standings_at < 0 or now - d.standings_at > STANDINGS_S):
+                if hub is not None:
+                    hub.building(d.champ.next_round()[1], grid)
                 d = Display(d.champ.next_round()[1], laps, None, d.speed, grid, champ=d.champ)
                 d.prepare(renderer, _scale_for(size))
         elif loop and not getattr(d, "hold", False) and d.finished_at and time.monotonic() - d.finished_at > RESULTS_S:

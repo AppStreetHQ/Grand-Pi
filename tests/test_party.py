@@ -140,3 +140,17 @@ def test_answers_are_kept_until_a_file_changes(tmp_path, monkeypatch):
     assert ans.get("a", make) == ans.get("a", make) == b'{"n":1}'
     save_custom({"season_name": "Party"})
     assert ans.get("a", make) == b'{"n":2}'
+
+
+def test_building_is_announced_before_a_race_is_set_up(tmp_path, monkeypatch):
+    monkeypatch.setenv("FZ_DATA", str(tmp_path))
+    from formulazero.web.headless import Runner
+    hub = Hub()
+    seen = []
+    publish = hub.live.publish
+    hub.live.publish = lambda s: (seen.append(json.loads(s)), publish(s))
+    r = Runner(hub)
+    r.handle(dict(cmd="start", track="harbour", laps=2, seed=1, grid="pace"))
+    assert seen == [dict(phase="building", doing="Forming the grid", track=dict(id="harbour", name=r.race.track.name))]
+    hub.publish(r.snap())
+    assert seen[-1]["rows"] and seen[-1]["phase"] == "grid"

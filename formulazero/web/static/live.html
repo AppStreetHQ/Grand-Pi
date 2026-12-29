@@ -83,6 +83,16 @@ function render(s) {
   document.getElementById("gobtn").hidden = !s.waiting;
   document.getElementById("restartbtn").hidden = !(s.phase === "racing" || s.phase === "grid");
   last = s;
+  if (s.phase === "building") {
+    document.getElementById("title").textContent = s.track.name;
+    document.getElementById("subtitle").textContent = s.doing + "…";
+    document.getElementById("stand").hidden = document.getElementById("flbox").hidden = document.getElementById("about").hidden = true;
+    document.getElementById("againsame").hidden = document.getElementById("againnew").hidden = true;
+    document.getElementById("racebox").hidden = false;
+    document.getElementById("rows").innerHTML = '<tr><td colspan="10" class="empty">The cars are on their way to the grid…</td></tr>';
+    document.getElementById("events").innerHTML = document.getElementById("flag").innerHTML = "";
+    document.getElementById("lap").textContent = "-"; document.getElementById("clock").textContent = "";
+  }
   if (!s.rows) return;
   const mode = s.mode || {};
   const again = s.phase === "finished" && mode.kind !== "season";
