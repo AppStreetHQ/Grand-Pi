@@ -68,8 +68,11 @@ function carHtml(r) {
   const cur = Math.min(r.laps + 1, live.laps);
   const plan = r.plan_lap, auto = plan == null && !r.managed;   // managed: theirs, no stop planned yet
   const lo = Math.min(r.laps + 1, live.laps), hi = live.laps;   // far right = no stop, to the flag
-  const wear = Math.round(r.tyre.wear * 100);
-  const wcol = wear < 60 ? "var(--green)" : wear < 90 ? "#e9cf4c" : wear < 105 ? "#f2902e" : "var(--red)";
+  // what's left of the set (Nige: 100% new down to 0% at the end of its life, as on the TV), never
+  // over 100 or under 0; past its life it says so
+  const left = Math.max(0, Math.min(100, Math.round(100 - r.tyre.wear * 100)));
+  const gone = r.tyre.wear >= 1;
+  const wcol = left > 40 ? "var(--green)" : left > 10 ? "#e9cf4c" : left > 0 ? "#f2902e" : "var(--red)";
   const out = r.status !== "running";
   return `<div class="panel pwcar" data-n="${r.number}">
     <div class="pwhead"><i class="helmet big" style="background:${r.helmet}"></i>
@@ -79,12 +82,12 @@ function carHtml(r) {
     <div class="muted" style="margin:4px 0 10px">${out ? (r.status === "finished" ? "Finished" : "Out: " + FZ.esc(r.dnf_reason || "retired"))
       : `Lap ${cur}/${live.laps} · ${FZ.gap(r, false)} · last ${FZ.lap(r.last_lap)}`}</div>
     ${kit.carrots ? `<label>Reindeer energy</label>
-    <div class="pwtyre">${badge(r.tyre.compound, true)}<div class="wear"><i style="width:${Math.max(0, 100 - wear)}%;background:#f28c28"></i></div>
-      <span class="mono">${Math.max(0, 100 - wear)}%</span><span class="muted">${r.tyre.laps} laps since feeding</span></div>`
+    <div class="pwtyre">${badge(r.tyre.compound, true)}<div class="wear"><i style="width:${left}%;background:#f28c28"></i></div>
+      <span class="mono">${gone ? "Out of energy" : left + "% left"}</span><span class="muted">${r.tyre.laps} laps since feeding</span></div>`
     : `<label>${FZ.esc(kit.tyres)} on the ${FZ.esc(kit.car)}</label>
     <div class="pwtyre">${badge(r.tyre.compound)}
-      <div class="wear"><i style="width:${Math.min(100, wear)}%;background:${wcol}"></i></div>
-      <span class="mono">${wear}%</span><span class="muted">${r.tyre.laps} laps</span></div>`}
+      <div class="wear"><i style="width:${left}%;background:${wcol}"></i></div>
+      <span class="mono"${gone ? ' style="color:var(--red)"' : ""}>${gone ? "Worn out" : left + "% left"}</span><span class="muted">${r.tyre.laps} laps</span></div>`}
     ${r.nose && !out ? `<div class="pwdmg"><b>Front wing damaged.</b> ${auto ? "The team will call it in for a new nose." : "It's yours to call: any stop fits a new nose."}</div>` : r.damaged && !out ? `<div class="pwdmg"><b>Damaged.</b> A stop can't fix it: bring it home.</div>` : ""}
     <label style="margin-top:12px">${kit.carrots ? "Feed stops" : "Stops"}</label>
     <div>${r.stops.length ? r.stops.map((s, i) => `<span class="stop">${i + 1}: lap ${s.lap} ${badge(s.compound, kit.carrots)}</span>`).join("")
