@@ -19,6 +19,8 @@ main.wide { max-width: 1500px; }
 #tower { flex: 0 0 290px; font-size: 13px; }
 #sndbtn { display: inline-flex; align-items: center; gap: 7px; font-weight: 800; letter-spacing: .06em; font-size: 12px;
           min-height: 36px; border: 1.5px solid #4a5078; cursor: pointer; }
+#canvasbox > #sndbtn { position: absolute; top: 1.2%; right: 1.2%; background: #0e0e1c; opacity: .85; }
+#canvasbox > #sndbtn.on { background: var(--accent); }
 #sndbtn:hover { border-color: var(--accent); }
 #sndbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #sndbtn .waves { display: none; }
@@ -54,13 +56,13 @@ main.wide { max-width: 1500px; }
     <div class="controls">
       <span id="paused" class="pill paused" hidden>Paused</span>
       <button class="btn ghost" id="sndbtn" type="button" aria-pressed="false" aria-label="Sound off. Turn on race sound"
-              title="Race sound, as heard in the grandstand on the TV">
+              title="Race sound on this page only: the TV and everyone else keep theirs (M key)">
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor"
              stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/>
           <g class="waves"><path d="M15.5 9a4.2 4.2 0 0 1 0 6"/><path d="M18.3 6.3a8 8 0 0 1 0 11.4"/></g>
           <g class="mute"><path d="M16 9.5l5 5M21 9.5l-5 5"/></g>
-        </svg><span id="sndtxt">SOUND</span>
+        </svg><span id="sndtxt">SOUND OFF</span>
       </button>
       <button class="btn ghost" id="fsbtn" title="Full screen">⛶</button>
     </div>
@@ -311,7 +313,8 @@ FZ.stream("/api/live/stream", onLive);
 const snd = { ctx: null, abort: null, next: 0, got: 0, stats: { late: 0, played: 0, resync: 0 } };
 function sndLabel(text, on) {
   const b = document.getElementById("sndbtn");
-  document.getElementById("sndtxt").textContent = text.replace(/^SOUND: /, "");
+  document.getElementById("sndtxt").textContent =
+    text === "SOUND" ? (on ? "SOUND ON" : "SOUND OFF") : text.replace(/^SOUND: /, "");
   b.classList.toggle("on", !!on);
   b.setAttribute("aria-pressed", snd.ctx ? "true" : "false");
   b.setAttribute("aria-label", (snd.ctx ? "Sound on" : "Sound off") + (text === "SOUND" ? "" : ", " + text.replace(/^SOUND: /, "").toLowerCase()) +
@@ -336,7 +339,7 @@ function soundStatus() {
   else if (!snd.got || age > 2) sndLabel(snd.got ? "SOUND: NO AUDIO" : "SOUND: WAITING", false);
   else if (offset === null) sndLabel("SOUND: NO PICTURE", false);
   else sndLabel("SOUND", true);
-  document.getElementById("sndbtn").title = `played ${snd.stats.played}, late ${snd.stats.late}, ` +
+  document.getElementById("sndbtn").title = `This page only (M key). Played ${snd.stats.played}, late ${snd.stats.late}, ` +
     `state ${ctx.state}, offset ${snd.stats.err != null ? (snd.stats.err * 1000).toFixed(0) + " ms" : "-"}`;
 }
 async function stream_sound(ctx, signal) {
@@ -398,6 +401,17 @@ document.getElementById("sndbtn").onclick = () => {
   if (snd.ctx && snd.ctx.state !== "running") { snd.ctx.resume(); return; }   // a second tap to unblock it
   snd.ctx ? soundOff() : soundOn();
 };
+
+document.addEventListener("keydown", e => {         // M mutes, as on the TV's keyboard
+  if (e.key.toLowerCase() === "m" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) document.getElementById("sndbtn").click();
+});
+// full screen shows only the race: the sound button comes along, in the corner
+const sndHome = document.getElementById("sndbtn").parentElement;
+document.addEventListener("fullscreenchange", () => {
+  const b = document.getElementById("sndbtn");
+  if (document.fullscreenElement) document.getElementById("canvasbox").appendChild(b);
+  else sndHome.insertBefore(b, document.getElementById("fsbtn"));
+});
 
 document.getElementById("fsbtn").onclick = () => {
   const st = document.getElementById("stage");
