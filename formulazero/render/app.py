@@ -147,7 +147,7 @@ class Display:
     want_view = False      # set by the loop when the web race view is due a frame
 
     def __init__(self, track_id: str, laps: int | None, seed: int, speed: float, grid: str = "quali",
-                 champ=None):
+                 champ=None, hold_start: bool = False):
         self.track = load_track(track_id)
         laps = watched_laps(self.track, laps)
         self.laps, self.seed, self.speed, self.grid = laps, seed, speed, grid
@@ -155,10 +155,11 @@ class Display:
         self.champ = champ                      # season mode: the championship this round counts for
         self.round_no = min(champ.done + 1, champ.total) if champ else 1
         self.entries = champ.entries() if champ else default_entries()
-        # a championship round holds on the grid until Start race (web), so Team Principals can set
-        # tyres and stops first; autorun (Settings) lets rounds follow on by themselves
+        # a championship round, and a race started from the web, holds on the grid until Start race,
+        # so Team Principals can set tyres and stops first (Nige); autorun (Settings) lets races
+        # start by themselves, and a repeating one-off (--loop) always does
         from ..sim.entities import load_settings
-        self.waiting = champ is not None and not champ.complete and not load_settings().get("autorun")
+        self.waiting = ((champ is not None and not champ.complete) or hold_start) and not load_settings().get("autorun")
         self.proj = Projection(self.track)
         self.bend = _bend_table(self.track, self.proj)
         self.stations = None      # sim lap distance -> drawn station (see place), made on first use
@@ -1154,14 +1155,14 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                 elif cmd["cmd"] == "slower":
                     d.speed = max(0.25, d.speed / 2)
                 elif cmd["cmd"] == "start":            # a one-off race: never counts for the championship
-                    d = Display(cmd["track"], cmd["laps"], cmd["seed"], d.speed, cmd["grid"])
+                    d = Display(cmd["track"], cmd["laps"], cmd["seed"], d.speed, cmd["grid"], hold_start=True)
                     d.hold = True                      # stays on its results screen (no --loop restart)
                     d.prepare(renderer, _scale_for(size))
                     paused = False
                 elif cmd["cmd"] == "restart" and not d.idle and not (d.champ is not None and d.race.finished):
                     # same venue, laps and grid, a fresh race from the lights (a round restarts uncounted)
                     hold = getattr(d, "hold", False)
-                    d = Display(d.track.id, d.laps, None, d.speed, d.grid, champ=d.champ)
+                    d = Display(d.track.id, d.laps, None, d.speed, d.grid, champ=d.champ, hold_start=hold)
                     d.hold = hold
                     d.prepare(renderer, _scale_for(size))
                     paused = False

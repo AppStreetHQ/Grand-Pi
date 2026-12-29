@@ -26,7 +26,7 @@ class Runner:
         self.wait = 0.0
         self.paused = False
 
-    def start(self, track: str, laps, seed, grid: str = "quali", champ=None):
+    def start(self, track: str, laps, seed, grid: str = "quali", champ=None, hold_start: bool = False):
         self.champ = champ
         entries = champ.entries() if champ else default_entries()
         self.round_no = min(champ.done + 1, champ.total) if champ else 1
@@ -38,16 +38,16 @@ class Runner:
         self.paused = False
         self.recorded = False
         from ..sim.entities import load_settings
-        self.waiting = champ is not None and not load_settings().get("autorun")
+        self.waiting = (champ is not None or hold_start) and not load_settings().get("autorun")   # as the display
         print(f"{self.race.track.name}: {self.race.laps} laps, seed {self.race.seed}", flush=True)
 
     def handle(self, cmd: dict):
         c = cmd["cmd"]
         if c == "start":
-            self.start(cmd["track"], cmd["laps"], cmd["seed"], cmd["grid"])
+            self.start(cmd["track"], cmd["laps"], cmd["seed"], cmd["grid"], hold_start=True)
         elif c == "restart" and self.race is not None and not (self.champ is not None and self.race.finished):
             track, laps, grid = self.setup
-            self.start(track, laps, None, grid, champ=self.champ)
+            self.start(track, laps, None, grid, champ=self.champ, hold_start=True)
         elif c == "next_round":
             from ..sim.championship import Championship
             champ = Championship.load(self.hub.season)

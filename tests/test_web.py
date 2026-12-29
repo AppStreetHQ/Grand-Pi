@@ -204,3 +204,23 @@ def test_round_waits_for_start_race(tmp_path, monkeypatch):
     save_settings(autorun=True)                       # autorun: rounds follow on by themselves
     run.start(champ.next_round()[1], 3, 5, champ=champ)
     assert not run.snap()["waiting"]
+
+
+def test_one_off_from_the_web_waits_too(tmp_path, monkeypatch):
+    """A single race started from the web holds on the grid for Start race too, so Team
+    Principals can set their strategy (Nige); a race started on the command line doesn't."""
+    monkeypatch.setenv("FZ_DATA", str(tmp_path))
+    from formulazero.web.headless import Runner
+    run = Runner(Hub())
+    run.start("park", 3, 5)
+    assert not run.snap()["waiting"]
+    run.handle(dict(cmd="start", track="park", laps=3, seed=5, grid="quali"))
+    assert run.snap()["waiting"]
+    run.handle(dict(cmd="restart"))                   # Same race again / Race again here: holds too
+    assert run.snap()["waiting"]
+    run.handle(dict(cmd="go"))
+    assert not run.snap()["waiting"]
+    from formulazero.sim.entities import save_settings
+    save_settings(autorun=True)
+    run.handle(dict(cmd="start", track="park", laps=3, seed=5, grid="quali"))
+    assert not run.snap()["waiting"]
