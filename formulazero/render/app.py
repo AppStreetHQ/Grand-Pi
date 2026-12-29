@@ -960,7 +960,9 @@ class Display:
         self.hud_order = []
         self._layer("banner", race.track.name, hud.banner_rect(), hud.banner)
         # the tower changes a few times a second at most
-        tkey = (int(race.t * 4), race.finished, race.chequered, race.control.mode)
+        # (and whenever a pit wall changes a car's tyres, the grid included, where the clock stands still)
+        tkey = (int(race.t * 4), race.finished, race.chequered, race.control.mode,
+                tuple(c.compound for c in race.cars))
         self._layer("tower", tkey, hud.tower_rect(), hud.tower, opaque=True)
         line = "" if self.waiting else hud.ticker_text(now_real)   # nothing to report until the lights go out
         if not self.waiting:
