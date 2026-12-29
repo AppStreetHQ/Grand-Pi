@@ -150,8 +150,9 @@ function render() {
   });
 }
 
-// Season boost (before round 1): one car rating up to the field's best, and one characteristic per
-// driver (never their weakest: everyone keeps an Achilles' heel). Teams nobody picks for get nothing.
+// Season boost (before round 1): one car rating (each worth about the same lap time, never past the
+// field's best), and one characteristic per driver (never their weakest: everyone keeps an
+// Achilles' heel). Teams nobody picks for get nothing.
 const BOOST_ABOUT = {
   power: "more top speed: quicker on the straights, easier to pass and harder to pass there",
   aero_efficiency: "less drag: more speed on the straights, best at fast, open circuits",
@@ -181,9 +182,11 @@ async function boost(msg) {
   }
   const opt = (list, keys, now) => `<option value="">No boost</option>` + keys.map(k =>
     `<option value="${k}"${k === now ? " selected" : ""}>${FZ.esc(lab(list, k))}: ${FZ.esc(BOOST_ABOUT[k] || "")}</option>`).join("");
-  box.innerHTML = `<div><b>Season boost.</b> Before round 1 you can raise one rating of your car to the best in the field,
-      and one characteristic of each driver. Ratings already the best in the field aren't offered, nor is a driver's weakest
-      point: everyone keeps an Achilles' heel. Teams that don't pick get nothing. Locks when round 1 starts.</div>
+  box.innerHTML = `<div><b>Season boost.</b> Before round 1 you can raise one rating of your car and one characteristic of each driver.
+      Each car rating is worth about the same lap time on an average circuit (never past the best in the field), so pick the one
+      that suits the circuits and your car's weak spot; ratings already the best in the field aren't offered. A driver's boost is a
+      big step up, but never their weakest point: everyone keeps an Achilles' heel. Teams that don't pick get nothing.
+      Locks when round 1 starts.</div>
     <div class="boostrow" style="margin-top:8px"><label>Car <select id="bcar">${opt(tl, b.car_options, b.car)}</select></label></div>
     ${drivers.map(d => `<div class="boostrow" style="margin-top:6px"><label>${FZ.esc(d.name)}
       <select data-d="${d.id}">${opt(dl, b.driver_options[d.id] || [], b.drivers[d.id])}</select></label>

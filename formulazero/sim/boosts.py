@@ -1,8 +1,14 @@
-"""Season boosts (Nige): before round 1 each team's pit wall may raise one rating of its car to the
-best in the field, and one characteristic of each of its drivers. A team that never picks gets
-nothing, which is what sets the Team Principals' teams apart from the computer-run ones. A
-driver's weakest characteristic can't be picked, so every driver keeps an Achilles' heel; nor can
-a rating that is already the field's best. Picks lock once round 1 starts; a new season clears them.
+"""Season boosts (Nige): before round 1 each team's pit wall may raise one rating of its car, and
+one characteristic of each of its drivers. A team that never picks gets nothing, which is what sets
+the Team Principals' teams apart from the computer-run ones. Picks lock once round 1 starts; a new
+season clears them.
+
+Car: each rating goes up by about the same lap time on an average circuit (CAR_WORTH_S), never past
+the field's best, so which one pays most depends on the car and the circuits (Nige: "even out the
+boosts"; raising to the field's best made grip, with the widest spread, far the best pick). A
+rating already the field's best can't be picked.
+Drivers: DRIVER_STEP points (up to 100). A driver's weakest characteristic can't be picked, so
+every driver keeps an Achilles' heel.
 
 Stored in the season's progress file as {"team id": {"car": rating, "drivers": {"driver id": rating}}}.
 """
@@ -12,6 +18,13 @@ from dataclasses import replace
 
 CAR = ("power", "aero_efficiency", "downforce", "grip")
 DRIVER = ("pace", "consistency", "overtaking", "defending", "composure", "pressure", "starts")
+CAR_WORTH_S = 0.13          # lap time a car boost is worth on an average circuit, s
+# lap time per rating point, averaged over the circuits (Team.physics, speed_profile, Dec 29);
+# grip counts for more in races than its lap time (72 shuffled races: 0.54 podiums per boosted team
+# vs 0.30 for the rest at equal lap time), so its step is shorter
+CAR_S_PER_POINT = {"power": 0.0118, "aero_efficiency": 0.0104, "downforce": 0.0110, "grip": 0.0168 / 0.6}
+DRIVER_STEP = 20.0
+DRIVER_TOP = 100.0
 
 
 def _field(lib, season):
@@ -39,13 +52,21 @@ def weakest(lib, season, driver_id: str) -> set[str]:
 
 def options(lib, season, team_id: str) -> dict:
     """What this team's pit wall may pick: car ratings not already at the peak; per driver, the
-    characteristics that are neither at the peak nor their weakest."""
-    car_peak, drv_peak = peaks(lib, season)
+    characteristics that aren't their weakest (or already 100)."""
+    car_peak, _ = peaks(lib, season)
     t = lib.teams[team_id]
     drivers = dict(season.lineup)[team_id]
     return dict(car=[k for k in CAR if getattr(t, k) < car_peak[k]],
-                drivers={d: [k for k in DRIVER if getattr(lib.drivers[d], k) < drv_peak[k]
+                drivers={d: [k for k in DRIVER if getattr(lib.drivers[d], k) < DRIVER_TOP
                              and k not in weakest(lib, season, d)] for d in drivers})
+
+
+def car_value(value: float, key: str, peak: float) -> float:
+    return min(peak, value + CAR_WORTH_S / CAR_S_PER_POINT[key])
+
+
+def driver_value(value: float) -> float:
+    return min(DRIVER_TOP, value + DRIVER_STEP)
 
 
 def check(lib, season, team_id: str, pick: dict) -> dict:
@@ -63,13 +84,13 @@ def check(lib, season, team_id: str, pick: dict) -> dict:
         if d not in ok["drivers"]:
             raise ValueError("that driver isn't in this team")
         if k not in ok["drivers"][d]:
-            raise ValueError("that can't be boosted: it's already the best in the field, or the driver's weakest")
+            raise ValueError("that can't be boosted: it's the driver's weakest")
         drivers[d] = k
     return dict(car=car, drivers=drivers)
 
 
 def apply(lib, season, boosts: dict | None):
-    """lib with each team's picks raised to the field's best (peaks from the unboosted field)."""
+    """lib with each team's picks raised (field's best from the unboosted field)."""
     if not boosts:
         return lib
     car_peak, drv_peak = peaks(lib, season)
@@ -80,8 +101,8 @@ def apply(lib, season, boosts: dict | None):
             continue
         car = pick.get("car")
         if car in CAR:
-            teams[team_id] = replace(teams[team_id], **{car: float(car_peak[car])})
+            teams[team_id] = replace(teams[team_id], **{car: car_value(getattr(lib.teams[team_id], car), car, car_peak[car])})
         for d, k in (pick.get("drivers") or {}).items():
             if d in lineup[team_id] and k in DRIVER:
-                drivers[d] = replace(drivers[d], **{k: float(drv_peak[k])})
+                drivers[d] = replace(drivers[d], **{k: driver_value(getattr(lib.drivers[d], k))})
     return type(lib)(teams, drivers)
