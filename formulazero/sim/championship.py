@@ -71,6 +71,8 @@ class Championship:
     path: Path | None = None
     calendar_all: list[str] = field(default_factory=list)   # the season file's venues (next season's)
     ratings: dict = field(default_factory=dict)   # performance this season started with ({} = library's)
+    boosts: dict = field(default_factory=dict)    # the pit walls' season boosts (boosts.py)
+    base: Library | None = None                   # lib before the boosts (what they're measured against)
 
     # ------------------------------------------------------------------ loading / saving
     @classmethod
@@ -81,11 +83,12 @@ class Championship:
             season.name = custom_name
         lib = Library.load(data_dir() / "library")
         path = progress_dir() / f"{season_id}.json"
-        rounds, order, ratings = [], None, {}
+        rounds, order, ratings, boosts = [], None, {}, {}
         if path.exists():
             try:
                 saved = json.loads(path.read_text())
                 rounds, order, ratings = saved.get("rounds", []), saved.get("order"), saved.get("ratings") or {}
+                boosts = saved.get("boosts") or {}
             except (OSError, ValueError):
                 rounds = []
         lib = with_ratings(lib, ratings)       # a season keeps the performance it started with
@@ -97,7 +100,9 @@ class Championship:
             # calendar since joins from the next season (reset), one dropped since is skipped
             season.calendar = [t for t in order if t in known]
         # a finished championship is frozen: races run after it (once a bug let them count) are dropped
-        return cls(season, lib, rounds[:len(season.calendar)], path, full, ratings)
+        from . import boosts as B
+        return cls(season, B.apply(lib, season, boosts), rounds[:len(season.calendar)], path, full, ratings,
+                   boosts, lib)
 
     def save(self) -> None:
         if self.path is None:
@@ -105,7 +110,7 @@ class Championship:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps({"season": self.season.id, "order": self.season.calendar,
-                                   "ratings": self.ratings, "rounds": self.rounds}, indent=1))
+                                   "ratings": self.ratings, "boosts": self.boosts, "rounds": self.rounds}, indent=1))
         tmp.replace(self.path)
 
     def reset(self, shuffle: bool = False) -> None:
@@ -114,7 +119,8 @@ class Championship:
         self.rounds = []
         # ...and the performance chosen on the web page (Randomise performance), or the library's own
         self.ratings = load_custom().get("ratings") or {}
-        self.lib = with_ratings(Library.load(data_dir() / "library"), self.ratings)
+        self.lib = self.base = with_ratings(Library.load(data_dir() / "library"), self.ratings)
+        self.boosts = {}                         # a new season: every pit wall may pick again
         if self.calendar_all:                    # a new season takes up the calendar as it is now...
             self.season.calendar = self.next_calendar()
             if (load_circuits().get("random") or 0) and len(self.season.calendar) > int(load_circuits()["random"]):
@@ -143,7 +149,7 @@ class Championship:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         out = self.path.with_name(f"{self.season.id}-{time.strftime('%Y%m%d-%H%M%S')}.json")
         out.write_text(json.dumps({"season": self.season.id, "name": self.season.name,
-                                   "ratings": self.ratings, "rounds": self.rounds}, indent=1))
+                                   "ratings": self.ratings, "boosts": self.boosts, "rounds": self.rounds}, indent=1))
         return out
 
     # ------------------------------------------------------------------ calendar
@@ -167,6 +173,19 @@ class Championship:
 
     def entries(self) -> list[Entry]:
         return self.season.entries(self.lib)
+
+    def set_boost(self, team_id: str, pick: dict) -> dict:
+        """A pit wall's season boost (before round 1; the caller checks the lock). ValueError if not allowed."""
+        from . import boosts as B
+        base = self.base or self.lib
+        tidy = B.check(base, self.season, team_id, pick)
+        if tidy["car"] or tidy["drivers"]:
+            self.boosts[team_id] = tidy
+        else:
+            self.boosts.pop(team_id, None)
+        self.lib = B.apply(base, self.season, self.boosts)
+        self.save()
+        return tidy
 
     # ------------------------------------------------------------------ results
     def record(self, race: Race, round_no: int | None = None) -> dict | None:

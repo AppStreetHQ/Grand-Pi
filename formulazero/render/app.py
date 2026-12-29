@@ -213,6 +213,20 @@ class Display:
         self.layers: dict = {}       # hi-res HUD pieces: name -> [key, texture, world rect]
         self.hud_at = -1.0
 
+    def rebuild_for_boosts(self):
+        """Round 1 of a season: pit walls may have picked their boosts while the grid was held,
+        after this race was built. Rebuild it (same seed) with them, keeping the grid calls."""
+        if self.champ is None or self.champ.done != 0 or self.race.t > 0:
+            return
+        from ..sim.championship import Championship
+        fresh = Championship.load(self.champ.season.id)
+        if fresh.done != 0 or fresh.boosts == self.champ.boosts:
+            return
+        held = self.race
+        self.champ, self.entries = fresh, fresh.entries()
+        self.new_race(held.seed)
+        self.race.take_grid_calls(held)
+
     def new_race(self, seed: int | None):
         self.race = Race(self.track, self.entries, laps=self.laps, seed=seed, grid=self.grid)
         self.seed = self.race.seed
@@ -1187,6 +1201,7 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
                 elif cmd["cmd"] == "resume":
                     paused = False
                 elif cmd["cmd"] == "go":                 # Start race: the held round's lights come on
+                    d.rebuild_for_boosts()
                     d.waiting = False
                 elif cmd["cmd"] == "rewind":
                     d.rewind(time.monotonic())

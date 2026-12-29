@@ -42,6 +42,20 @@ class Runner:
         self.waiting = (champ is not None or hold_start) and not load_settings().get("autorun")   # as the display
         print(f"{self.race.track.name}: {self.race.laps} laps, seed {self.race.seed}", flush=True)
 
+    def _rebuild_for_boosts(self):
+        """As the display: round 1's grid rebuilt with boosts picked while it was held."""
+        champ, held = self.champ, self.race
+        if champ is None or held is None or champ.done != 0 or held.t > 0:
+            return
+        from ..sim.championship import Championship
+        fresh = Championship.load(champ.season.id)
+        if fresh.done != 0 or fresh.boosts == champ.boosts:
+            return
+        self.champ = fresh
+        self.race = Race(held.track, fresh.entries(), laps=held.laps, seed=held.seed, grid=self.setup[2])
+        self.race.take_grid_calls(held)
+        self.rewinder = Rewind()
+
     def handle(self, cmd: dict):
         c = cmd["cmd"]
         if c == "start":
@@ -55,6 +69,7 @@ class Runner:
             if not champ.complete:
                 self.start(champ.next_round()[1], None, None, champ=champ)
         elif c == "go":
+            self._rebuild_for_boosts()
             self.waiting = False
         elif c in ("pause", "resume"):
             self.paused = c == "pause"

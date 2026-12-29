@@ -39,7 +39,7 @@ PAGES = {"/": "live.html", "/live": "live.html", "/championship": "championship.
 # carrying that team's key (teamkeys.py).
 GUEST_GETS = {"/", "/live", "/championship", "/view", "/api/live", "/api/live/stream", "/api/view",
               "/api/view/stream", "/api/view/audio", "/api/tracks", "/api/championship", "/api/whoami",
-              "/api/setup"}
+              "/api/setup", "/api/boost"}
 GUEST_GET_RE = re.compile(r"/team/[\w-]+|/static/[\w.-]+|/api/view/\w+/\w+\.png|/tracks/[\w-]+/preview\.png")
 # Headers a reverse proxy or tunnel adds (Cloudflare Tunnel connects from the Pi itself, so its
 # requests look local): any of them means the visitor came in from outside.
@@ -270,6 +270,10 @@ def make_handler(hub: Hub, public: bool = False):
                         return self._json(racecode.parse(parse_qs(urlsplit(self.path).query).get("code", [""])[0]))
                     except ValueError as e:
                         return self._json({"error": str(e)}, 400)
+                if path == "/api/boost":                # a pit wall's season boost: what it may pick
+                    from urllib.parse import parse_qs, urlsplit
+                    team = parse_qs(urlsplit(self.path).query).get("team", [""])[0]
+                    return self._json(self._boost_info(team))
                 if path == "/api/whoami":
                     return self._json({"home": self._home()})
                 if path == "/api/teamkeys":             # home only (not in GUEST_GETS)
@@ -335,10 +339,36 @@ def make_handler(hub: Hub, public: bool = False):
                 return None
             return next((r.get("team_id") for r in rows if r.get("number") == number), None)
 
+        def _boost_locked(self) -> bool:
+            """Season boosts lock once round 1 starts (or any round has been raced)."""
+            from ..sim.championship import Championship
+            if Championship.load(hub.season).done > 0:
+                return True
+            try:
+                snap = json.loads(hub.latest()[1])
+            except ValueError:
+                return False
+            mode = snap.get("mode") or {}
+            return mode.get("kind") == "season" and mode.get("round") == 1 and not snap.get("waiting") \
+                and snap.get("phase") not in (None, "idle")
+
+        def _boost_info(self, team: str) -> dict:
+            from ..sim import boosts as B
+            from ..sim.championship import Championship
+            champ = Championship.load(hub.season)
+            if team not in dict(champ.season.lineup):
+                return {"error": "no such team"}
+            base = champ.base or champ.lib
+            ok = B.options(base, champ.season, team)
+            pick = champ.boosts.get(team) or {}
+            return dict(locked=self._boost_locked(), car=pick.get("car"), drivers=pick.get("drivers") or {},
+                        car_options=ok["car"], driver_options=ok["drivers"],
+                        weakest={d: sorted(B.weakest(base, champ.season, d)) for d in ok["drivers"]})
+
         def do_POST(self):
             path = self.path.split("?", 1)[0]
             home = self._home()
-            if not home and path != "/api/strategy":
+            if not home and path not in ("/api/strategy", "/api/boost"):
                 return self._refuse()
             self._seen()
             body = self._body()
@@ -402,6 +432,23 @@ def make_handler(hub: Hub, public: bool = False):
                 return self._wifi(lambda: wifi.connect(str(body.get("name") or "")))
             if path == "/api/wifi/forget":
                 return self._wifi(lambda: wifi.forget(str(body.get("name") or "")))
+            if path == "/api/boost":
+                # a pit wall's season boost (before round 1): one car rating, one per driver
+                from ..sim.championship import Championship
+                team = str(body.get("team") or "")
+                if not home:
+                    from . import teamkeys
+                    if teamkeys.blocked(self._visitor()):
+                        return self._json({"error": "too many wrong team links, try again later"}, 429)
+                    if not teamkeys.check(team, str(body.get("key") or ""), self._visitor()):
+                        return self._json({"error": "this pit wall link isn't valid for that team (ask for your team's link)"}, 403)
+                if self._boost_locked():
+                    return self._json({"error": "boosts are locked: round 1 has started"}, 409)
+                try:
+                    Championship.load(hub.season).set_boost(team, dict(car=body.get("car"), drivers=body.get("drivers") or {}))
+                except ValueError as e:
+                    return self._json({"error": str(e)}, 400)
+                return self._json(self._boost_info(team))
             if path == "/api/strategy":
                 # a Team Principal's call for one car: tyre, planned stop lap (null = team decides), pit now
                 try:

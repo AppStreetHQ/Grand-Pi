@@ -67,7 +67,10 @@ def current(season_id: str) -> dict:
     lib = with_ratings(named, custom.get("ratings"))      # next season's performance (what the page sets)
     team_lv = _levels([lib.teams[t] for t, _ in season.lineup], TEAM_TRAITS)
     drv_lv = _levels([lib.drivers[d] for _, ds in season.lineup for d in ds], DRIVER_TRAITS)
-    now = with_ratings(named, season_ratings(season_id))  # the season under way (pit wall pages show this)
+    from ..sim import boosts
+    from ..sim.entities import season_boosts
+    # the season under way, its pit walls' boosts included (pit wall pages show this)
+    now = boosts.apply(with_ratings(named, season_ratings(season_id)), season, season_boosts(season_id))
     now_team = _levels([now.teams[t] for t, _ in season.lineup], TEAM_TRAITS)
     now_drv = _levels([now.drivers[d] for _, ds in season.lineup for d in ds], DRIVER_TRAITS)
     teams = []

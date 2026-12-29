@@ -562,6 +562,16 @@ class Race:
         elif pit_now is False and c.pit_due and c.pit_for == "tyres":
             c.pit_due = c.pit_now = False
 
+    def take_grid_calls(self, held: "Race") -> None:
+        """A held grid rebuilt (the season boosts changed before round 1): the Team Principals'
+        tyres and plans set on the grid carry over to the new race."""
+        for c in self.cars:
+            h = held._by_num.get(c.number)
+            if h is None:
+                continue
+            c.compound, c.next_compound, c.tyre_call = h.compound, h.next_compound, h.tyre_call
+            c.plan_lap, c.managed = h.plan_lap, h.managed
+
     def keep_calls(self, now: "Race") -> None:
         """After a rewind (self = the earlier copy): the Team Principals' calls made since still
         stand (next tyres, planned stop, who runs the car); a stop that has already happened in

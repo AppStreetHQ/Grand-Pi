@@ -24,6 +24,7 @@
       <div class="lapbox" id="lapbox"></div>
     </div>
     <div class="panel" id="hint" hidden style="margin-bottom:12px"></div>
+    <div class="panel" id="boost" hidden style="margin-bottom:12px"></div>
     <div class="pw" id="cars"></div>
     <div class="note">With Team decides ticked the strategists run the car: tyre stops, rain, the Safety Car, a broken wing. Untick it (or set a lap, or press Pit now)
       and everything is yours, the weather and repairs included: the team won't bring the car in or change its tyres. Any stop you call fixes a broken wing.
@@ -149,6 +150,60 @@ function render() {
   });
 }
 
+// Season boost (before round 1): one car rating up to the field's best, and one characteristic per
+// driver (never their weakest: everyone keeps an Achilles' heel). Teams nobody picks for get nothing.
+const BOOST_ABOUT = {
+  power: "more top speed: quicker on the straights, easier to pass and harder to pass there",
+  aero_efficiency: "less drag: more speed on the straights, best at fast, open circuits",
+  downforce: "more grip in fast corners: quicker through the sweeping bends",
+  grip: "more mechanical grip: quicker through slow corners and hairpins, the twisty circuits",
+  pace: "raw speed: quicker every lap and in qualifying",
+  consistency: "steadier: fewer slow laps",
+  overtaking: "makes passing moves stick",
+  defending: "keeps cars behind when they attack",
+  composure: "fewer mistakes: fewer trips off the track and lock-ups",
+  pressure: "nerve: doesn't choke when a place or the win is at stake",
+  starts: "better getaways when the lights go out" };
+async function boost(msg) {
+  const box = document.getElementById("boost");
+  let b;
+  try { b = await fetch(`/api/boost?team=${encodeURIComponent(teamId)}`).then(r => r.json()); } catch (e) { return; }
+  if (b.error) return;
+  const lab = (list, k) => (list.find(t => t.key === k) || { label: k }).label;
+  const tl = perf.traits.team, dl = perf.traits.driver, drivers = team.drivers;
+  const picked = b.car || Object.keys(b.drivers).length;
+  box.hidden = false;
+  if (b.locked) {
+    box.innerHTML = picked ? `<b>Season boost:</b> ${[b.car ? "car " + FZ.esc(lab(tl, b.car)) : ""].concat(drivers.filter(d => b.drivers[d.id])
+      .map(d => `${FZ.esc(d.code)} ${FZ.esc(lab(dl, b.drivers[d.id]))}`)).filter(Boolean).join(" · ")}.`
+      : "<b>Season boost:</b> none picked this season (boosts lock once round 1 starts).";
+    return;
+  }
+  const opt = (list, keys, now) => `<option value="">No boost</option>` + keys.map(k =>
+    `<option value="${k}"${k === now ? " selected" : ""}>${FZ.esc(lab(list, k))}: ${FZ.esc(BOOST_ABOUT[k] || "")}</option>`).join("");
+  box.innerHTML = `<div><b>Season boost.</b> Before round 1 you can raise one rating of your car to the best in the field,
+      and one characteristic of each driver. Ratings already the best in the field aren't offered, nor is a driver's weakest
+      point: everyone keeps an Achilles' heel. Teams that don't pick get nothing. Locks when round 1 starts.</div>
+    <div class="boostrow" style="margin-top:8px"><label>Car <select id="bcar">${opt(tl, b.car_options, b.car)}</select></label></div>
+    ${drivers.map(d => `<div class="boostrow" style="margin-top:6px"><label>${FZ.esc(d.name)}
+      <select data-d="${d.id}">${opt(dl, b.driver_options[d.id] || [], b.drivers[d.id])}</select></label>
+      <span class="sub">Achilles' heel: ${(b.weakest[d.id] || []).map(k => FZ.esc(lab(dl, k))).join(", ")}</span></div>`).join("")}
+    <div style="margin-top:8px"><button id="bsave">Save boost</button> <span class="sub" id="bmsg">${msg || ""}</span></div>`;
+  document.getElementById("bsave").addEventListener("click", () => {
+    const ds = {};
+    box.querySelectorAll("select[data-d]").forEach(s => { if (s.value) ds[s.dataset.d] = s.value; });
+    FZ.post("/api/boost", { team: teamId, key: teamKey, car: document.getElementById("bcar").value || null, drivers: ds })
+      .then(() => { boost("Saved. It counts from round 1."); refreshChips(); }).catch(err);
+  });
+}
+async function refreshChips() {
+  const s = await fetch("/api/setup").then(r => r.json());
+  perf = s;
+  const el = document.querySelector("#tsub .chips");
+  if (el) el.outerHTML = FZ.chips(s.season_traits.teams[teamId], s.traits.team);
+  render();
+}
+
 function connect() { FZ.stream("/api/live/stream", s => { live = s; render(); }, () => {
   const h = document.getElementById("hint");       // the next message redraws it
   h.hidden = false; h.innerHTML = "<b>Reconnecting to the race…</b>";
@@ -173,6 +228,7 @@ function connect() { FZ.stream("/api/live/stream", s => { live = s; render(); },
   document.getElementById("tsub").innerHTML = "Pit wall" + (team.owner ? ` · Team Principal ${FZ.esc(team.owner)}` : "")
     + `<div style="margin-top:6px;display:flex;gap:8px;align-items:center">Car ${FZ.chips(s.season_traits.teams[teamId], s.traits.team)}</div>`;
   FZ.whoami.then(w => { if (!w.home && !teamKey) err("Watching only: open your team's private link to make calls."); });
+  boost();
   connect();
 })();
 </script>

@@ -345,7 +345,18 @@ def random_ratings(season: "Season", lib: "Library", rng=None) -> dict:
     return dict(teams=teams, drivers=dict(zip(seats, sets)))
 
 
+def season_boosts(season_id: str = "season-1") -> dict:
+    """The pit walls' season boosts (sim/boosts.py), {} = none."""
+    try:
+        data = json.loads((user_data_dir() / "seasons" / f"{season_id}.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    b = data.get("boosts") if isinstance(data, dict) else None
+    return b if isinstance(b, dict) else {}
+
+
 def default_entries() -> list[Entry]:
+    from . import boosts
     lib = with_ratings(Library.load(data_dir() / "library"), season_ratings())
     season = Season.load(data_dir() / "seasons" / "season-1.json")
-    return season.entries(lib)
+    return season.entries(boosts.apply(lib, season, season_boosts()))
