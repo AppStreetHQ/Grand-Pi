@@ -29,7 +29,7 @@ TYRE_METER = "side"            # "side": a small bar beside the letter drains; "
 # Tower row columns, from the panel's left (Dec 25, Nige: even gaps, tyres clear of the sectors).
 # Each item's left edge unless said: position (right edge), team stripe, driver code (at most
 # CODE_MAX_W wide; helmet, damage and stop count follow the widest code), place-change arrow,
-# FL badge, sector blocks (3.5 wide, 4.1 apart), tyre-life bar, tyre letter (centre). The gap or
+# FL badge, sector blocks (3.5 wide, 4.25 apart), tyre-life bar, tyre letter (centre). The gap or
 # interval is right-aligned at pw - 5; the widest gap, +12.345, starts 2 px clear of a W.
 COL_POS, COL_TEAM, COL_CODE, CODE_MAX_W = 13.0, 15.5, 19.5, 21.0
 COL_ARROW, COL_FL, COL_SECTORS = 59.5, 65.5, 80.5
@@ -467,7 +467,7 @@ class Hud:
                 col = SECTOR_GREEN
             else:
                 col = (235, 235, 240)
-            c.rect(col, (x + k * 4.1, y + 0.5, 3.5, 4), radius=0.5)
+            c.rect(col, (x + k * 4.25, y + 0.5, 3.5, 4), radius=0.5)   # 4.25: whole pixels on the TV (x4), so even gaps
 
     # ------------------------------------------------------------------ overlays
     def lights_rect(self):
