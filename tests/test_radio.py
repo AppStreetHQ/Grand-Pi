@@ -48,7 +48,7 @@ class CupOfTeaTests(unittest.TestCase):
             race.set_strategy(c.number, plan_lap=15)    # their stop set for later on the slider
             c.tyre = 0.85
         heard, now = [], 0.0
-        for _ in range(1500):
+        for _ in range(3000):                           # (a minute: it's a 0.3% chance an update, and busy radios wait)
             race.step()
             now += 0.1
             msg = radio.update(now)
