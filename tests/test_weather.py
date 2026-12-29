@@ -145,7 +145,7 @@ class WetRaceTests(unittest.TestCase):
         self.assertGreater(r._wear_x("wet", 0.0), 4 * r._wear_x("wet", 1.0))
 
     def test_team_principal_has_the_last_word(self):
-        r = field(weather=shower())
+        r = field(weather=shower(), seed=4)         # (a seed where car 1 doesn't break down first)
         r.set_strategy(1, plan_lap=7)               # a set lap: no strategist's stop for the rain
         r.run(until=130)
         r.set_strategy(2, tyre="inter", pit_now=True)

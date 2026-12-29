@@ -42,10 +42,13 @@ class Team:
     def physics(self) -> CarPhysics:
         return CarPhysics(
             mass=800.0,
-            power=_lerp(735e3, 765e3, self.power),
-            cda=_lerp(1.49, 1.39, self.aero_efficiency),
-            cla=_lerp(3.75, 4.35, self.downforce),
-            mu=_lerp(1.67, 1.75, self.grip),
+            # Straight-line speed counts (Dec 29): wide power and drag spreads, mechanical grip for
+            # the slow turns, a narrower downforce spread (it used to decide nearly every race)
+            # (anchored so a car rated at the field's average is the same car as before)
+            power=_lerp(710e3, 770e3, self.power),
+            cda=_lerp(1.523, 1.383, self.aero_efficiency),
+            cla=_lerp(3.956, 4.306, self.downforce),
+            mu=_lerp(1.645, 1.755, self.grip),
             brake_mu=_lerp(1.58, 1.68, self.braking),
         )
 
@@ -251,6 +254,17 @@ def with_ratings(lib: "Library", ratings: dict | None) -> "Library":
     return Library(teams, drivers)
 
 
+# Cars come out as cornering cars (downforce + grip) or straight-line cars (power + low drag), with
+# variations (Nige): each pair's ranks stay within this fraction of the field of each other. Power
+# goes its own way more, so power and cornering together happens too.
+TEAM_PAIRS = (("downforce", "grip", 0.35), ("power", "aero_efficiency", 0.7))
+TEAM_WEIGHTS = {"power": 0.17, "aero_efficiency": 0.20, "downforce": 0.27, "grip": 0.22}   # (the 4 car ratings)
+# The sim rewards cornering cars more than their lap times suggest (traffic, passing), so the
+# shuffle makes up for it with the drivers: the more a car leans to straight-line speed, the
+# quicker the pair it gets (jittered by this much of the field, so it isn't a fixed order).
+DRIVER_JITTER = 0.25
+
+
 def random_ratings(season: "Season", lib: "Library", rng=None) -> dict:
     """Shuffle the field's performance: for each rating the same set of values as the library (so the
     balance the sim was tuned on holds), dealt out so that every team and driver has clear strengths
@@ -258,16 +272,25 @@ def random_ratings(season: "Season", lib: "Library", rng=None) -> dict:
     import random
     rng = rng or random.Random()
 
-    def deal(ids, objs, keys, scored):
+    def deal(ids, objs, keys, scored, pairs=(), weights=None, tol=0.12):
         n = len(ids)
+        w = {k: (weights or {}).get(k, 1.0) for k in scored}
         vals = {k: sorted(getattr(o, k) for o in objs) for k in keys}
-        perm = {k: rng.sample(range(n), n) for k in keys}          # perm[k][i] = rank index of entity i
+        for _ in range(20):                    # a fresh deal now and then, should one get stuck
+            perm = {k: rng.sample(range(n), n) for k in keys}      # perm[k][i] = rank index of entity i
+            if settle(perm, n, w, pairs, tol, keys, scored):
+                break
+        return {ids[i]: {k: vals[k][perm[k][i]] for k in keys} for i in range(n)}
+
+    def settle(perm, n, w, pairs, tol, keys, scored):
 
         def bad(i):
             fr = [perm[k][i] / (n - 1) for k in scored]
-            mean = sum(fr) / len(fr)
-            return max(0.0, 0.7 - max(fr)) + max(0.0, min(fr) - 0.3) + max(0.0, abs(mean - 0.5) - 0.12)
+            mean = sum(w[k] * perm[k][i] / (n - 1) for k in scored) / sum(w.values())
+            apart = sum(max(0.0, abs(perm[a][i] - perm[b][i]) / (n - 1) - gap) for a, b, gap in pairs)
+            return max(0.0, 0.7 - max(fr)) + max(0.0, min(fr) - 0.3) + max(0.0, abs(mean - 0.5) - tol) + apart
 
+        worst = [0]
         for _ in range(20000):
             worst = [i for i in range(n) if bad(i) > 1e-9]
             if not worst:
@@ -276,17 +299,50 @@ def random_ratings(season: "Season", lib: "Library", rng=None) -> dict:
             j, k = rng.randrange(n), rng.choice(keys)
             before = bad(i) + bad(j)
             perm[k][i], perm[k][j] = perm[k][j], perm[k][i]
-            if bad(i) + bad(j) > before:                 # worse: swap back
+            if bad(i) + bad(j) > before + 1e-12:         # worse: swap back (level moves are kept)
                 perm[k][i], perm[k][j] = perm[k][j], perm[k][i]
-        return {ids[i]: {k: vals[k][perm[k][i]] for k in keys} for i in range(n)}
+        return not worst
+
+    def deal_teams(ids, objs):
+        """Cars by kind: each team a lean from cornering (-1) to straight-line (+1), its downforce and
+        grip ranked from the corner end, power and drag from the other, with some noise; straight-line
+        then swaps mend any car without a clear
+        strength and weakness, keeping each pair together (TEAM_PAIRS). Reliability is dealt at random."""
+        n = len(ids)
+        vals = {k: sorted(getattr(o, k) for o in objs) for k in RANDOM_TEAM}
+        for _ in range(20):
+            leans = [-1 + 2 * i / (n - 1) for i in range(n)]
+            leans = [(1 if L > 0 or (L == 0 and rng.random() < 0.5) else -1) * (0.35 + 0.65 * abs(L)) for L in leans]
+            rng.shuffle(leans)
+            free = rng.random()
+            aim = {}
+            for k in RANDOM_TEAM:
+                side = {"downforce": -1, "grip": -1, "power": 1, "aero_efficiency": 1}.get(k, 0)
+                spread = 0.0 if not side else 0.42 if k != "power" else 0.42 - 0.25 * free   # power: freer
+                aim[k] = [side * spread * L + rng.gauss(0, 0.12 if side else 1)
+                          for L in leans]
+            perm = {k: [0] * n for k in RANDOM_TEAM}
+            for k in RANDOM_TEAM:
+                for rank, i in enumerate(sorted(range(n), key=lambda i: aim[k][i])):
+                    perm[k][i] = rank
+            k4 = list(TEAM_WEIGHTS)                    # then mend any car without a clear strength/weakness
+            if settle(perm, n, {k: 1.0 for k in k4}, TEAM_PAIRS, 1.0, k4, k4):
+                break
+        return {ids[i]: {k: vals[k][perm[k][i]] for k in RANDOM_TEAM} for i in range(n)}
 
     team_ids = [t for t, _ in season.lineup]
     drv_ids = [d for _, ds in season.lineup for d in ds]
-    return dict(
-        teams=deal(team_ids, [lib.teams[t] for t in team_ids], RANDOM_TEAM,
-                   [k for k in RANDOM_TEAM if k != "reliability"]),      # reliability is never a weakness
-        drivers=deal(drv_ids, [lib.drivers[d] for d in drv_ids], RANDOM_DRIVER,
-                     [k for k in RANDOM_DRIVER if k != "aggression"]))   # ambition is neither good nor bad
+    teams = deal_teams(team_ids, [lib.teams[t] for t in team_ids])
+    drivers = deal(drv_ids, [lib.drivers[d] for d in drv_ids], RANDOM_DRIVER,
+                   [k for k in RANDOM_DRIVER if k != "aggression"])      # ambition is neither good nor bad
+    # straight-line cars get the quicker drivers (each driver keeps their own strengths and weaknesses)
+    n = len(team_ids)
+    rank = lambda k: {t: sum(teams[x][k] < teams[t][k] for x in team_ids) / (n - 1) for t in team_ids}
+    rp, ra, rd, rg = (rank(k) for k in ("power", "aero_efficiency", "downforce", "grip"))
+    lean = {t: (rp[t] + ra[t] - rd[t] - rg[t]) / 2 + rng.uniform(-DRIVER_JITTER, DRIVER_JITTER) for t in team_ids}
+    sets = sorted(drivers.values(), key=lambda d: d["pace"] + 0.3 * d["consistency"], reverse=True)
+    seats = [d for t in sorted(team_ids, key=lean.get, reverse=True) for d in dict(season.lineup)[t]]
+    return dict(teams=teams, drivers=dict(zip(seats, sets)))
 
 
 def default_entries() -> list[Entry]:

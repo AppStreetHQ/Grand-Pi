@@ -174,6 +174,7 @@ LUNGE, LUNGE_RANGE = 0.14, 0.25   # racy attackers who are nearly there may send
 CONTACT_S = 0.65               # an attacker who overcooks it closer than this may hit the defender
 
 # damage and pile-ups
+DUEL_IMPACT_MAX = 0.75         # hardest hit from a lunge into a braking zone
 DAMAGE_P = (0.55, 0.90)        # chance each car in a collision is damaged, gentle / hard impact
 WING_SPEED = 0.06              # corner speed lost with a front wing fully gone
 BODY_SPEED = (0.14, 0.015)     # corner / straight speed lost with floor+suspension damage at 1.0:
@@ -805,7 +806,8 @@ class Race:
             return
         if x > 0.0:
             if c.slid_at < self.t and gap_t < CONTACT_S and c.rng.random() < 0.25 + 0.5 * dc.raciness:
-                self._collide(c, a, z.name, impact=min(1.0, 0.3 + max(0.0, adv) / 15.0))
+                # (capped: with straight-line speed counting, closing speeds got bigger, not the crashes)
+                self._collide(c, a, z.name, impact=min(DUEL_IMPACT_MAX, 0.3 + max(0.0, adv) / 15.0))
             return
         if a.off and self.t < a.error_until:
             return                        # defender made a mistake: c simply drives past
