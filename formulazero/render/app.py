@@ -745,9 +745,9 @@ class Display:
                 ang = hd + ((ang - hd + math.pi) % (2 * math.pi) - math.pi)
             rx, ry = x + d * math.cos(ang), y + d * math.sin(ang)
             car(self.rd_tex, rx, ry, hr)
-            poses.append(("rd", rx, ry, hr))
+            poses.append((("rd", key), rx, ry, hr))       # keyed by its sleigh, so replays never swap teams
             if view:
-                vcars.append(["rd", round(rx, 2), round(ry, 2), round(hr, 3), int(below)])
+                vcars.append([f"rd:{key}", round(rx, 2), round(ry, 2), round(hr, 3), int(below)])
 
         view = self.want_view
         vcars, vparked, vflags = [], [], []
@@ -880,7 +880,8 @@ class Display:
         f = inc.frame_at(rt)
         if f is not None:
             for key, x, y, hd in f[1]:
-                tex = self.sc_tex[key[1]] if isinstance(key, tuple) else self.car_tex[key]
+                tex = (self.sc_tex[key[1]] if key[0] == "sc" else self.rd_tex) if isinstance(key, tuple) \
+                    else self.car_tex[key]
                 w, h = tex.width * ZOOM * REPLAY_CAR, tex.height * ZOOM * REPLAY_CAR
                 px, py = (x * k - sx) * ZOOM, (y * k - sy) * ZOOM
                 if -w < px < dst.w + w and -w < py < dst.h + w:
@@ -899,7 +900,7 @@ class Display:
         sx = min(max(rp["cx"] - sw / 2, 0), TRACK_W - sw)
         sy = min(max(rp["cy"] - sh / 2, 0), H - sh)
         f = self.incidents.frame_at(rt)
-        cars = [[f"sc{key[1]}" if isinstance(key, tuple) else key, round(x, 2), round(y, 2), round(hd, 3)]
+        cars = [[(f"sc{key[1]}" if key[0] == "sc" else f"rd:{key[1]}") if isinstance(key, tuple) else key, round(x, 2), round(y, 2), round(hd, 3)]
                 for key, x, y, hd in (f[1] if f is not None else [])
                 if sx - 8 < x < sx + sw + 8 and sy - 8 < y < sy + sh + 8]
         age = (rt - rp["tc"]) / BURST_S

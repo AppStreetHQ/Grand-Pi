@@ -222,7 +222,7 @@ function draw() {
     sprite(`car${n}`, x, y, hd);
     box(x + 6, y - 7, 0.5, 5, "#c8c8c8"); box(x + 6.5, y - 7, 3, 2.5, "#ffdc00");
   }
-  const named = c => String(c[0]).startsWith("sc") ? c[0] : `car${c[0]}`;
+  const named = c => String(c[0]).startsWith("sc") ? c[0] : String(c[0]).startsWith("rd:") ? "carrd" : `car${c[0]}`;
   for (const c of cars) if (c[4]) sprite(named(c), c[1], c[2], c[3]);     // under a figure-eight's bridge
   if (A.imgs.deck) ctx.drawImage(A.imgs.deck, 0, 0, f0.track * A.k, f0.h * A.k, 0, 0, cv.width, cv.height);
   for (const c of cars) if (!c[4]) sprite(named(c), c[1], c[2], c[3]);
@@ -253,7 +253,7 @@ function draw() {
     const win = rp.img && replayImg(rp.img);          // the circuit drawn hi-res at the zoom, as on the TV
     if (win) ctx.drawImage(win, bx * s, by * s, bw * s, bh * s);
     else ctx.drawImage(track, rp.src[0] * A.k, rp.src[1] * A.k, bw / z * A.k, bh / z * A.k, bx * s, by * s, bw * s, bh * s);
-    for (const c of rcars || []) spriteAt(String(c[0]).startsWith("sc") ? c[0] : `car${c[0]}`, X(c[1]), Y(c[2]), c[3], z * rp.car);
+    for (const c of rcars || []) spriteAt(String(c[0]).startsWith("sc") ? c[0] : String(c[0]).startsWith("rd:") ? "carrd" : `car${c[0]}`, X(c[1]), Y(c[2]), c[3], z * rp.car);
     if (rp.burst) burst(X(rp.burst[0]), Y(rp.burst[1]), rp.burst[2], z * 0.8);
     ctx.restore();
     ctx.font = `800 ${7 * s}px Inter, system-ui, sans-serif`; ctx.textBaseline = "middle";
