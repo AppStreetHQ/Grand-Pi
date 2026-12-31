@@ -1,7 +1,7 @@
 import pytest
 
-from formulazero.sim import racecode
-from formulazero.sim.track import list_tracks
+from grandpi.sim import racecode
+from grandpi.sim.track import list_tracks
 
 
 def test_every_circuit_has_a_fixed_number():

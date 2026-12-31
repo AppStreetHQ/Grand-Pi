@@ -3,10 +3,10 @@ commentary, retirements and team radio can produce, checked for car-only words."
 import re
 import unittest
 
-from formulazero.render.radio import LINES
-from formulazero.sim.entities import default_entries
-from formulazero.sim.race import Race
-from formulazero.sim.track import load_track
+from grandpi.render.radio import LINES
+from grandpi.sim.entities import default_entries
+from grandpi.sim.race import Race
+from grandpi.sim.track import load_track
 
 CAR_WORDS = re.compile(r"\b(CARS?|WINGS?|NEW NOSE|THE NOSE|FLOOR|TYRES?|ENGINE|GEARBOX|WHEELS?|SUSPENSION|HYDRAULICS|SOFTS|MEDIUMS|HARDS|"
                        r"POWER UNIT|LOCKED UP|BRAKED|DIRTY AIR|THE WALL|UNDERSTEER|SAFETY CAR|SC|VSC)\b")
@@ -65,7 +65,7 @@ class FeedStopTests(unittest.TestCase):
         """The reindeer's feed in place of tyres (Nige: a choice of feed, so stopping halfway isn't
         always the answer): sugar lumps, carrots and oats are soft, medium and hard underneath,
         named as feeds in the commentary, and the teams pick a mix of them."""
-        from formulazero.sim.weather import SLICKS
+        from grandpi.sim.weather import SLICKS
         race = Race(load_track("sleigh"), default_entries(), laps=20, seed=5)
         self.assertEqual(race.slicks, SLICKS)
         self.assertTrue(race.track.carrots)

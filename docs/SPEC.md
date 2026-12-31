@@ -1,4 +1,4 @@
-# FormulaZero v1 spec (agreed 2026-12-16)
+# Grand Pi v1 spec (agreed 2026-12-16)
 
 ## Concept
 Watch a fictional, grand prix style season play out on screen over HDMI. Teams, drivers, tracks, seasons and races are configured and started from a web admin page. Primary target: Raspberry Pi Zero 2 W. Development and testing on macOS first.
@@ -16,7 +16,7 @@ Watch a fictional, grand prix style season play out on screen over HDMI. Teams, 
 - `track.json` (versioned schema): `id`, `name`, `schema`, `version`, `vibe` (time of day, palette).
 - Geometry: a closed centreline in metres, authored as Catmull-Rom control points with the S/F line first and resampled every 1 m with smoothed curvature. Plus `direction` (cw/ccw), track width and grip. A segment-list form (straights and arcs) can be added later if hand-authoring needs it. The renderer projects the same centreline to pixels, so the sim and the picture always agree.
 - Racing data: `sectors`, `start_finish_m`, `grid` (slots, spacing, stagger), `default_laps`, an optional `pit_lane`, and `render` (origin, rotation, px_per_m, scale override).
-- `fz track check` validates closure, on-screen fit and minimum section spacing, then renders the preview. The admin can import a track as a zip.
+- `grandpi track check` validates closure, on-screen fit and minimum section spacing, then renders the preview. The admin can import a track as a zip.
 - Season snapshots record track id, version and content hash.
 
 ## Sim (core model, the v1 focus)

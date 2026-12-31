@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Race view · Grand Pi</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/common.js"></script>
+<style>
+main.wide { max-width: 1500px; }
+#stage { display: flex; gap: 10px; align-items: flex-start; }
+#stage:fullscreen { background: #000; align-items: center; justify-content: center; height: 100vh; }
+#stage:fullscreen #canvasbox { max-width: calc(100vh * 340 / 270); }
+#canvasbox { flex: 1 1 auto; min-width: 0; max-width: calc((100vh - 150px) * 340 / 270); position: relative; }
+#stage { justify-content: center; }
+#cv { display: block; width: 100%; aspect-ratio: 340 / 270; background: #0b0c14; }
+#msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+       color: var(--dim); font-weight: 700; text-align: center; padding: 20px; }
+#msg.now { color: #fff; font-size: clamp(18px, 2.6vw, 34px); background: #0b0c14c0; }
+#tower { flex: 0 0 290px; font-size: 13px; }
+#sndbtn { display: inline-flex; align-items: center; gap: 7px; font-weight: 800; letter-spacing: .06em; font-size: 12px;
+          min-height: 36px; border: 1.5px solid #4a5078; cursor: pointer; }
+#canvasbox > #sndbtn { position: absolute; top: 1.2%; right: 1.2%; background: #0e0e1c; opacity: .85; }
+#canvasbox > #sndbtn.on { background: var(--accent); }
+#sndbtn:hover { border-color: var(--accent); }
+#sndbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#sndbtn .waves { display: none; }
+#sndbtn.on { background: var(--accent); color: #111; border-color: var(--accent); }
+#sndbtn.on .waves { display: inline; }
+#sndbtn.on .mute { display: none; }
+#thead { display: flex; align-items: baseline; justify-content: space-between; padding: 4px 6px 6px;
+         border-bottom: 1px solid #2a2e48; margin-bottom: 4px; }
+#tround { color: #9696be; font-weight: 700; letter-spacing: .04em; }
+#stage:fullscreen #tower { align-self: stretch; overflow: auto; }
+#tower .secs i { width: 11px; height: 6px; }
+#ticker { position: absolute; left: 1.2%; bottom: 1.6%; max-width: 96%; background: #0e0e1c; border: 1px solid #3cdcff;
+          color: #78f0ff; font-family: var(--mono); font-weight: 700; font-size: clamp(10px, 1.3vw, 15px);
+          padding: 2px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+#ticker:empty { display: none; }
+#radio { position: absolute; max-width: 46%; background: #0e0e1c; border: 2px solid #888; border-radius: 4px;
+         padding: 4px 8px; font-size: 13px; pointer-events: none; }
+#radio .tag { background: #e6e6ec; color: #0e0e1c; font-weight: 900; font-size: 10px; padding: 1px 4px; border-radius: 2px; margin-right: 6px; }
+#radio .who { font-weight: 800; color: #fff; padding-left: 6px; border-left: 3px solid; }
+#radio .line { color: #ffeca0; margin-top: 3px; }
+#tower td { padding: 3px 2px; overflow: hidden; }
+#tower table.fixed { table-layout: fixed; }
+#tower td.bar i { height: 15px; }
+
+@media (max-width: 760px) { #stage { flex-direction: column; align-items: stretch; } #tower { flex: none; } }
+</style>
+</head>
+<body>
+<header class="top"><a class="logo" href="/">GRAND <b>PI</b></a><nav id="nav"></nav></header>
+<main class="wide">
+  <div class="racehead">
+    <div><h1 id="title">Race view</h1><div class="sub" id="subtitle">Waiting for the race…</div></div>
+    <div class="controls">
+      <span id="paused" class="pill paused" hidden>Paused</span>
+      <button class="btn ghost" id="sndbtn" type="button" aria-pressed="false" aria-label="Sound off. Turn on race sound"
+              title="Race sound on this page only: the TV and everyone else keep theirs (M key)">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor"
+             stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/>
+          <g class="waves"><path d="M15.5 9a4.2 4.2 0 0 1 0 6"/><path d="M18.3 6.3a8 8 0 0 1 0 11.4"/></g>
+          <g class="mute"><path d="M16 9.5l5 5M21 9.5l-5 5"/></g>
+        </svg><span id="sndtxt">SOUND OFF</span>
+      </button>
+      <button class="btn ghost" id="fsbtn" title="Full screen">⛶</button>
+    </div>
+  </div>
+  <div id="stand" class="panel" hidden></div>
+  <div id="stage">
+    <div id="canvasbox"><canvas id="cv"></canvas><div id="radio" hidden></div><div id="ticker"></div><div id="msg">Connecting…</div></div>
+    <div id="tower" class="panel" style="padding:4px"><div id="thead"><small id="tround">-</small><span id="flag" class="pill dim">-</span>
+      <div class="lapbox"><small>LAP</small> <span id="lap">-</span></div></div><table class="fixed"><colgroup><col style="width:26px"><col style="width:9px"><col style="width:40px"><col style="width:14px">
+      <col style="width:10px"><col style="width:16px"><col style="width:26px"><col style="width:44px"><col style="width:18px"><col></colgroup><tbody id="rows"></tbody></table></div>
+  </div>
+</main>
+<script>
+GP.nav("/view");
+const DELAY = 0.2;                 // s behind the newest frame, so there's always a pair to blend
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+const msg = document.getElementById("msg");
+let assets = null, loadingKey = null, RAIN = null;
+let frames = [], offset = null;
+
+// ---------------------------------------------------------------- pictures
+async function loadAssets(key) {
+  if (loadingKey === key) return;
+  loadingKey = key;
+  frames = [];
+  const meta = await (await fetch("/api/view")).json();
+  if (meta.key !== key) { loadingKey = null; return; }
+  RAIN = meta.rain || null;
+  const imgs = {};
+  await Promise.all(Object.keys(meta.sizes).map(name => new Promise(ok => {
+    const im = new Image();
+    im.onload = () => { imgs[name] = im; ok(); };
+    im.onerror = ok;
+    im.src = (meta.data && meta.data[name]) || `/api/view/${key}/${name}.png`;
+  })));
+  if (loadingKey === key) assets = { key, k: meta.k, sizes: meta.sizes, imgs };
+}
+
+// ---------------------------------------------------------------- frames (10 a second)
+function onFrame(f) {
+  if (f.key == null) { msg.textContent = "The race view needs the HDMI display running (not grandpi web)."; msg.hidden = false; return; }
+  if (!assets || assets.key !== f.key) { loadAssets(f.key); }
+  const standing = !!f.standings;           // the TV is showing the championship standings
+  document.getElementById("stand").hidden = !standing;
+  document.getElementById("stage").hidden = standing;
+  if (standing) { frames = []; return; }
+  if (f.building) {
+    msg.textContent = f.building + "…"; msg.classList.add("now"); msg.hidden = false; frames = [];
+    ctx.clearRect(0, 0, cv.width, cv.height);          // not the last race's circuit under the new one's name
+    document.getElementById("ticker").textContent = ""; document.getElementById("radio").hidden = true;
+    return;
+  }
+  if (f.skipping) { msg.textContent = "Simulating the rest of the race…"; msg.hidden = false; frames = []; return; }
+  const now = performance.now() / 1000;
+  const off = now - f.t;
+  if (offset === null || off < offset || off - offset > 1.0) offset = off;   // track the fastest arrival
+  else offset += (off - offset) * 0.01;
+  frames.push(f);
+  showText(f);
+  while (frames.length > 2 && frames[1].t < f.t - 2) frames.shift();
+}
+
+let radioKey = null;
+function showText(f) {
+  document.getElementById("ticker").textContent = f.ticker || "";
+  const box = document.getElementById("radio");
+  if (!f.radio) { box.hidden = true; radioKey = null; return; }
+  const [code, colour, line, team] = f.radio;
+  const key = f.radio.join("|");
+  if (key !== radioKey) {
+    radioKey = key;
+    box.style.borderColor = colour;
+    box.innerHTML = `<span class="tag">RADIO</span><span class="who" style="border-color:${colour}">${team ? '<span class="muted">TEAM TO</span> ' : ""}${GP.esc(code)}</span>
+      <div class="line">${GP.esc(line)}</div>`;
+  }
+  box.style.left = `${f.radio_xy[0] / f.track * 100}%`;
+  box.style.top = `${f.radio_xy[1] / f.h * 100}%`;
+  box.hidden = false;
+}
+
+function lerpAngle(a, b, u) { return a + ((b - a + Math.PI * 3) % (Math.PI * 2) - Math.PI) * u; }
+
+function poses(rt) {
+  let a = frames[0], b = frames[frames.length - 1];
+  for (let i = 0; i < frames.length - 1; i++)
+    if (frames[i].t <= rt && frames[i + 1].t >= rt) { a = frames[i]; b = frames[i + 1]; break; }
+  const u = b.t > a.t ? Math.max(0, Math.min(1, (rt - a.t) / (b.t - a.t))) : 1;
+  const prev = {};
+  for (const c of a.cars) prev[String(c[0]).startsWith("sc") ? "sc" : c[0]] = c;
+  const out = b.cars.map(c => {
+    const p = prev[String(c[0]).startsWith("sc") ? "sc" : c[0]];
+    if (!p || Math.hypot(p[1] - c[1], p[2] - c[2]) > 40) return c;     // new, or rewound: no blend
+    return [c[0], p[1] + (c[1] - p[1]) * u, p[2] + (c[2] - p[2]) * u, lerpAngle(p[3], c[3], u), c[4], c[5]];
+  });
+  let rcars = null;
+  if (b.replay) {
+    const pa = {};
+    if (a.replay && a.replay.box.join() === b.replay.box.join() && a.replay.rt <= b.replay.rt)
+      for (const c of a.replay.cars) pa[c[0]] = c;
+    rcars = b.replay.cars.map(c => {
+      const p = pa[c[0]];
+      return p ? [c[0], p[1] + (c[1] - p[1]) * u, p[2] + (c[2] - p[2]) * u, lerpAngle(p[3], c[3], u)] : c;
+    });
+  }
+  return { f: b, cars: out, rcars };
+}
+
+// ---------------------------------------------------------------- drawing
+const rpImgs = {};
+function replayImg(name) {
+  // keyed by the asset set too: replay names restart (rp1, rp2...) whenever the display restarts,
+  // and a page left open across a restart showed the old race's picture under the new cars
+  const id = `${assets.key}/${name}`;
+  if (!(id in rpImgs)) {
+    rpImgs[id] = null;
+    const im = new Image();
+    im.onload = () => { rpImgs[id] = im; };
+    im.src = `/api/view/${id}.png`;
+  }
+  return rpImgs[id];
+}
+
+function resize() {
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+}
+
+function draw() {
+  requestAnimationFrame(draw);
+  resize();
+  if (!assets || !frames.length || assets.key !== frames[frames.length - 1].key) return;
+  msg.hidden = true; msg.classList.remove("now");
+  const A = assets, f0 = frames[frames.length - 1];
+  const s = cv.width / f0.track;             // canvas px per world px
+  const track = A.imgs.track;
+  if (track) ctx.drawImage(track, 0, 0, f0.track * A.k, f0.h * A.k, 0, 0, cv.width, cv.height);
+  const { f, cars, rcars } = poses(performance.now() / 1000 - offset - DELAY);
+  const box = (x, y, w, h, col) => { ctx.fillStyle = col; ctx.fillRect(x * s, y * s, w * s, h * s); };
+  const spriteAt = (name, px, py, hd, mult, fade = 1) => {      // px, py in canvas px
+    const im = A.imgs[name], sz = A.sizes[name];
+    if (!im) return;
+    const w = sz[0] / A.k * s * mult, h = sz[1] / A.k * s * mult;
+    ctx.save(); ctx.globalAlpha = fade; ctx.translate(px, py); ctx.rotate(hd); ctx.drawImage(im, -w / 2, -h / 2, w, h); ctx.restore();
+  };
+  const sprite = (name, x, y, hd, fade) => spriteAt(name, x * s, y * s, hd, f0.mapcar || 1, fade);   // (fade: past the flag)
+  const burst = (px, py, age, mult) => {
+    const r = (3 + 6 * Math.min(1, age * 4)) * s * mult;
+    ctx.globalAlpha = Math.max(0, 1 - Math.max(0, age - 0.5) * 2);
+    ctx.fillStyle = "#ff8a1e"; ctx.beginPath(); ctx.arc(px, py, r, 0, 7); ctx.fill();
+    ctx.fillStyle = "#fff3b0"; ctx.beginPath(); ctx.arc(px, py, r * 0.5, 0, 7); ctx.fill();
+    ctx.globalAlpha = 1;
+  };
+  for (const [x, y, yellow] of f.flags) { box(x - 3, y - 3, 6, 6, "#0f0f14"); box(x - 2, y - 2, 4, 4, yellow ? "#ffdc00" : "#28c850"); }
+  for (const [n, x, y, hd] of f.parked) {
+    sprite(`car${n}`, x, y, hd);
+    box(x + 6, y - 7, 0.5, 5, "#c8c8c8"); box(x + 6.5, y - 7, 3, 2.5, "#ffdc00");
+  }
+  const named = c => String(c[0]).startsWith("sc") ? c[0] : String(c[0]).startsWith("rd:") ? "carrd" : `car${c[0]}`;
+  for (const c of cars) if (c[4]) sprite(named(c), c[1], c[2], c[3], c[5]);     // under a figure-eight's bridge
+  if (A.imgs.deck) ctx.drawImage(A.imgs.deck, 0, 0, f0.track * A.k, f0.h * A.k, 0, 0, cv.width, cv.height);
+  for (const c of cars) if (!c[4]) sprite(named(c), c[1], c[2], c[3], c[5]);
+  const lead = cars.find(c => c[0] === f.lead);
+  if (lead) {
+    ctx.fillStyle = "#ffe65a"; ctx.beginPath();
+    ctx.moveTo((lead[1] - 2) * s, (lead[2] - 13) * s); ctx.lineTo((lead[1] + 2) * s, (lead[2] - 13) * s);
+    ctx.lineTo(lead[1] * s, (lead[2] - 11) * s); ctx.fill();
+  }
+  for (const [x, y, age] of f.bursts) burst(x * s, y * s, age, 1);
+  if (f.rain > 0 && RAIN) {                    // pixel stripes over the whole map, as on the TV
+    const t = (performance.now() / 1000 - offset - DELAY) % 3600, [rw, rh] = RAIN.size;
+    ctx.fillStyle = RAIN.colour;
+    for (const [x0, y0, v] of RAIN.drops.slice(0, Math.round(RAIN.drops.length * Math.min(1, f.rain)))) {
+      const fall = y0 + v * t, wrap = (a, n) => ((a % n) + n) % n;
+      const x = Math.floor(wrap(x0 - RAIN.slant * fall, f0.track - rw)), y = Math.floor(wrap(fall, f0.h + rh)) - rh;
+      for (const [px, py] of RAIN.stripes) ctx.fillRect((x + px) * s, (y + py) * s, s, s);
+    }
+  }
+  if (f.replay && track) {                     // slow-motion replay inset, as on the TV
+    const rp = f.replay, [bx, by] = rp.box, [bw, bh] = rp.size, z = rp.zoom;
+    const X = x => (bx + (x - rp.src[0]) * z) * s, Y = y => (by + (y - rp.src[1]) * z) * s;
+    ctx.fillStyle = "#0e0e1c"; ctx.fillRect((bx - 2) * s, (by - 2) * s, (bw + 4) * s, (bh + 4) * s);
+    ctx.strokeStyle = "#ffd23c"; ctx.lineWidth = s;
+    ctx.strokeRect((bx - 0.5) * s, (by - 0.5) * s, (bw + 1) * s, (bh + 1) * s);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(bx * s, by * s, bw * s, bh * s); ctx.clip();
+    const win = rp.img && replayImg(rp.img);          // the circuit drawn hi-res at the zoom, as on the TV
+    if (win) ctx.drawImage(win, bx * s, by * s, bw * s, bh * s);
+    else ctx.drawImage(track, rp.src[0] * A.k, rp.src[1] * A.k, bw / z * A.k, bh / z * A.k, bx * s, by * s, bw * s, bh * s);
+    for (const c of rcars || []) spriteAt(String(c[0]).startsWith("sc") ? c[0] : String(c[0]).startsWith("rd:") ? "carrd" : `car${c[0]}`, X(c[1]), Y(c[2]), c[3], z * rp.car);
+    if (rp.burst) burst(X(rp.burst[0]), Y(rp.burst[1]), rp.burst[2], z * 0.8);
+    ctx.restore();
+    ctx.font = `800 ${7 * s}px Inter, system-ui, sans-serif`; ctx.textBaseline = "middle";
+    // tokens as on the TV: "^" is the tower's green up-arrow, a driver code gets its team's
+    // colour bar in front (like the tower), anything else is plain text
+    const toks = rp.why.split(" ").filter(Boolean), sp = 3 * s, bar = 2.5 * s, arrow = 6 * s;
+    const widthOf = t => t === "^" ? arrow : ctx.measureText(t).width + (teamColour[t] ? bar : 0);
+    const tw = (toks.reduce((w, t) => w + widthOf(t), 0) + sp * (toks.length - 1)) / s;
+    ctx.fillStyle = "#0e0e1c"; ctx.fillRect((bx + 2) * s, (by + 2) * s, (17 + tw) * s, 11 * s);
+    if (rp.flash) {
+      ctx.fillStyle = "#dc1e28"; ctx.fillRect((bx + 3) * s, (by + 3) * s, 9 * s, 9 * s);
+      ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.fillText("R", (bx + 7.5) * s, (by + 7.7) * s);
+    }
+    ctx.textAlign = "left";
+    let tx = (bx + 15) * s;
+    toks.forEach(t => {
+      if (t === "^") {
+        ctx.fillStyle = "#3ce678"; ctx.beginPath();
+        ctx.moveTo(tx + 0.5 * s, (by + 10) * s); ctx.lineTo(tx + 5.5 * s, (by + 10) * s); ctx.lineTo(tx + 3 * s, (by + 5) * s); ctx.fill();
+      } else {
+        let x = tx;
+        if (teamColour[t]) { ctx.fillStyle = teamColour[t]; ctx.fillRect(x, (by + 4) * s, 1.5 * s, 7.5 * s); x += bar; }
+        ctx.fillStyle = "#fff"; ctx.fillText(t, x, (by + 7.7) * s);
+      }
+      tx += widthOf(t) + sp;
+    });
+  }
+}
+requestAnimationFrame(draw);
+
+// ---------------------------------------------------------------- tower (live timing, 2 a second)
+const teamColour = {};   // driver code -> team colour, for the replay label
+function onLive(s) {
+  if (s.standings) document.getElementById("stand").innerHTML = GP.standings(s.standings);
+  if (s.phase === "building") {
+    document.getElementById("title").textContent = s.track.name;
+    document.getElementById("subtitle").textContent = s.doing + "…";
+    document.getElementById("rows").innerHTML = document.getElementById("tround").textContent = ""; document.getElementById("lap").textContent = "-";
+    document.getElementById("flag").innerHTML = ""; document.getElementById("paused").hidden = true;
+  }
+  if (!s.rows) return;
+  for (const r of s.rows) teamColour[r.code] = r.colour;
+  document.getElementById("title").textContent = s.idle && s.standings ? `${s.standings.season}: final standings` : s.track.name;
+  const mode = s.mode || {};
+  document.getElementById("subtitle").textContent = mode.kind === "season" ? `${mode.season}, round ${mode.round} of ${mode.rounds}` : "One-off race";
+  document.getElementById("tround").textContent = mode.kind === "season" ? `ROUND ${mode.round}/${mode.rounds}` : "ONE-OFF RACE";
+  document.getElementById("lap").textContent = s.phase === "grid" ? `0/${s.laps}` : `${s.lap}/${s.laps}`;
+  const flag = document.getElementById("flag");
+  GP.trackFlag(flag, s, s.phase === "grid" ? "ON THE GRID" : "");
+  document.getElementById("paused").hidden = !s.paused;
+  const iv = Math.floor(s.t / 60) % 2 === 1;      // gap / interval every 60 s, like the TV tower
+  document.getElementById("rows").innerHTML = s.rows.map(r => `<tr class="${r.status === "out" ? "out" : ""}">
+    <td class="pos">${r.pos}</td><td class="bar"><i style="background:${r.colour}"></i></td>
+    <td><span class="code">${GP.esc(r.code)}</span></td>
+    <td class="c"><span class="helmet" style="background:${r.helmet};margin:0"></span></td>
+    <td class="c">${r.damaged ? '<span class="dmg" title="Damaged" style="margin:0"></span>' : ""}</td>
+    <td class="c"><span class="pitn" title="Pit stops" style="margin:0">${r.pits || ""}</span></td>
+    <td class="c">${r.fastest ? '<span class="fl" style="margin:0">FL</span>' : ""}</td>
+    <td class="c"><span class="secs">${r.sectors.map(k => `<i class="${k}"></i>`).join("")}</span></td>
+    <td class="c">${GP.wetTyre(r)}</td>
+    <td class="r num">${GP.gap(r, iv)}</td></tr>`).join("");
+}
+
+GP.stream("/api/view/stream", onFrame, () => {       // the last picture stays up behind the message
+  frames = []; msg.textContent = "Reconnecting to the race…"; msg.classList.add("now"); msg.hidden = false;
+});
+GP.stream("/api/live/stream", onLive);
+
+// ---------------------------------------------------------------- race sound
+// The Pi's own grandstand mix, streamed: 50 ms chunks, each stamped with when the TV plays it
+// (the same clock as the view's frames), scheduled to play as the picture shows that moment.
+const snd = { ctx: null, abort: null, next: 0, got: 0, stats: { late: 0, played: 0, resync: 0 } };
+function sndLabel(text, on) {
+  const b = document.getElementById("sndbtn");
+  document.getElementById("sndtxt").textContent =
+    text === "SOUND" ? (on ? "SOUND ON" : "SOUND OFF") : text.replace(/^SOUND: /, "");
+  b.classList.toggle("on", !!on);
+  b.setAttribute("aria-pressed", snd.ctx ? "true" : "false");
+  b.setAttribute("aria-label", (snd.ctx ? "Sound on" : "Sound off") + (text === "SOUND" ? "" : ", " + text.replace(/^SOUND: /, "").toLowerCase()) +
+                 (snd.ctx ? ". Turn off race sound" : ". Turn on race sound"));
+}
+function soundOn() {
+  // Made and unlocked inside the tap itself: Safari only lets a page start sound from a tap
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const blip = ctx.createBufferSource();
+  blip.buffer = ctx.createBuffer(1, 1, 22050); blip.connect(ctx.destination); blip.start(0);
+  if (ctx.resume) ctx.resume();
+  snd.ctx = ctx; snd.abort = new AbortController(); snd.next = 0; snd.got = 0;
+  sndLabel("SOUND: CONNECTING", true);
+  snd.watch = setInterval(soundStatus, 1000);
+  stream_sound(ctx, snd.abort.signal);
+}
+function soundStatus() {
+  const ctx = snd.ctx;
+  if (!ctx) return;
+  const age = performance.now() / 1000 - snd.got;
+  if (ctx.state !== "running") sndLabel("SOUND: TAP AGAIN", false);         // the browser is holding it back
+  else if (!snd.got || age > 2) sndLabel(snd.got ? "SOUND: NO AUDIO" : "SOUND: WAITING", false);
+  else if (offset === null) sndLabel("SOUND: NO PICTURE", false);
+  else sndLabel("SOUND", true);
+  document.getElementById("sndbtn").title = `This page only (M key). Played ${snd.stats.played}, late ${snd.stats.late}, ` +
+    `state ${ctx.state}, offset ${snd.stats.err != null ? (snd.stats.err * 1000).toFixed(0) + " ms" : "-"}`;
+}
+async function stream_sound(ctx, signal) {
+  try {
+    const r = await fetch("/api/view/audio", { signal });
+    if (r.status === 404) { soundOff("NO SOUND HERE"); return; }
+    if (!r.ok) throw new Error(r.status);              // busy or restarting: try again below
+    const reader = r.body.getReader();
+    let buf = new Uint8Array(0), head = null, size = 0;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const joined = new Uint8Array(buf.length + value.length);
+      joined.set(buf); joined.set(value, buf.length); buf = joined;
+      if (!head && buf.length >= 64) {
+        head = JSON.parse(new TextDecoder().decode(buf.slice(0, 64)).trim());
+        size = 8 + head.chunk * 4; buf = buf.slice(64);
+      }
+      while (head && buf.length >= size) {
+        snd.got = performance.now() / 1000;
+        playChunk(head, buf.slice(0, size)); buf = buf.slice(size);
+      }
+    }
+  } catch (e) { /* the connection dropped: below */ }
+  if (snd.ctx === ctx) setTimeout(() => { if (snd.ctx === ctx) stream_sound(ctx, signal); }, 2000);   // back by itself
+}
+function soundOff(label) {
+  if (snd.abort) snd.abort.abort();
+  if (snd.ctx) snd.ctx.close();
+  clearInterval(snd.watch);
+  snd.ctx = snd.abort = null;
+  sndLabel(label || "SOUND", false);
+}
+function playChunk(head, frame) {
+  const ctx = snd.ctx;
+  if (!ctx || offset === null) return;
+  const dv = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
+  const heard = dv.getFloat64(0, true);
+  // when the picture shows that moment, on this page's clock, then on the audio clock
+  const atPerf = heard + offset + DELAY;
+  const ts = ctx.getOutputTimestamp ? ctx.getOutputTimestamp() : null;
+  let want = ctx.currentTime + (atPerf - performance.now() / 1000);
+  if (ts && ts.performanceTime) {           // finer, when the browser's answer is believable (Safari's isn't always)
+    const fine = ts.contextTime + (atPerf - ts.performanceTime / 1000);
+    if (Math.abs(fine - want) < 0.25) want = fine;
+  }
+  const n = head.chunk, ab = ctx.createBuffer(2, n, head.rate);
+  const L = ab.getChannelData(0), R = ab.getChannelData(1);
+  for (let i = 0; i < n; i++) { L[i] = dv.getInt16(8 + i * 4, true) / 32768; R[i] = dv.getInt16(10 + i * 4, true) / 32768; }
+  if (want < ctx.currentTime + 0.01) { snd.stats.late++; snd.next = 0; return; }   // too late: skip it
+  if (!snd.next || Math.abs(want - snd.next) > 0.08) { snd.next = want; snd.stats.resync++; }  // keep chunks seamless
+  const src = ctx.createBufferSource();
+  src.buffer = ab; src.connect(ctx.destination); src.start(snd.next);
+  snd.next += n / head.rate;
+  snd.stats.played++;
+  snd.stats.err = snd.next - n / head.rate - want;     // scheduled vs where the picture is (s)
+}
+document.getElementById("sndbtn").onclick = () => {
+  if (snd.ctx && snd.ctx.state !== "running") { snd.ctx.resume(); return; }   // a second tap to unblock it
+  snd.ctx ? soundOff() : soundOn();
+};
+
+document.addEventListener("keydown", e => {         // M mutes, as on the TV's keyboard
+  if (e.key.toLowerCase() === "m" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) document.getElementById("sndbtn").click();
+});
+// full screen shows only the race: the sound button comes along, in the corner
+const sndHome = document.getElementById("sndbtn").parentElement;
+document.addEventListener("fullscreenchange", () => {
+  const b = document.getElementById("sndbtn");
+  if (document.fullscreenElement) document.getElementById("canvasbox").appendChild(b);
+  else sndHome.insertBefore(b, document.getElementById("fsbtn"));
+});
+
+document.getElementById("fsbtn").onclick = () => {
+  const st = document.getElementById("stage");
+  document.fullscreenElement ? document.exitFullscreen() : st.requestFullscreen && st.requestFullscreen();
+};
+</script>
+</body>
+</html>

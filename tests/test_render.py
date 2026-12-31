@@ -13,7 +13,7 @@ except ImportError:  # the sim doesn't need pygame; skip display tests without i
 class RenderSmokeTests(unittest.TestCase):
     def test_headless_screenshots(self):
         os.environ["SDL_VIDEODRIVER"] = "dummy"
-        from formulazero.render import app
+        from grandpi.render import app
         with tempfile.TemporaryDirectory() as d:
             for tid in ("neon-strip", "grauwald-ring", "harbour", "boulevard", "airfield", "hills", "moon", "park", "oval", "sleigh"):
                 paths = app.screenshots(tid, [-3, 30], d, laps=2, seed=1)
@@ -24,8 +24,8 @@ class RenderSmokeTests(unittest.TestCase):
     def test_every_venue_style_bakes(self):
         """Scenery is normally loaded from the shipped background.png; bake it fresh to exercise the code."""
         os.environ["SDL_VIDEODRIVER"] = "dummy"
-        from formulazero.render.venue import H, W, _Baker
-        from formulazero.sim.track import list_tracks, load_track
+        from grandpi.render.venue import H, W, _Baker
+        from grandpi.sim.track import list_tracks, load_track
         for tid in list_tracks():
             surf = _Baker(load_track(tid)).bake()
             self.assertEqual(surf.get_size(), (W, H), tid)

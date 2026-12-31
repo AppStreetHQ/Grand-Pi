@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Championship · Grand Pi</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/common.js"></script>
+</head>
+<body>
+<header class="top"><a class="logo" href="/">GRAND <b>PI</b></a><nav id="nav"></nav></header>
+<main>
+  <div class="racehead">
+    <div>
+      <h1 id="title">Championship</h1>
+      <div class="sub" id="subtitle">Loading…</div>
+    </div>
+    <div class="controls">
+      <button class="btn ghost" id="restartbtn">Restart championship</button>
+      <button class="btn" id="nextbtn" hidden>Start next round</button>
+    </div>
+  </div>
+  <div id="msg" class="msg err" hidden></div>
+  <div id="champions"></div>
+
+  <h2>Calendar</h2>
+  <div class="cal" id="cal"></div>
+
+  <div class="toggle tabs" id="tabs">
+    <button data-t="drivers" class="on">Drivers</button>
+    <button data-t="constructors">Constructors</button>
+  </div>
+  <div class="panel" style="padding:6px 6px 10px;overflow-x:auto">
+    <table>
+      <thead id="head"></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+
+  <div id="roundbox" hidden>
+    <h2 id="roundtitle"></h2>
+    <div class="panel" style="padding:6px 6px 10px;overflow-x:auto">
+      <table>
+        <thead><tr><th class="r">Pos</th><th></th><th>Driver</th><th class="hide-s">Team</th>
+          <th class="r">Laps</th><th class="r">Best lap</th><th class="r">Pts</th></tr></thead>
+        <tbody id="roundrows"></tbody>
+      </table>
+    </div>
+    <h2>Lap chart</h2>
+    <div class="panel" style="padding:10px 6px"><div id="lapchart"></div></div>
+  </div>
+</main>
+<script>
+GP.nav("/championship");
+let data = null, tab = "drivers", shownRound = null;
+const short = name => (name || "").replace(/\s*GP$/i, "").split(/\s+/)[0].slice(0, 3).toUpperCase();
+
+const codeNow = r => ((data.drivers.find(s => s.id === r.driver) || {}).code) || r.code;   // after a rename
+
+function cell(p) {
+  if (p == null) return '<span class="res dnf">–</span>';
+  const cls = p <= 3 ? `p${p}` : p <= 10 ? "pts" : "";
+  return `<span class="res ${cls}">${p}</span>`;
+}
+
+function renderTable() {
+  const d = data, list = d[tab];
+  const rounds = d.calendar.filter(r => r.raced);
+  document.getElementById("head").innerHTML = `<tr><th class="r">Pos</th><th></th><th></th>
+    <th>${tab === "drivers" ? "Driver" : "Team"}</th>${tab === "drivers" ? '<th class="hide-s">Team</th>' : ""}
+    ${rounds.map(r => `<th class="c hide-s" title="${GP.esc(r.name)}">${short(r.name)}</th>`).join("")}
+    <th class="r">Wins</th><th class="r">Pts</th></tr>`;
+  if (!list.length) { document.getElementById("rows").innerHTML = ""; return; }
+  document.getElementById("rows").innerHTML = list.map(s => {
+    const mv = s.moved > 0 ? `<span class="up">▲${s.moved}</span>` : s.moved < 0 ? `<span class="down">▼${-s.moved}</span>` : "";
+    // constructors: per-round results hold both cars' finishes; show the round's points instead
+    const per = tab === "drivers" ? s.results.map(cell) : rounds.map(r => {
+      const pts = r.result.results.filter(x => x.team === s.id).reduce((a, x) => a + x.points, 0);
+      return `<span class="res ${pts ? "pts" : ""}">${pts}</span>`;
+    });
+    return `<tr><td class="pos">${s.pos}</td><td style="width:26px">${mv}</td>
+      <td class="bar"><i style="background:${s.colour}"></i></td>
+      <td><span class="code">${GP.esc(s.code)}</span> <span class="hide-s" style="margin-left:4px">${GP.esc(tab === "drivers" ? s.name : "")}</span>
+        ${tab === "constructors" ? GP.esc(s.name) + (data.owners && data.owners[s.id] ? ` <span class="muted owner">· ${GP.esc(data.owners[s.id])}</span>` : "") : ""}</td>
+      ${tab === "drivers" ? `<td class="team hide-s">${GP.esc(s.team)}</td>` : ""}
+      ${per.map(x => `<td class="c hide-s">${x}</td>`).join("")}
+      <td class="r num">${s.wins}</td>
+      <td class="r num"><b>${s.points}</b>${s.gained ? ` <span class="muted">+${s.gained}</span>` : ""}</td></tr>`;
+  }).join("");
+}
+
+function renderRound(n) {
+  const rnd = data.calendar.find(r => r.round === n);
+  const box = document.getElementById("roundbox");
+  if (!rnd || !rnd.raced) { box.hidden = true; return; }
+  shownRound = n;
+  const drv = Object.fromEntries(data.drivers.map(s => [s.id, s]));
+  const team = Object.fromEntries(data.constructors.map(s => [s.id, s]));
+  const res = rnd.result;
+  box.hidden = false;
+  document.getElementById("roundtitle").innerHTML =
+    `Round ${n}: ${GP.esc(rnd.name)} <span class="muted" style="text-transform:none;letter-spacing:0">· ${res.laps} laps · ${res.code ? `race <span class="mono">${res.code}</span>` : `seed <span class="mono">${res.seed}</span>`} · ${GP.esc(res.at)}</span>`;
+  document.getElementById("roundrows").innerHTML = res.results.map(r => {
+    const d = drv[r.driver] || {}, t = team[r.team] || {};
+    const out = r.status === "DNF";
+    return `<tr class="${out ? "out" : ""}" title="${GP.esc(r.dnf_reason || "")}">
+      <td class="pos">${out ? "DNF" : r.pos}</td><td class="bar"><i style="background:${t.colour || "#888"}"></i></td>
+      <td><span class="code">${GP.esc(d.code || r.code)}</span> <span class="hide-s" style="margin-left:4px">${GP.esc(d.name || "")}</span>
+        ${r.fastest ? '<span class="fl">FL</span>' : ""}</td>
+      <td class="team hide-s">${GP.esc(t.name || r.team)}</td>
+      <td class="r num">${r.laps}</td><td class="r num ${r.fastest ? "best" : ""}">${GP.lap(r.best_lap)}</td>
+      <td class="r num"><b>${r.points || ""}</b></td></tr>`;
+  }).join("");
+  const lc = document.getElementById("lapchart");
+  if (res.chart) {
+    const meta = Object.fromEntries(res.results.map(r => [r.code, { colour: (team[r.team] || {}).colour, team: r.team }]));
+    GP.lapChart(lc, res.chart, meta, res.laps);
+  } else lc.innerHTML = '<div class="empty">No lap chart for this round (raced before lap charts were recorded).</div>';
+  document.querySelectorAll(".cal .rnd").forEach(el => el.style.outline = Number(el.dataset.r) === n ? "2px solid #ffd23c55" : "");
+}
+
+function render(d) {
+  data = d;
+  document.getElementById("title").textContent = d.name;
+  document.getElementById("subtitle").textContent = d.complete ? `Complete · ${d.rounds} rounds`
+    : `${d.done} of ${d.rounds} rounds raced` + (d.next ? ` · next: round ${d.next.round}, ${d.next.name}` : "");
+  const nb = document.getElementById("nextbtn");
+  nb.hidden = !d.next;
+  if (d.next) nb.textContent = `Start round ${d.next.round}: ${d.next.name}`;
+  document.getElementById("restartbtn").className = d.complete ? "btn" : "btn ghost";
+  document.getElementById("restartbtn").textContent = d.complete ? "Start a new championship" : "Restart championship";
+  document.getElementById("champions").innerHTML = d.champions ? `<div class="champ">🏆 <b>Champions:</b>
+     ${GP.esc(d.champions.driver.name)} (${d.champions.driver.points} pts) and ${GP.esc(d.champions.constructor.name)}
+     (${d.champions.constructor.points} pts)</div>` : "";
+  document.getElementById("cal").innerHTML = d.calendar.map(r => {
+    const win = r.raced ? r.result.results[0] : null;
+    const next = d.next && d.next.round === r.round;
+    return `<div class="rnd ${r.raced ? "raced" : ""} ${next ? "next" : ""}" data-r="${r.round}" style="${r.raced ? "cursor:pointer" : ""}">
+      <div class="n">Round ${r.round}${next ? " · next" : ""}</div><b>${GP.esc(r.name)}</b>
+      <div class="sub">${win ? `🏁 ${GP.esc(codeNow(win))} won` : "Not raced yet"}</div></div>`;
+  }).join("");
+  document.querySelectorAll(".cal .rnd.raced").forEach(el => el.onclick = () => renderRound(Number(el.dataset.r)));
+  renderTable();
+  const latest = d.calendar.filter(r => r.raced).pop();
+  renderRound(shownRound || (latest && latest.round));
+}
+
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
+  tab = b.dataset.t;
+  document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
+  renderTable();
+});
+
+document.getElementById("nextbtn").onclick = async () => {
+  const live = await fetch("/api/live").then(r => r.json()).catch(() => ({}));
+  if (live.phase === "racing" || live.phase === "grid") {
+    if (!window.confirm(`A race is running at ${live.track.name}. Stop it and start the next round?`)) return;
+  }
+  try { await GP.post("/api/control", { action: "next_round" }); location.href = "/live"; }
+  catch (e) { const m = document.getElementById("msg"); m.hidden = false; m.textContent = e.message; }
+};
+
+document.getElementById("restartbtn").onclick = async () => {
+  const q = (data && data.done ? `Start a new championship? The current standings (${data.done} of ${data.rounds} rounds) are cleared; a copy is kept on the Pi.\n\n` : "")
+    + "Round 1 starts now, venues in a new random order. To rename teams and drivers first, use Teams & drivers.";
+  if (!window.confirm(q)) return;
+  try { await GP.post("/api/championship/start", {}); location.href = "/live"; }
+  catch (e) { const m = document.getElementById("msg"); m.hidden = false; m.textContent = e.message; }
+};
+
+async function load() {
+  try { render(await fetch("/api/championship").then(r => r.json())); }
+  catch (e) { document.getElementById("subtitle").textContent = "Couldn't load the championship."; }
+}
+load();
+setInterval(load, 20000);     // a round may finish while the page is open
+</script>
+</body>
+</html>

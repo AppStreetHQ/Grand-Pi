@@ -1,11 +1,11 @@
-# FormulaZero on the internet, for friends and family: https in front of the view-only listener.
+# Grand Pi on the internet, for friends and family: https in front of the view-only listener.
 #
 # Caddy gets and renews the certificate itself, using port 443 only (TLS-ALPN challenge), because
-# FormulaZero's own pages use port 80 at home. Forward only port 443 on the router to the Pi.
+# Grand Pi's own pages use port 80 at home. Forward only port 443 on the router to the Pi.
 # Everything arriving here is treated as an outside visitor: watching, plus pit wall calls with a
 # team's private link. Replace race.example.com with your own name (see the README).
 {
-	http_port 8088          # keep Caddy off port 80 (FormulaZero uses it); nothing needs to reach this
+	http_port 8088          # keep Caddy off port 80 (Grand Pi uses it); nothing needs to reach this
 	auto_https disable_redirects
 }
 

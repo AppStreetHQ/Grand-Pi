@@ -1,11 +1,11 @@
 import json
 import urllib.request
 
-from formulazero.sim.entities import default_entries
-from formulazero.sim.race import Race
-from formulazero.sim.track import load_track
-from formulazero.web.hub import Hub, snapshot
-from formulazero.web.server import WebServer
+from grandpi.sim.entities import default_entries
+from grandpi.sim.race import Race
+from grandpi.sim.track import load_track
+from grandpi.web.hub import Hub, snapshot
+from grandpi.web.server import WebServer
 
 
 def _get(port, path):
@@ -36,7 +36,7 @@ def test_snapshot_rows_and_sectors():
 
 
 def test_pages_and_api(tmp_path, monkeypatch):
-    monkeypatch.setenv("FZ_DATA", str(tmp_path))
+    monkeypatch.setenv("GP_DATA", str(tmp_path))
     hub = Hub()
     hub.trust_loopback = True
     web = WebServer(hub, port=0, host="127.0.0.1").start()
@@ -68,8 +68,8 @@ def test_pages_and_api(tmp_path, monkeypatch):
 
 
 def test_setup_names_and_new_championship(tmp_path, monkeypatch):
-    monkeypatch.setenv("FZ_DATA", str(tmp_path))
-    from formulazero.sim.championship import Championship
+    monkeypatch.setenv("GP_DATA", str(tmp_path))
+    from grandpi.sim.championship import Championship
     hub = Hub()
     hub.trust_loopback = True
     web = WebServer(hub, port=0, host="127.0.0.1").start()
@@ -124,9 +124,9 @@ def test_setup_names_and_new_championship(tmp_path, monkeypatch):
 
 def test_outside_visitors_watch_only(tmp_path, monkeypatch):
     """Loopback without trust_loopback = outside (a proxy or tunnel on the Pi)."""
-    monkeypatch.setenv("FZ_DATA", str(tmp_path))
-    from formulazero.web import teamkeys
-    from formulazero.web.server import is_home
+    monkeypatch.setenv("GP_DATA", str(tmp_path))
+    from grandpi.web import teamkeys
+    from grandpi.web.server import is_home
     hub = Hub()
     web = WebServer(hub, port=0, host="127.0.0.1").start()
     try:
@@ -163,7 +163,7 @@ def test_outside_visitors_watch_only(tmp_path, monkeypatch):
 
 
 def test_public_listener_is_always_outside(tmp_path, monkeypatch):
-    monkeypatch.setenv("FZ_DATA", str(tmp_path))
+    monkeypatch.setenv("GP_DATA", str(tmp_path))
     hub = Hub()
     hub.trust_loopback = True                   # even then: the proxy's listener never counts as home
     web = WebServer(hub, port=0, host="127.0.0.1")
@@ -183,9 +183,9 @@ def test_public_listener_is_always_outside(tmp_path, monkeypatch):
 
 
 def test_round_waits_for_start_race(tmp_path, monkeypatch):
-    monkeypatch.setenv("FZ_DATA", str(tmp_path))
-    from formulazero.sim.championship import Championship
-    from formulazero.web.headless import Runner
+    monkeypatch.setenv("GP_DATA", str(tmp_path))
+    from grandpi.sim.championship import Championship
+    from grandpi.web.headless import Runner
     hub = Hub()
     run = Runner(hub)
     champ = Championship.load("season-1")
@@ -200,7 +200,7 @@ def test_round_waits_for_start_race(tmp_path, monkeypatch):
     for _ in range(15):
         run.tick(1.0)
     assert run.race.t > 0 and not run.snap()["waiting"] and run.race.car(num).compound == "wet"
-    from formulazero.sim.entities import save_settings
+    from grandpi.sim.entities import save_settings
     save_settings(autorun=True)                       # autorun: rounds follow on by themselves
     run.start(champ.next_round()[1], 3, 5, champ=champ)
     assert not run.snap()["waiting"]
@@ -209,8 +209,8 @@ def test_round_waits_for_start_race(tmp_path, monkeypatch):
 def test_one_off_from_the_web_waits_too(tmp_path, monkeypatch):
     """A single race started from the web holds on the grid for Start race too, so Team
     Principals can set their strategy (Nige); a race started on the command line doesn't."""
-    monkeypatch.setenv("FZ_DATA", str(tmp_path))
-    from formulazero.web.headless import Runner
+    monkeypatch.setenv("GP_DATA", str(tmp_path))
+    from grandpi.web.headless import Runner
     run = Runner(Hub())
     run.start("park", 3, 5)
     assert not run.snap()["waiting"]
@@ -220,7 +220,7 @@ def test_one_off_from_the_web_waits_too(tmp_path, monkeypatch):
     assert run.snap()["waiting"]
     run.handle(dict(cmd="go"))
     assert not run.snap()["waiting"]
-    from formulazero.sim.entities import save_settings
+    from grandpi.sim.entities import save_settings
     save_settings(autorun=True)
     run.handle(dict(cmd="start", track="park", laps=3, seed=5, grid="quali"))
     assert not run.snap()["waiting"]
@@ -228,12 +228,12 @@ def test_one_off_from_the_web_waits_too(tmp_path, monkeypatch):
 
 def test_pit_wall_links_learn_the_public_address(tmp_path, monkeypatch):
     """Links use the address friends come in on (via the internet-facing listener), kept on the Pi."""
-    monkeypatch.setenv("FZ_DATA", str(tmp_path))
-    from formulazero.sim.entities import load_settings
-    from formulazero.web.server import public_address
+    monkeypatch.setenv("GP_DATA", str(tmp_path))
+    from grandpi.sim.entities import load_settings
+    from grandpi.web.server import public_address
     assert public_address({"Host": "race.example.com"}) == "https://race.example.com"
     assert public_address({"Host": "race.example.com:443", "X-Forwarded-Proto": "http"}) == "http://race.example.com"
-    for bad in ("192.168.4.24:8080", "localhost:8090", "formulazero.local", "", "evil.com/x"):
+    for bad in ("192.168.4.24:8080", "localhost:8090", "grandpi.local", "", "evil.com/x"):
         assert public_address({"Host": bad}) is None, bad
     hub = Hub()
     hub.trust_loopback = True

@@ -1,0 +1,15 @@
+# Raspberry Pi: run the race display on HDMI at boot (no desktop needed).
+# README.md has the install steps, including the command that swaps in your own login and path.
+[Unit]
+Description=Grand Pi race display
+After=multi-user.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/GrandPi
+Environment=SDL_VIDEODRIVER=kmsdrm
+ExecStart=/home/pi/GrandPi/.venv/bin/python -m grandpi display --fullscreen --loop
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

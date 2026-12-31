@@ -1,7 +1,7 @@
 import unittest
 
-from formulazero.sim.physics import CarPhysics, lap_time, speed_profile
-from formulazero.sim.track import list_tracks, load_track
+from grandpi.sim.physics import CarPhysics, lap_time, speed_profile
+from grandpi.sim.track import list_tracks, load_track
 
 
 class TrackTests(unittest.TestCase):
@@ -44,7 +44,7 @@ class TrackTests(unittest.TestCase):
 
 class BridgeTests(unittest.TestCase):
     def test_figure_eight_crosses_only_at_its_bridge(self):
-        from formulazero.sim.track import load_track
+        from grandpi.sim.track import load_track
         t = load_track("hills")
         self.assertEqual(t.check(), [])
         a, b = t.bridge["over"]
@@ -61,8 +61,8 @@ class BridgeTests(unittest.TestCase):
 class VenuePhysicsTests(unittest.TestCase):
     def test_low_gravity_slows_corners_and_lengthens_braking(self):
         import dataclasses
-        from formulazero.sim.entities import default_entries
-        from formulazero.sim.physics import speed_profile
+        from grandpi.sim.entities import default_entries
+        from grandpi.sim.physics import speed_profile
         t = load_track("moon")
         car = default_entries()[0].team.physics()
         earth = speed_profile(dataclasses.replace(t, gravity=1.0, air=1.0), car, 850.0)

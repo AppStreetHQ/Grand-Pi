@@ -2,15 +2,15 @@ import math
 import sys
 import unittest
 
-from formulazero.audio.scene import Seat, cars_heard, decode, encode
-from formulazero.sim.entities import default_entries
-from formulazero.sim.race import Race
-from formulazero.sim.track import list_tracks, load_track
+from grandpi.audio.scene import Seat, cars_heard, decode, encode
+from grandpi.sim.entities import default_entries
+from grandpi.sim.race import Race
+from grandpi.sim.track import list_tracks, load_track
 
 try:
     import numpy as np
 
-    from formulazero.audio import engine
+    from grandpi.audio import engine
 except ImportError:          # pragma: no cover
     engine = np = None
 
@@ -106,7 +106,7 @@ class EngineTest(unittest.TestCase):
         self.assertGreater(int(np.abs(a[len(a) // 2 + 4 * engine.CHUNK:]).max()), 3000)
 
     def test_default_workers(self):
-        from formulazero.audio.shards import default_workers
+        from grandpi.audio.shards import default_workers
         n = default_workers()
         self.assertTrue(0 <= n <= 2)
 
@@ -117,7 +117,7 @@ if __name__ == "__main__":
 
 class ExitSeatTest(unittest.TestCase):
     def test_exit_seat_after_a_slow_corner(self):
-        from formulazero.audio.scene import EXIT_AFTER_M, exit_seat
+        from grandpi.audio.scene import EXIT_AFTER_M, exit_seat
         for tid in list_tracks():
             tr = load_track(tid)
             race = Race(tr, default_entries(), laps=1, seed=1, grid="pace")
@@ -155,7 +155,7 @@ class EndOfRaceTest(unittest.TestCase):
 @unittest.skipIf(engine is None, "needs numpy")
 class PitLaneTest(unittest.TestCase):
     def test_guns_heard_during_a_stop(self):
-        from formulazero.audio.pitlane import plan
+        from grandpi.audio.pitlane import plan
         st = engine.Grandstand()
         quiet = st.chunk([("p1-1", "guns", "t", 0.0, 40.0, 0.3, 2.3, 2.3)], "r")        # car just stopped
         loud = st.chunk([("p2-1", "guns", "t", 0.0, 40.0, 1.4, 2.3, 2.3)], "r")         # the flurry of guns
@@ -178,7 +178,7 @@ class PitLaneTest(unittest.TestCase):
 def test_web_feed_survives_short_reads():
     """A raw pipe hands over whatever has arrived; frames must still come through whole and in step."""
     import os, threading, time
-    from formulazero.audio.link import read_exact
+    from grandpi.audio.link import read_exact
     r, w = os.pipe()
     out = os.fdopen(r, "rb", buffering=0)
     size = 8 + 1102 * 4

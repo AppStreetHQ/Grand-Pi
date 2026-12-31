@@ -1,9 +1,9 @@
 import unittest
 
-from formulazero.sim.control import GREEN, SC
-from formulazero.sim.entities import default_entries
-from formulazero.sim.race import Race
-from formulazero.sim.track import load_track
+from grandpi.sim.control import GREEN, SC
+from grandpi.sim.entities import default_entries
+from grandpi.sim.race import Race
+from grandpi.sim.track import load_track
 
 
 class ControlTests(unittest.TestCase):

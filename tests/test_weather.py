@@ -1,11 +1,11 @@
 import unittest
 
-from formulazero.render.radio import Radio
-from formulazero.sim.entities import default_entries
-from formulazero.sim.race import Race
-from formulazero.sim.track import load_track
-from formulazero.sim.weather import SLICKS, Forecast, Weather
-from formulazero.web.hub import snapshot
+from grandpi.render.radio import Radio
+from grandpi.sim.entities import default_entries
+from grandpi.sim.race import Race
+from grandpi.sim.track import load_track
+from grandpi.sim.weather import SLICKS, Forecast, Weather
+from grandpi.web.hub import snapshot
 
 
 def shower(start=100.0, stop=560.0):           # long enough that nobody sane stays on slicks

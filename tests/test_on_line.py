@@ -1,7 +1,7 @@
 """Cars with no move on take the racing line through the bends, and stay on the road."""
-from formulazero.sim.entities import default_entries
-from formulazero.sim.race import GREEN, LAT_MAX, RUNNING, Race
-from formulazero.sim.track import load_track
+from grandpi.sim.entities import default_entries
+from grandpi.sim.race import GREEN, LAT_MAX, RUNNING, Race
+from grandpi.sim.track import load_track
 
 
 def test_followers_take_the_line_and_nobody_is_carried_off_the_road():

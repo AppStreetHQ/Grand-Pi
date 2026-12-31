@@ -1,10 +1,10 @@
 import unittest
 
-from formulazero.sim.entities import default_entries
-from formulazero.sim.physics import speed_profile
-from formulazero.sim.race import Race
-from formulazero.sim.track import load_track
-from formulazero.sim.zones import find_zones, reference_profile
+from grandpi.sim.entities import default_entries
+from grandpi.sim.physics import speed_profile
+from grandpi.sim.race import Race
+from grandpi.sim.track import load_track
+from grandpi.sim.zones import find_zones, reference_profile
 
 
 class ZoneTests(unittest.TestCase):

@@ -7,9 +7,9 @@ import zlib
 
 import pytest
 
-from formulazero.web.cast import SOUND_BACKLOG
-from formulazero.web.hub import Hub
-from formulazero.web.server import GUEST_LIMITS, WebServer, _Answers
+from grandpi.web.cast import SOUND_BACKLOG
+from grandpi.web.hub import Hub
+from grandpi.web.server import GUEST_LIMITS, WebServer, _Answers
 
 
 @pytest.fixture
@@ -108,7 +108,7 @@ def test_sound_reaches_five_listeners_and_places_come_back(site):
 
 def test_png_matches_the_picture():
     pygame = pytest.importorskip("pygame")
-    from formulazero.web.png import png_bytes
+    from grandpi.web.png import png_bytes
     for flags in (0, pygame.SRCALPHA):
         s = pygame.Surface((37, 41), flags, 32)
         for x in range(37):
@@ -120,7 +120,7 @@ def test_png_matches_the_picture():
 
 def test_view_pictures(site):
     pygame = pytest.importorskip("pygame")
-    from formulazero.web.hub import ViewAssets
+    from grandpi.web.hub import ViewAssets
     mk = lambda *a: pygame.Surface(a, pygame.SRCALPHA)
     a = ViewAssets("k", 4.0, mk(64, 48), None, {1: mk(5, 3), 2: mk(5, 3)}, [mk(5, 3)])
     m = a.meta()
@@ -133,8 +133,8 @@ def test_view_pictures(site):
 
 
 def test_answers_are_kept_until_a_file_changes(tmp_path, monkeypatch):
-    monkeypatch.setenv("FZ_DATA", str(tmp_path))
-    from formulazero.sim.entities import save_custom
+    monkeypatch.setenv("GP_DATA", str(tmp_path))
+    from grandpi.sim.entities import save_custom
     ans, made = _Answers(), []
     make = lambda: made.append(1) or {"n": len(made)}
     assert ans.get("a", make) == ans.get("a", make) == b'{"n":1}'
@@ -143,8 +143,8 @@ def test_answers_are_kept_until_a_file_changes(tmp_path, monkeypatch):
 
 
 def test_building_is_announced_before_a_race_is_set_up(tmp_path, monkeypatch):
-    monkeypatch.setenv("FZ_DATA", str(tmp_path))
-    from formulazero.web.headless import Runner
+    monkeypatch.setenv("GP_DATA", str(tmp_path))
+    from grandpi.web.headless import Runner
     hub = Hub()
     seen = []
     publish = hub.live.publish

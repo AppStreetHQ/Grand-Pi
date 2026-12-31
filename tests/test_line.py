@@ -1,8 +1,8 @@
 import math
 import unittest
 
-from formulazero.sim.line import LIMIT, geometry_key, half_width_m, racing_line, simple_line
-from formulazero.sim.track import list_tracks, load_track
+from grandpi.sim.line import LIMIT, geometry_key, half_width_m, racing_line, simple_line
+from grandpi.sim.track import list_tracks, load_track
 
 
 class RacingLineTests(unittest.TestCase):

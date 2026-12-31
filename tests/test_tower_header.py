@@ -3,13 +3,13 @@ import unittest
 
 import pygame
 
-from formulazero.render import canvas, skyicon
-from formulazero.render.canvas import Canvas
-from formulazero.render.hud import Hud
-from formulazero.render.venue import TRACK_W, W, H
-from formulazero.sim.entities import default_entries
-from formulazero.sim.race import Race
-from formulazero.sim.track import load_track
+from grandpi.render import canvas, skyicon
+from grandpi.render.canvas import Canvas
+from grandpi.render.hud import Hud
+from grandpi.render.venue import TRACK_W, W, H
+from grandpi.sim.entities import default_entries
+from grandpi.sim.race import Race
+from grandpi.sim.track import load_track
 
 
 class Boxes(Canvas):
@@ -124,7 +124,7 @@ class TowerHeaderTests(unittest.TestCase):
             return rows
         race.tower = tower
         for toggle in (1e9, race.t / 1.5):              # gaps, then intervals
-            import formulazero.render.hud as hudmod
+            import grandpi.render.hud as hudmod
             keep, hudmod.TOGGLE_S = hudmod.TOGGLE_S, toggle
             rows = {}
 

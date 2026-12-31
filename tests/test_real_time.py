@@ -6,9 +6,9 @@ import random
 
 import pytest
 
-from formulazero.sim.entities import default_entries
-from formulazero.sim.race import Race
-from formulazero.sim.track import load_track
+from grandpi.sim.entities import default_entries
+from grandpi.sim.race import Race
+from grandpi.sim.track import load_track
 
 
 @pytest.fixture(scope="module")
@@ -53,7 +53,7 @@ def display():
     os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
     pygame = pytest.importorskip("pygame")
     from pygame._sdl2 import video
-    from formulazero.render import app
+    from grandpi.render import app
     pygame.display.init()
     pygame.font.init()
     renderer = video.Renderer(video.Window("test", size=(480, 270), hidden=True))
@@ -89,7 +89,7 @@ def test_cars_move_evenly_between_sim_steps(display):
 
 def test_tower_drawn_in_parts_is_the_same_picture(display):
     import pygame
-    from formulazero.render.canvas import Canvas
+    from grandpi.render.canvas import Canvas
     d = display
     x, y, w, h = d.hud.tower_rect()
     whole, parts = pygame.Surface((w, h)), pygame.Surface((w, h))
@@ -101,8 +101,8 @@ def test_tower_drawn_in_parts_is_the_same_picture(display):
 def test_kept_pictures_and_results_stay_small(display, monkeypatch, tmp_path):
     """Hours of racing mustn't fill the Pi's memory: what's kept to save work has a limit."""
     import pygame
-    from formulazero import cache
-    from formulazero.render import canvas
+    from grandpi import cache
+    from grandpi.render import canvas
     c = canvas.Canvas(pygame.Surface((400, 80)), 4.0)
     for i in range(3000):
         c.text("mono", f"+{i / 7:.3f}", (200, 200, 220), (5, 0))
@@ -119,7 +119,7 @@ def test_kept_pictures_and_results_stay_small(display, monkeypatch, tmp_path):
 
 def test_numbers_from_digits_look_the_same(display):
     import pygame
-    from formulazero.render import canvas
+    from grandpi.render import canvas
     for k in (1.0, 2.0, 2.667, 4.0):
         for style in ("mono", "monob"):
             f, mid, _ = canvas.font(style, k)
@@ -132,7 +132,7 @@ def test_numbers_from_digits_look_the_same(display):
 def test_the_last_cars_home_leave_the_picture_too(display):
     """The race clock stops as the last car takes the flag; the last few must still roll away and
     go, not stand past the line under the results (Nige, Fulmine)."""
-    from formulazero.render.app import FIN_SHOW_S
+    from grandpi.render.app import FIN_SHOW_S
     d = display
     d.new_race(5)
     d.phase_t = 1e3

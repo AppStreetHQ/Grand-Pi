@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teams &amp; drivers · Grand Pi</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/common.js"></script>
+</head>
+<body>
+<header class="top"><a class="logo" href="/">GRAND <b>PI</b></a><nav id="nav"></nav></header>
+<main>
+  <div class="racehead">
+    <div>
+      <h1>Teams &amp; drivers</h1>
+      <div class="sub">Pick a team each, put your name on it, and rename the team and its drivers. Cars and drivers keep their strengths; only the names change. When you're done, restart the championship.</div>
+    </div>
+  </div>
+
+  <div class="form-row" style="max-width:520px">
+    <div><label for="cname">Championship name</label><input id="cname" maxlength="24"></div>
+  </div>
+
+  <div class="legend" id="legend"></div>
+  <div class="note" id="perfnote" hidden></div>
+
+  <h2>Teams</h2>
+  <div class="panel" style="padding:6px 6px 10px;overflow-x:auto">
+    <table class="edit"><thead id="thead"></thead><tbody id="teams"></tbody></table>
+  </div>
+
+  <h2>Drivers</h2>
+  <div class="panel" style="padding:6px 6px 10px;overflow-x:auto">
+    <table class="edit"><thead id="dhead"></thead><tbody id="drivers"></tbody></table>
+  </div>
+
+  <h2>Circuits for the next season</h2>
+  <div class="panel">
+    <div class="circs" id="circs"></div>
+    <div class="surprise">
+      <label class="chk"><input type="checkbox" id="surprise"> Surprise me: pick</label>
+      <input type="number" id="surprisen" min="1" style="width:70px">
+      <span class="muted">of the ticked circuits at random</span>
+    </div>
+    <div class="note" id="circnote"></div>
+  </div>
+
+  <div class="panel setup-bar">
+    <div id="status" class="muted"></div>
+    <div class="controls">
+      <button class="btn ghost" id="randomise" title="Every team and driver gets strengths and weaknesses">Randomise performance</button>
+      <button class="btn ghost" id="reset">Reset to defaults</button>
+      <button class="btn ghost" id="save">Save names</button>
+      <button class="btn" id="start">Restart championship</button>
+    </div>
+  </div>
+  <div id="msg" class="msg" hidden></div>
+</main>
+<script>
+GP.nav("/setup");
+let data = null, champ = null;
+
+function show(text, err) {
+  const m = document.getElementById("msg");
+  m.hidden = false; m.textContent = text; m.className = "msg" + (err ? " err" : "");
+}
+
+// a code from a name: first three letters of the last word ("Anja Koval" -> KOV)
+const codeOf = name => (name.trim().split(/\s+/).pop() || "").normalize("NFD").replace(/[^A-Za-z0-9]/g, "").slice(0, 3).toUpperCase();
+const shortOf = name => (name.trim().split(/\s+/)[0] || "").normalize("NFD").replace(/[^A-Za-z0-9]/g, "").slice(0, 3).toUpperCase();
+
+const WORD = ["", "very weak", "weak", "average", "strong", "very strong"];
+const RACY = ["", "settles for position", "cautious", "balanced", "ambitious", "goes for the win"];
+const chips = GP.chips;
+
+function render(d) {
+  data = d;
+  const pn = document.getElementById("perfnote");
+  pn.hidden = !(d.randomised || d.differs);
+  pn.innerHTML = (d.randomised ? "<b>Performance randomised.</b> " : "<b>Original performance.</b> ")
+    + (d.differs ? "These strengths take effect when you restart the championship; the season under way keeps the ones it started with."
+                 : "These are the strengths the season under way is using.");
+  document.getElementById("cname").value = d.name;
+  document.getElementById("cname").placeholder = d.default_name;
+  document.getElementById("legend").innerHTML = `<span class="muted">Colours compare this season's field:</span>
+    ${[1, 2, 3, 4, 5].map(l => `<span class="chip g${l}">${WORD[l]}</span>`).join("")}
+    <span class="muted" style="margin-left:8px">Ambition:</span>
+    ${[1, 3, 5].map(l => `<span class="chip b${l}">${RACY[l]}</span>`).join("")}
+    <span class="muted" style="margin-left:8px">Hover or tap a colour for what it means.</span>`;
+  document.getElementById("thead").innerHTML = `<tr><th></th><th>Team</th><th>Short</th><th>Player</th><th>Car</th></tr>`;
+  document.getElementById("dhead").innerHTML = `<tr><th></th><th>Driver</th><th>Code</th><th>Team</th><th>Strengths</th></tr>`;
+  document.getElementById("teams").innerHTML = d.teams.map(t => `
+    <tr class="trow" data-id="${t.id}">
+      <td class="bar"><i style="background:linear-gradient(${t.primary} 65%, ${t.accent} 65%)"></i></td>
+      <td><input class="tname" maxlength="20" value="${GP.esc(t.name)}" placeholder="${GP.esc(t.default.name)}"></td>
+      <td class="w3"><input class="tshort mono" maxlength="3" value="${GP.esc(t.short)}" placeholder="${GP.esc(t.default.short)}"></td>
+      <td class="tpcell"><input class="towner" maxlength="32" value="${GP.esc(t.owner)}" placeholder="Whose team?">
+        <button class="btn ghost pwlink" data-team="${t.id}" hidden title="Their private pit wall link, to send them">Copy pit wall link</button></td>
+      <td>${chips(t.traits, d.traits.team)}</td>
+    </tr>`).join("");
+  document.getElementById("drivers").innerHTML = d.teams.map(t => t.drivers.map(dr => `
+    <tr class="trow drv" data-id="${dr.id}" data-team="${t.id}">
+      <td class="bar"><i style="background:${t.primary}"></i></td>
+      <td><span class="dcell"><i class="helmet big" style="background:${dr.helmet}"></i><input class="dname" maxlength="20" value="${GP.esc(dr.name)}" placeholder="${GP.esc(dr.default.name)}"></span></td>
+      <td class="w3"><input class="dcode mono" maxlength="3" value="${GP.esc(dr.code)}" placeholder="${GP.esc(dr.default.code)}"></td>
+      <td class="team tmname" data-team="${t.id}">${GP.esc(t.name)}</td>
+      <td>${chips(dr.traits, d.traits.driver)}</td>
+    </tr>`).join("")).join("");
+  GP.pitLinks().then(links => document.querySelectorAll(".pwlink").forEach(b => {
+    if (!links[b.dataset.team]) return;
+    b.hidden = false;
+    GP.copyButton(b, links[b.dataset.team], "Copy pit wall link");
+  })).catch(() => {});
+  // typing a name suggests the 3-letter code until the code is typed by hand
+  document.querySelectorAll(".trow").forEach(row => {
+    for (const [n, c, f] of [[".tname", ".tshort", shortOf], [".dname", ".dcode", codeOf]]) {
+      const ni = row.querySelector(n), ci = row.querySelector(c);
+      if (!ni || !ci) continue;
+      ni.addEventListener("input", () => { if (ci.dataset.manual !== "1") ci.value = f(ni.value); });
+      ci.addEventListener("input", () => { ci.dataset.manual = "1"; ci.value = ci.value.toUpperCase(); });
+    }
+    const tn = row.querySelector(".tname");     // keep the drivers table's team names in step
+    if (tn) tn.addEventListener("input", () => document.querySelectorAll(`.tmname[data-team="${row.dataset.id}"]`)
+      .forEach(el => el.textContent = tn.value || tn.placeholder));
+  });
+}
+
+function collect() {
+  return {
+    name: document.getElementById("cname").value,
+    teams: [...document.querySelectorAll("#teams .trow")].map(r => ({
+      id: r.dataset.id,
+      name: r.querySelector(".tname").value, short: r.querySelector(".tshort").value,
+      owner: r.querySelector(".towner").value,
+      drivers: [...document.querySelectorAll(`#drivers .drv[data-team="${r.dataset.id}"]`)].map(x => ({
+        id: x.dataset.id, name: x.querySelector(".dname").value, code: x.querySelector(".dcode").value })),
+    })),
+  };
+}
+
+let tracks = {};
+function renderCircuits(c) {
+  const box = id => `<label class="chk">
+    <input type="checkbox" value="${id}" ${c.chosen.includes(id) ? "checked" : ""}> ${GP.esc(tracks[id] || id)}</label>`;
+  document.getElementById("circs").innerHTML = c.all.map(box).join("")
+    + ((c.special || []).length ? `<div class="spechead">Special events</div>` + c.special.map(box).join("") : "");
+  const sp = document.getElementById("surprise"), n = document.getElementById("surprisen");
+  sp.checked = c.random != null;
+  n.value = c.random ?? Math.min(5, c.chosen.length); n.max = c.chosen.length; n.disabled = !sp.checked;
+  const rounds = sp.checked ? Number(n.value) : c.chosen.length;
+  document.getElementById("circnote").textContent = `Next season: ${rounds} round${rounds === 1 ? "" : "s"}, in a random order. `
+    + "Your choice is kept; the season under way keeps its own circuits.";
+  document.querySelectorAll("#circs input, #surprise, #surprisen").forEach(el => el.onchange = saveCircuits);
+}
+async function saveCircuits() {
+  const ticked = [...document.querySelectorAll("#circs input:checked")].map(x => x.value);
+  const sp = document.getElementById("surprise").checked;
+  try {
+    data.circuits = await GP.post("/api/circuits", { tracks: ticked,
+      random: sp ? Math.min(Number(document.getElementById("surprisen").value) || 1, ticked.length) : null });
+    renderCircuits(data.circuits);
+  } catch (e) { show(e.message, true); renderCircuits(data.circuits); }
+}
+
+function status() {
+  const el = document.getElementById("status");
+  if (!champ) { el.textContent = ""; return; }
+  el.innerHTML = champ.done
+    ? `<b>${GP.esc(champ.name)}</b>: ${champ.done} of ${champ.rounds} rounds raced. Starting a new championship clears the standings (a copy is kept on the Pi).`
+    : `<b>${GP.esc(champ.name)}</b>: no rounds raced yet.`;
+}
+
+document.getElementById("save").onclick = async () => {
+  try { render(await GP.post("/api/setup", collect())); show("Saved. The new names show from the next race."); }
+  catch (e) { show(e.message, true); }
+};
+
+document.getElementById("randomise").onclick = async () => {
+  if (!window.confirm("Randomise every team's and driver's performance? Each gets strengths and weaknesses. "
+      + "It takes effect when the championship is restarted.")) return;
+  try { render(await GP.post("/api/setup/randomise", {})); show("Performance randomised: restart the championship to race with it."); }
+  catch (e) { show(e.message, true); }
+};
+
+document.getElementById("reset").onclick = async () => {
+  if (!window.confirm("Put back all the original team and driver names and performance?")) return;
+  try { render(await GP.post("/api/setup/reset", {})); show("Back to the original names."); }
+  catch (e) { show(e.message, true); }
+};
+
+document.getElementById("start").onclick = async () => {
+  const live = await fetch("/api/live").then(r => r.json()).catch(() => ({}));
+  const running = live.phase === "racing" || live.phase === "grid";
+  let q = "Restart the championship with these teams and drivers?";
+  if (champ && champ.done) q += `\n\nThe current standings (${champ.done} of ${champ.rounds} rounds) will be cleared.`;
+  if (running) q += `\n\nThe race running at ${live.track.name} will stop.`;
+  if (!window.confirm(q)) return;
+  try { await GP.post("/api/championship/start", collect()); location.href = "/live"; }
+  catch (e) { show(e.message, true); }
+};
+
+(async () => {
+  try {
+    const [s, c] = await Promise.all([fetch("/api/setup").then(r => r.json()),
+                                      fetch("/api/championship").then(r => r.json()).catch(() => null)]);
+    champ = c; render(s); status();
+    (await fetch("/api/tracks").then(r => r.json()).catch(() => [])).forEach(t => tracks[t.id] = t.name);
+    renderCircuits(s.circuits);
+    if (c && !c.done) document.getElementById("start").textContent = "Start championship";
+  } catch (e) { show("Couldn't load the teams.", true); }
+})();
+</script>
+</body>
+</html>

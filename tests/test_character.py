@@ -4,11 +4,11 @@ import glob
 import os
 import unittest
 
-from formulazero.sim.character import traits
-from formulazero.sim.entities import default_entries
-from formulazero.sim.race import Race
-from formulazero.sim.track import load_track
-from formulazero.web.hub import snapshot
+from grandpi.sim.character import traits
+from grandpi.sim.entities import default_entries
+from grandpi.sim.race import Race
+from grandpi.sim.track import load_track
+from grandpi.web.hub import snapshot
 
 ROOT = os.path.join(os.path.dirname(__file__), "..", "tracks")
 

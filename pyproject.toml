@@ -1,5 +1,5 @@
 [project]
-name = "formulazero"
+name = "grandpi"
 version = "0.1.0"
 description = "Pixel-art motor racing season simulator for the Raspberry Pi Zero 2 W and newer"
 license = "GPL-3.0-only"
@@ -10,14 +10,14 @@ dependencies = []   # the sim core is pure Python
 display = ["pygame-ce>=2.5", "numpy", "segno"]   # numpy: the engine sound; segno: hotspot QR codes (optional)
 
 [project.scripts]
-fz = "formulazero.cli:main"
+grandpi = "grandpi.cli:main"
 
 [build-system]
 requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-include = ["formulazero*"]
+include = ["grandpi*"]
 
 [tool.setuptools.package-data]
-formulazero = ["web/static/*"]
+grandpi = ["web/static/*"]

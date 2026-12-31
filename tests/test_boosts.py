@@ -3,13 +3,13 @@ import json
 
 import pytest
 
-from formulazero.sim import boosts as B
-from formulazero.sim.championship import Championship
-from formulazero.sim.entities import Library, Season, data_dir, default_entries
-from formulazero.sim.race import Race
-from formulazero.sim.track import load_track
-from formulazero.web.hub import Hub, snapshot
-from formulazero.web.server import WebServer
+from grandpi.sim import boosts as B
+from grandpi.sim.championship import Championship
+from grandpi.sim.entities import Library, Season, data_dir, default_entries
+from grandpi.sim.race import Race
+from grandpi.sim.track import load_track
+from grandpi.web.hub import Hub, snapshot
+from grandpi.web.server import WebServer
 from tests.test_web import _get, _post
 
 
@@ -53,7 +53,7 @@ def test_car_boosts_worth_the_same_lap_time_never_past_the_best():
 
 
 def test_saved_with_the_season_and_cleared_by_a_new_one(tmp_path, monkeypatch):
-    monkeypatch.setenv("FZ_DATA", str(tmp_path))
+    monkeypatch.setenv("GP_DATA", str(tmp_path))
     champ = Championship.load("season-1")
     team_id, (d1, _) = champ.season.lineup[-1]
     ok = B.options(champ.base, champ.season, team_id)
@@ -69,8 +69,8 @@ def test_saved_with_the_season_and_cleared_by_a_new_one(tmp_path, monkeypatch):
 
 
 def test_pit_wall_boost_from_home_and_with_the_team_link(tmp_path, monkeypatch):
-    monkeypatch.setenv("FZ_DATA", str(tmp_path))
-    from formulazero.web import teamkeys
+    monkeypatch.setenv("GP_DATA", str(tmp_path))
+    from grandpi.web import teamkeys
     hub = Hub()
     web = WebServer(hub, port=0, host="127.0.0.1").start()       # loopback = outside visitor
     try:
@@ -94,8 +94,8 @@ def test_pit_wall_boost_from_home_and_with_the_team_link(tmp_path, monkeypatch):
 
 
 def test_held_grid_rebuilt_with_the_boosts(tmp_path, monkeypatch):
-    monkeypatch.setenv("FZ_DATA", str(tmp_path))
-    from formulazero.web.headless import Runner
+    monkeypatch.setenv("GP_DATA", str(tmp_path))
+    from grandpi.web.headless import Runner
     hub = Hub()
     hub.season = "season-1"
     run = Runner(hub)

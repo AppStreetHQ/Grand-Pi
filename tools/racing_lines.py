@@ -25,8 +25,8 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from formulazero.sim.line import geometry_key, half_width_m, simple_line  # noqa: E402
-from formulazero.sim.track import list_tracks, load_track  # noqa: E402
+from grandpi.sim.line import geometry_key, half_width_m, simple_line  # noqa: E402
+from grandpi.sim.track import list_tracks, load_track  # noqa: E402
 
 STEP_M = 6.0          # the line is worked out this often round the lap
 MU = 1.25             # grip, with no downforce: the map's road is far wider than a real one, so its

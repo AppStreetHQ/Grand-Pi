@@ -1,8 +1,8 @@
 import unittest
 
-from formulazero.sim.entities import default_entries
-from formulazero.sim.race import DNF, FINISHED, FL_POINT, POINTS, Race
-from formulazero.sim.track import load_track
+from grandpi.sim.entities import default_entries
+from grandpi.sim.race import DNF, FINISHED, FL_POINT, POINTS, Race
+from grandpi.sim.track import load_track
 
 
 def run(seed, laps=4, track="neon-strip"):
@@ -66,9 +66,9 @@ class EmergenceTests(unittest.TestCase):
         """Per-car random streams: tweaking a backmarker's braking leaves the front of the field's
         opening laps untouched, because the leaders never meet that car early on."""
         import dataclasses
-        from formulazero.sim.entities import default_entries
-        from formulazero.sim.race import Race
-        from formulazero.sim.track import load_track
+        from grandpi.sim.entities import default_entries
+        from grandpi.sim.race import Race
+        from grandpi.sim.track import load_track
         t = load_track("grauwald-ring")
         base = default_entries()
         a = Race(t, base, laps=3, seed=5, hz=25)
@@ -86,7 +86,7 @@ class EmergenceTests(unittest.TestCase):
 
 class TyreTests(unittest.TestCase):
     def test_wear_costs_pace_with_a_cliff(self):
-        from formulazero.sim.race import tyre_loss
+        from grandpi.sim.race import tyre_loss
         self.assertEqual(tyre_loss(0.0), 0.0)
         self.assertLess(tyre_loss(0.5), tyre_loss(1.0))
         # past a set's life each step of wear costs more than the one before
@@ -94,14 +94,14 @@ class TyreTests(unittest.TestCase):
 
     def test_aggressive_drivers_are_harder_on_tyres(self):
         import dataclasses
-        from formulazero.sim.race import tyre_rate
+        from grandpi.sim.race import tyre_rate
         e = default_entries()[0]
         calm = dataclasses.replace(e, driver=dataclasses.replace(e.driver, aggression=10))
         wild = dataclasses.replace(e, driver=dataclasses.replace(e.driver, aggression=90))
         self.assertGreater(tyre_rate(wild), tyre_rate(calm))
 
     def test_stops_fit_fresh_tyres_and_can_stick(self):
-        import formulazero.sim.race as R
+        import grandpi.sim.race as R
         r = Race(load_track("neon-strip"), default_entries(), laps=20, seed=4, grid="pace")
         stuck_p, R.STUCK_P = R.STUCK_P, 1.0
         try:
@@ -114,9 +114,9 @@ class TyreTests(unittest.TestCase):
 
 
 def test_team_principal_strategy():
-    from formulazero.sim.entities import default_entries
-    from formulazero.sim.race import Race
-    from formulazero.sim.track import load_track
+    from grandpi.sim.entities import default_entries
+    from grandpi.sim.race import Race
+    from grandpi.sim.track import load_track
     race = Race(load_track("neon-strip"), default_entries(), laps=8, seed=4)
     race.set_strategy(1, tyre="inter")              # on the grid: fitted for the start
     race.set_strategy(1, tyre="soft", plan_lap=3)   # first stop end of lap 3, softs on
@@ -134,9 +134,9 @@ def test_team_principal_strategy():
 def test_manual_stop_keeps_the_car_with_the_team_principal():
     """After their own stop the car stays theirs (no stop planned): the strategists make no more
     stops until Team decides is ticked again (Nige: it seemed to go back to Team decides)."""
-    from formulazero.sim.entities import default_entries
-    from formulazero.sim.race import Race
-    from formulazero.sim.track import load_track
+    from grandpi.sim.entities import default_entries
+    from grandpi.sim.race import Race
+    from grandpi.sim.track import load_track
     race = Race(load_track("neon-strip"), default_entries(), laps=40, seed=4)
     race.run(until=10)
     for c in race.cars:
@@ -153,10 +153,10 @@ def test_manual_stop_keeps_the_car_with_the_team_principal():
 def test_rewind_keeps_the_pit_wall_calls():
     """Going back 15 s must not undo a Team Principal's calls made since (Nige: unticked Team
     decides, then it was back)."""
-    from formulazero.sim.entities import default_entries
-    from formulazero.sim.race import Race
-    from formulazero.sim.rewind import Rewind
-    from formulazero.sim.track import load_track
+    from grandpi.sim.entities import default_entries
+    from grandpi.sim.race import Race
+    from grandpi.sim.rewind import Rewind
+    from grandpi.sim.track import load_track
     race = Race(load_track("neon-strip"), default_entries(), laps=20, seed=4)
     rw = Rewind()
     while race.t < 40:
@@ -172,9 +172,9 @@ def test_rewind_keeps_the_pit_wall_calls():
 def test_slider_end_means_no_stop():
     """The stop slider's far end (the race's last lap) = no stop: run to the flag, and the team
     doesn't pit the car by itself (Nige); Pit now still works."""
-    from formulazero.sim.entities import default_entries
-    from formulazero.sim.race import Race
-    from formulazero.sim.track import load_track
+    from grandpi.sim.entities import default_entries
+    from grandpi.sim.race import Race
+    from grandpi.sim.track import load_track
     race = Race(load_track("neon-strip"), default_entries(), laps=40, seed=4)
     for c in race.cars:
         race.set_strategy(c.number, plan_lap=40)

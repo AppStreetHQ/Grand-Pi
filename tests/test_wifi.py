@@ -2,11 +2,11 @@ import time
 
 import pytest
 
-from formulazero.web import wifi
+from grandpi.web import wifi
 
 
 def _home_hub():
-    from formulazero.web.hub import Hub
+    from grandpi.web.hub import Hub
     h = Hub()
     h.trust_loopback = True
     return h
@@ -20,7 +20,7 @@ class FakeNM:
         self.calls = []
         self.conns = {
             "preconfigured": dict(ssid="HomeNet", mode="infrastructure", auto="yes", prio="0", key="wpa-psk"),
-            "FormulaZero-Hotspot": dict(ssid="FormulaZero", mode="ap", auto="yes", prio="-100", key="wpa-psk"),
+            "GrandPi-Hotspot": dict(ssid="GrandPi", mode="ap", auto="yes", prio="-100", key="wpa-psk"),
         }
         self.active = "preconfigured"
         self.fail_up = set()
@@ -49,7 +49,7 @@ class FakeNM:
                     "802-11-wireless-security.key-mgmt": c["key"]}
             return 0, "\n".join(f"{k}:{vals[k]}" for k in a[1].split(",")), ""
         if a[:3] == ["-f", "IN-USE,SSID,SIGNAL,SECURITY", "device"]:
-            return 0, ("*:HomeNet:70:WPA2\n:HomeNet:80:WPA2\n:Cafe\\: Free:40:--\n:FormulaZero:99:WPA2\n"
+            return 0, ("*:HomeNet:70:WPA2\n:HomeNet:80:WPA2\n:Cafe\\: Free:40:--\n:GrandPi:99:WPA2\n"
                        "::30:WPA2\n"), ""
         write = a[0] == "connection" and a[1] in ("add", "modify", "delete", "up")
         if write and not self.allowed and a[1] != "up":
@@ -78,7 +78,7 @@ class FakeNM:
 
 @pytest.fixture
 def nm(monkeypatch, tmp_path):
-    monkeypatch.setenv("FZ_DATA", str(tmp_path))
+    monkeypatch.setenv("GP_DATA", str(tmp_path))
     fake = FakeNM()
     monkeypatch.setattr(wifi, "_run", fake)
     monkeypatch.setattr(wifi, "available", lambda: True)
@@ -124,7 +124,7 @@ def test_forget_rules(nm):
         wifi.forget("preconfigured")
     assert e.value.code == 409
     with pytest.raises(wifi.WifiError):
-        wifi.forget("FormulaZero-Hotspot")
+        wifi.forget("GrandPi-Hotspot")
     wifi.add("Spare", "password1")
     wifi.forget("Spare")
     assert "Spare" not in nm.conns
@@ -139,15 +139,15 @@ def _wait_job():
 
 
 def test_connect_now_and_fall_back(nm):
-    nm.active = "FormulaZero-Hotspot"
+    nm.active = "GrandPi-Hotspot"
     assert wifi.status()["hotspot"]
     wifi.add("HomeNet2", "password1", connect=True)
     assert _wait_job()["state"] == "connected" and nm.active == "HomeNet2"
-    nm.active = "FormulaZero-Hotspot"
+    nm.active = "GrandPi-Hotspot"
     nm.fail_up.add("preconfigured")
     wifi.connect("preconfigured")
     j = _wait_job()
-    assert j["state"] == "failed" and j["back_on"] == "FormulaZero-Hotspot" and nm.active == "FormulaZero-Hotspot"
+    assert j["state"] == "failed" and j["back_on"] == "GrandPi-Hotspot" and nm.active == "GrandPi-Hotspot"
 
 
 def test_not_allowed_says_what_to_run(nm):
@@ -160,8 +160,8 @@ def test_not_allowed_says_what_to_run(nm):
 
 def test_web_routes(nm):
     from tests.test_web import _get, _post
-    from formulazero.web.hub import Hub
-    from formulazero.web.server import WebServer
+    from grandpi.web.hub import Hub
+    from grandpi.web.server import WebServer
     web = WebServer(_home_hub(), port=0, host="127.0.0.1").start()
     try:
         code, ctype, body = _get(web.port, "/settings")

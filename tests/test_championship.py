@@ -2,17 +2,17 @@ import os
 import tempfile
 import unittest
 
-from formulazero.sim.championship import Championship, Standing, _rank
-from formulazero.sim.race import Race
-from formulazero.sim.track import load_track
+from grandpi.sim.championship import Championship, Standing, _rank
+from grandpi.sim.race import Race
+from grandpi.sim.track import load_track
 
 
 class ChampionshipTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
-        cls._old = os.environ.get("FZ_DATA")
-        os.environ["FZ_DATA"] = cls.tmp.name
+        cls._old = os.environ.get("GP_DATA")
+        os.environ["GP_DATA"] = cls.tmp.name
         cls.champ = Championship.load("season-1")
         cls.races = []
         for seed in (3, 4):
@@ -25,9 +25,9 @@ class ChampionshipTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         if cls._old is None:
-            os.environ.pop("FZ_DATA", None)
+            os.environ.pop("GP_DATA", None)
         else:
-            os.environ["FZ_DATA"] = cls._old
+            os.environ["GP_DATA"] = cls._old
         cls.tmp.cleanup()
 
     def test_calendar_order(self):
@@ -68,10 +68,10 @@ if __name__ == "__main__":
 
 def test_complete_championship_is_frozen(tmp_path, monkeypatch):
     import json
-    monkeypatch.setenv("FZ_DATA", str(tmp_path))
-    from formulazero.sim.championship import Championship
-    from formulazero.sim.race import Race
-    from formulazero.sim.track import load_track
+    monkeypatch.setenv("GP_DATA", str(tmp_path))
+    from grandpi.sim.championship import Championship
+    from grandpi.sim.race import Race
+    from grandpi.sim.track import load_track
     champ = Championship.load("season-1")
     race = Race(load_track("neon-strip"), champ.entries(), laps=1, seed=3)
     race.run()
@@ -84,8 +84,8 @@ def test_complete_championship_is_frozen(tmp_path, monkeypatch):
 
 
 def test_new_season_shuffles_rounds(tmp_path, monkeypatch):
-    monkeypatch.setenv("FZ_DATA", str(tmp_path))
-    from formulazero.sim.championship import Championship
+    monkeypatch.setenv("GP_DATA", str(tmp_path))
+    from grandpi.sim.championship import Championship
     base = list(Championship.load("season-1").season.calendar)
     orders = set()
     for _ in range(6):
@@ -98,8 +98,8 @@ def test_new_season_shuffles_rounds(tmp_path, monkeypatch):
 
 
 def test_added_venue_waits_for_next_season(tmp_path, monkeypatch):
-    monkeypatch.setenv("FZ_DATA", str(tmp_path))
-    from formulazero.sim import championship as ch
+    monkeypatch.setenv("GP_DATA", str(tmp_path))
+    from grandpi.sim import championship as ch
     c = ch.Championship.load("season-1")
     c.reset(shuffle=True)
     started = list(c.season.calendar)
@@ -117,8 +117,8 @@ def test_added_venue_waits_for_next_season(tmp_path, monkeypatch):
 
 
 def test_circuits_for_next_season(tmp_path, monkeypatch):
-    monkeypatch.setenv("FZ_DATA", str(tmp_path))
-    from formulazero.sim.championship import Championship, save_circuits
+    monkeypatch.setenv("GP_DATA", str(tmp_path))
+    from grandpi.sim.championship import Championship, save_circuits
     c = Championship.load("season-1")
     c.reset(shuffle=True)
     running = list(c.season.calendar)
@@ -134,12 +134,12 @@ def test_circuits_for_next_season(tmp_path, monkeypatch):
 
 
 def test_randomised_performance(tmp_path, monkeypatch):
-    monkeypatch.setenv("FZ_DATA", str(tmp_path))
+    monkeypatch.setenv("GP_DATA", str(tmp_path))
     import random
-    from formulazero.sim.championship import Championship
-    from formulazero.sim.entities import (RANDOM_DRIVER, RANDOM_TEAM, Library, Season, data_dir, default_entries,
+    from grandpi.sim.championship import Championship
+    from grandpi.sim.entities import (RANDOM_DRIVER, RANDOM_TEAM, Library, Season, data_dir, default_entries,
                                           random_ratings, save_custom, with_ratings)
-    from formulazero.web.setup import DRIVER_TRAITS, TEAM_TRAITS, _levels
+    from grandpi.web.setup import DRIVER_TRAITS, TEAM_TRAITS, _levels
     season = Season.load(data_dir() / "seasons" / "season-1.json")
     lib = Library.load(data_dir() / "library", custom=False)
     for seed in range(5):

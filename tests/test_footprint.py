@@ -1,9 +1,9 @@
 import unittest
 
-from formulazero.sim.entities import default_entries
-from formulazero.sim.footprint import rects_overlap
-from formulazero.sim.race import RUNNING, Race
-from formulazero.sim.track import load_track
+from grandpi.sim.entities import default_entries
+from grandpi.sim.footprint import rects_overlap
+from grandpi.sim.race import RUNNING, Race
+from grandpi.sim.track import load_track
 
 
 class FootprintTests(unittest.TestCase):

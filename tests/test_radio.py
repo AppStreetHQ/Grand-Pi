@@ -1,9 +1,9 @@
 import unittest
 
-from formulazero.render.radio import Radio
-from formulazero.sim.entities import default_entries
-from formulazero.sim.race import RUNNING, Race
-from formulazero.sim.track import load_track
+from grandpi.render.radio import Radio
+from grandpi.sim.entities import default_entries
+from grandpi.sim.race import RUNNING, Race
+from grandpi.sim.track import load_track
 
 
 class RadioRetirementTests(unittest.TestCase):
