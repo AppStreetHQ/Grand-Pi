@@ -250,6 +250,16 @@ After editing the service file, run `sudo systemctl daemon-reload && sudo system
 - [Run a championship with friends](docs/CHAMPIONSHIP.md)
 - [Running it on a Mac or Linux computer, command-line options, tuning and how the simulation works](docs/DEVELOPMENT.md)
 
+## A note from the developer
+
+Yes, this was 100% vibe coded! But a lot of human thought went into the concept, the realisation of the concept, and
+the tuning of the gameplay.
+
+Feedback, further ideas and contributions are welcome! [Open an issue](https://github.com/AppStreetHQ/Grand-Pi/issues)
+or send a pull request. I'll want to keep it compatible with the Pi Zero 2 (maybe a 3 soon? 😉).
+
+Nigel Street
+
 ## Licence
 
 Copyright (C) 2026 Nigel Street. Grand Pi is free software under the [GNU General Public License, version 3](LICENSE):
