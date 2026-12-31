@@ -43,8 +43,7 @@ You also need:
 
 Sound comes out of the HDMI screen, so there is nothing to wire up.
 
-**You don't need MicroPython.** That is for microcontrollers such as the Pico. Grand Pi runs on the ordinary
-Python 3 that comes with Raspberry Pi OS. Everything to install is below:
+Grand Pi runs on the Python 3 that comes with Raspberry Pi OS. Everything to install is below:
 
 | What | Where it comes from |
 |---|---|
