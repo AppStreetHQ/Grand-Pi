@@ -82,7 +82,8 @@ EDGE_RATE = 0.3        # the limit closes back in at this rate as it rejoins (ha
 BACK_MAX_PX = 30.0     # most a car is drawn dropped back to clear the car ahead (world px)
 BACK_STEP_PX = 1.0
 STEP_MOST_M = 8.0      # a car further on than this in one step jumped (a pit stop), it didn't drive
-FIN_SHOW_S = 4.0       # a car is shown this long after it takes the flag, rolling on
+FIN_SHOW_S = 1.5       # a car is shown this long after it takes the flag, rolling on...
+FIN_FADE_S = 1.0       # ...and fades away over the last of it, just past the line
 SPIN_DRAW_S = 1.6      # a spinning car is drawn turning one full circle over this long (race s)
 CRAB_MAX = 0.14        # sideways on screen never more than this x forward distance (~6 degrees): a car
                        # eases across the track as it goes, never darts across it (Nige: "perpendicular")
@@ -738,12 +739,14 @@ class Display:
                 hd += 2 * math.pi * (1.0 - (1.0 - u) ** 2)
             return x, y, hd
 
-        def car(tex, x, y, heading):
+        def car(tex, x, y, heading, fade=1.0):
             w, h = tex.width * MAP_CAR, tex.height * MAP_CAR
+            tex.alpha = int(255 * fade)
             tex.draw(dstrect=pygame.FRect(ox + x * k - w / 2, oy + y * k - h / 2, w, h),
                      angle=math.degrees(heading), origin=(w / 2, h / 2))
+            tex.alpha = 255                     # (the replay inset draws with it too)
 
-        def reindeer(key, x, y, hd, below):
+        def reindeer(key, x, y, hd, below, fade=1.0):
             """A sleigh's reindeer, a fixed distance ahead of it but pointing along the track
             there, so the team swings round a bend ahead of the sleigh (and turns with it when
             it slides or spins)."""
@@ -756,10 +759,10 @@ class Display:
                 ang, hr = math.atan2(py - y, px - x), hdr + yaw
                 ang = hd + ((ang - hd + math.pi) % (2 * math.pi) - math.pi)
             rx, ry = x + d * math.cos(ang), y + d * math.sin(ang)
-            car(self.rd_tex, rx, ry, hr)
+            car(self.rd_tex, rx, ry, hr, fade)
             poses.append((("rd", key), rx, ry, hr))       # keyed by its sleigh, so replays never swap teams
             if view:
-                vcars.append([f"rd:{key}", round(rx, 2), round(ry, 2), round(hr, 3), int(below)])
+                vcars.append([f"rd:{key}", round(rx, 2), round(ry, 2), round(hr, 3), int(below), round(fade, 2)])
 
         view = self.want_view
         vcars, vparked, vflags = [], [], []
@@ -812,12 +815,13 @@ class Display:
                     continue
                 x, y, hd = pose(c.number, road_s, c.lateral - race.line_at(c.s) + race.line_at(road_s), c.dev_rate, c.v,
                                 OFF_EDGE if c.off else ON_EDGE)
-                car(self.car_tex[c.number], x, y, hd)
+                fade = min(1.0, (FIN_SHOW_S - self._since_flag(c)) / FIN_FADE_S) if c.status == "FIN" else 1.0
+                car(self.car_tex[c.number], x, y, hd, fade)
                 poses.append((c.number, x, y, hd))
                 if self.rd_tex is not None:
-                    reindeer(c.number, x, y, hd, below)
+                    reindeer(c.number, x, y, hd, below, fade)
                 if view:
-                    vcars.append([c.number, round(x, 2), round(y, 2), round(hd, 3), int(below)])
+                    vcars.append([c.number, round(x, 2), round(y, 2), round(hd, 3), int(below), round(fade, 2)])
             if s_sc is not None and (not self.deck_tex or under(s_sc) == below):
                 x, y, hd = pose("sc", s_sc, race.line_at(s_sc), 0.0, 30.0)
                 sc_frame = int(race.t * 4) % 2
