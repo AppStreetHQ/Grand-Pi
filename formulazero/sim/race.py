@@ -118,6 +118,8 @@ PEEK_HOLD_S = 1.5
 PULL_OUT_M = 180.0             # a follower in the tow pulls out this far before the braking point...
 TUCK_S = 0.6                   # ...having sat tucked in right behind (closer than this) until then
 TUCK_HOLD_S = 0.3              # (re-checked this often while tucked in)
+BACK_SLOPE = 0.10              # a follower that has pulled out to look comes back at this slope (m across per m)
+BACK_EARLY_M = 40.0            # ...in time to be on the line this far before the road turns
 STAGGER_LINE = 0.5             # a follower pulled out to look sits this far off the racing line
 HOLD_EXIT_M = 30.0             # a pass's held line lets go this far past the corner's apex
 LAT_GAIN, LAT_ACC = 2.5, 0.6   # steering: 1/s towards the target, half-widths/s^2
@@ -561,6 +563,11 @@ class Race:
             if b:
                 for j in range(i - lead, i + tail + 1):
                     self._bend[j % n] = True
+        # how far off the line a follower may be here and still be back on it by the next turn
+        away, self._back_by = n if not any(sharp) else 0, [0.0] * n
+        for i in range(2 * n - 1, -1, -1):
+            away = 0 if sharp[i % n] else away + 1
+            self._back_by[i % n] = max(0.0, away * DS - BACK_EARLY_M) * BACK_SLOPE / self._hw_m
         for z in self.zones:                   # ...and from each braking point on: a follower that
             j = z.brake_i                      # isn't having a go blends back while it brakes
             while j % n != z.apex_i % n:
@@ -575,7 +582,8 @@ class Race:
         self._bend.append(self._bend[0])
         self._len2 = [*self.foot.length_m, self.foot.length_m[0]] if self.foot else [0.0] * (n + 1)
         self._accel = {e.number: self._accel_terms(e.team.physics()) for e in entries}
-        self._shared = [self._line2, self._turning, self._bend, self._len2, self._accel, self._off_by,
+        self._drawn_line = [*self.foot._ln, self.foot._ln[0]] if self.foot else []     # the line, where a car here is drawn
+        self._shared = [self._drawn_line, self._back_by, self._line2, self._turning, self._bend, self._len2, self._accel, self._off_by,
                         self._wx_by, self._wear_shape, self._brake_pts, self._raw, self.grid_order]
         self._move_zone: dict[tuple[int, int], int] = {}
         self.exec_stats: dict[str, int] = {}
@@ -1216,6 +1224,11 @@ class Race:
                 c.dev_until, c.dev_abs, c.trailing = self.t + look, False, True
         line1 = self._line_at(s1)
         target = c.dev_target if t < c.dev_until else 0.0
+        if c.trailing and self.foot and target:
+            # looking for a way past, but not from the wrong side of the road at the corner: it eases
+            # back to be on the line, behind the car ahead, by the time the road turns
+            most = self._back_by[int(s1 % L)]
+            target = most if target > most else -most if target < -most else target
         if c.dev_abs and t < c.dev_until:
             lat = c.dev_target
             if c.hold_line:
@@ -1257,6 +1270,22 @@ class Race:
         dv = LAT_ACC * self.dt
         c.dev_rate += dv if change > dv else -dv if change < -dv else change
         dev += c.dev_rate * self.dt
+        if dev and self.foot and c.lane is None:
+            # where the line swings over to the side the car's already on (after a pass round the
+            # outside, say), the car waits at the edge for the line to come to it. Carried across with
+            # the line it was still off the road a corner later (Nige: a car dipped inside the arc at
+            # Grauwald T4). The same goes for the line where the race view draws the car, which is a
+            # little further round. One that's been wider than that (a slide) goes no further out.
+            here, there = self._drawn_line[int(s0 % L)], self._drawn_line[int(s1 % L)]
+            was = c.lateral - line0
+            if dev > 0.0:
+                line, edge = max(line1, there), max(LAT_MAX, max(line0, here) + was)
+                if line + dev > edge:
+                    dev, c.dev_rate = max(0.0, edge - line), 0.0
+            else:
+                line, edge = min(line1, there), min(-LAT_MAX, min(line0, here) + was)
+                if line + dev < edge:
+                    dev, c.dev_rate = min(0.0, edge - line), 0.0
         c.lateral = line1 + dev
 
     # ------------------------------------------------------------------ main step
