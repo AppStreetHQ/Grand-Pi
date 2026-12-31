@@ -10,7 +10,16 @@ The race plays out on your TV in pixel art, 22 cars at a time, with a live timin
 replays and the sound from the grandstand. Everyone runs their team from a phone or laptop. With no one at the pit
 wall, the automated teams race each other and you can just watch.
 
-![A race at Moneyco](docs/images/race.png)
+![A race at Moneyco on the TV, with the timing tower and team radio](docs/images/race.png)
+
+**Your pit wall.** Here it's raining and the Safety Car is out. One car is on the wrong tyres. Do you stop now?
+
+![The pit wall page: tyres, planned stops and Pit now for both cars](docs/images/pit-wall.png)
+
+| | |
+|---|---|
+| ![Rain and the Safety Car at Drizzleton](docs/images/race-rain.png) Rain and the Safety Car at Drizzleton | ![Hanami Hills, a figure of eight with a bridge](docs/images/race-hanami.png) Hanami Hills, a figure of eight with a bridge |
+| ![Neon Strip at night](docs/images/race-neon.png) Neon Strip at night | ![Moon buggies at Moonaco](docs/images/race-moon.png) Moonaco, in low gravity |
 
 - 10 circuits, 11 teams and 22 drivers, all invented
 - Races are simulated live, not scripted: pace, tyres, weather, slipstream, mistakes and nerves decide them
@@ -84,15 +93,11 @@ screen stays blank.
 ### 3. Get Grand Pi
 
 ```sh
-git clone https://github.com/AppStreetHQ/FormulaZero.git ~/GrandPi
+git clone https://github.com/AppStreetHQ/GrandPi.git ~/GrandPi
 cd ~/GrandPi
 python3 -m venv .venv
 .venv/bin/pip install pygame-ce numpy segno
 ```
-
-The repository is private for now, so `git clone` asks for a GitHub username and password. For the password,
-paste a [personal access token](https://github.com/settings/personal-access-tokens) that can read this
-repository's contents, not your GitHub password.
 
 ### 4. Try it
 
