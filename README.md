@@ -10,6 +10,8 @@ The race plays out on your TV in pixel art, 22 cars at a time, with a live timin
 replays and the sound from the grandstand. Everyone runs their team from a phone or laptop. With no one at the pit
 wall, the automated teams race each other and you can just watch.
 
+![Hanami Hills: lights out, a fight for the lead through T9, and a stop for softs](docs/images/hanami-hills.gif)
+
 ![A race at Moneyco on the TV, with the timing tower and team radio](docs/images/race.png)
 
 **Your pit wall.** Here it's raining and the Safety Car is out. One car is on the wrong tyres. Do you stop now?
