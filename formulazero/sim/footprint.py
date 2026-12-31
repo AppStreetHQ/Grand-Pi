@@ -58,6 +58,10 @@ class Footprint:
         # looked up for every pair of cars close on the road, every tick: one value per metre, for
         # the drawn station there: the line, the squeeze either side, and the squeezed line
         self._ln, self._right, self._left, self._base = self._per_metre
+        self._L, self._n = track.length, track.n
+        # the same per-metre tables with the first two values repeated at the end (see place)
+        self._st2, self._line2, *self._bend2 = [
+            [*v, *v[:2]] for v in (self.stations, line, *self.bend)]
 
     def __deepcopy__(self, memo):
         return self                       # never changes: a rewind's copy of the race shares it
@@ -161,6 +165,35 @@ class Footprint:
             b += L
         return (a + (b - a) * (f - i)) % L
 
+    def place(self, s: float, dev: float) -> tuple[float, float]:
+        """Where a car at sim lap distance s, dev half-widths off the racing line, is drawn:
+        (drawn station, lateral there). The same as station(), the line at that station, and
+        drawn_lateral() for the move off it, in one go: it's asked for some 90 times a frame."""
+        L, n = self._L, self._n
+        st, line = self._st2, self._line2
+        f = s % L / L * n
+        i = int(f)
+        a, b = st[i], st[i + 1]
+        if b < a:
+            b += L
+        s2 = (a + (b - a) * (f - i)) % L
+        i = int(s2)
+        a = line[i]
+        ln = a + (line[i + 1] - a) * (s2 - i)
+        if dev == 0.0:
+            return s2, ln
+        f = s2 % L / L * n
+        i = int(f)
+        f -= i
+        out = []
+        for lat in (ln + dev, ln):
+            table = self._bend2[0] if lat > 0 else self._bend2[1]
+            k0 = table[i]
+            k = k0 + (table[i + 1] - k0) * f
+            x = abs(lat) * k
+            out.append(lat if x <= 0.0 else math.copysign(math.tanh(x / SQUEEZE_CAP) * SQUEEZE_CAP / k, lat))
+        return s2, ln + out[0] - out[1]
+
     def _k(self, s: float, side: float) -> float:
         n = self.track.n
         f = s % self.track.length / self.track.length * n
@@ -184,7 +217,8 @@ class Footprint:
     def across(self, s: float, lateral: float) -> float:
         """The same for a car at sim lap distance s: its place across the road as the race view
         shows it, where a car on the racing line is on the line and moves off it are squeezed."""
-        i = int(s % self.track.length / self.track.length * self.track.n) % self.track.n
+        L, n = self._L, self._n
+        i = int(s % L / L * n) % n
         ln = self._ln[i]
         x = ln + lateral - self.line[i]
         k = self._right[i] if x > 0 else self._left[i]

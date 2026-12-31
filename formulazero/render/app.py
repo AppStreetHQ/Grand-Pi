@@ -35,7 +35,7 @@ from .hud import Fonts, Hud
 from .sprites import (buggy_hires_pixel, car_hires_pixel, make_car_hires, sb_hires_pixel, sc_hires_pixel,
                       sleigh_hires_pixel, sr_hires_pixel,
                       reindeer_hires_pixel, REINDEER_AHEAD)
-from .trackhd import track_layer, track_window
+from .trackhd import circuit, track_layer, track_window
 from ..sim.rewind import REWIND_S, Rewind
 from .replay import BOX_H, BOX_W, BURST_PX, BURST_S, REPLAY_CAR, ZOOM, Incidents, burst_surface
 from ..sim.footprint import rects_overlap
@@ -50,6 +50,9 @@ LIGHT_STEP_S = 1.0     # one red light per second
 RESULTS_S = 30.0       # how long the results stay up in --loop / --season mode
 STANDINGS_S = 30.0     # then the championship standings (season mode)
 SKIP_HZ = 25           # sim rate while a race is skipped (as batch runs; the display races at 50)
+FRAME_MAX_S = 0.1      # a frame that took longer than this moves the race on by this much...
+LATE_MAX_S, CATCH_UP = 10.0, 0.10   # ...and the rest (up to so many seconds) is made up again by
+                       # running this share quicker, so the race keeps to the clock without a jump
 HUD_HZ = 15            # the pixel HUD is redrawn and re-uploaded this often
 HEADING_TAU_S = 0.08   # drawn heading eases towards the path direction (no angle flicker)
 # room: cars drawn side by side keep at least a car's width apart (Nige: "hard but fair"), except
@@ -76,6 +79,7 @@ OFF_EDGE = 1.2         # ...and one sliding off no further than this, short of t
 EDGE_RATE = 0.3        # the limit closes back in at this rate as it rejoins (half-widths per second)
 BACK_MAX_PX = 30.0     # most a car is drawn dropped back to clear the car ahead (world px)
 BACK_STEP_PX = 1.0
+STEP_MOST_M = 8.0      # a car further on than this in one step jumped (a pit stop), it didn't drive
 FIN_SHOW_S = 4.0       # a car is shown this long after it takes the flag, rolling on
 SPIN_DRAW_S = 1.6      # a spinning car is drawn turning one full circle over this long (race s)
 CRAB_MAX = 0.14        # sideways on screen never more than this x forward distance (~6 degrees): a car
@@ -155,6 +159,7 @@ class Display:
         self.bg_small = background(self.track)
         self.labels_small = turn_labels(self.track, self.flag_posts)
         self.replay_bg = None             # (replay, texture): the replay's window drawn hi-res
+        circuit(self.track)               # (worked out now, not during the race at the first replay)
         self.replay_job = None            # (replay, [surface]): that window being drawn in the background
         world = pygame.transform.scale(self.bg_small, size)
         world.blit(track_layer(self.track, scale), (0, 0))
@@ -212,12 +217,14 @@ class Display:
         print(f"{self.track.name}: {self.race.laps} laps, seed {self.seed}, race code {self.race.code}", flush=True)
         self.hud = Hud(self.race, self.round_no, self.champ.total if self.champ else 1)
         self.layers = {}
+        self.tower_job = None       # (key, surface, the rest of the drawing) of the tower's next picture
         self.hud_at = -1.0
         self.recorded = False
         self.skipping = False
         self.standings_at = None    # season mode: when the standings screen went up
         self.idle = False           # a finished championship's final standings: no race behind them
         self.phase_t = 0.0          # real seconds spent in pre-race
+        self._sync_clock()
         self.finished_at = None
         self.parked: dict[int, tuple[float, float, float]] = {}
         self.heading: dict[int, float] = {}      # smoothed drawn heading per car
@@ -251,11 +258,12 @@ class Display:
         went = self.race.t - back.t
         back.keep_calls(self.race)            # the pit walls' calls made since still stand
         self.race = back
+        self._sync_clock()
         n = len(back.events)
         self.hud = Hud(back, self.round_no, self.champ.total if self.champ else 1)
         self.hud.ticker.seen = self.hud.radio.seen = n      # nothing already said is said again
         self.hud.ticker.current, self.hud.ticker.shown_at = f"REWIND: BACK {went:.0f} SECONDS", now_real
-        self.layers, self.hud_at = {}, -1.0
+        self.layers, self.hud_at, self.tower_job = {}, -1.0, None
         self.parked = {}
         self.incidents = Incidents([self.proj.at(i)[:2] for i in range(0, self.track.n, 10)],
                                    avoid=self.hud.radio_rect(), codes={c.number: c.code for c in self.race.cars})
@@ -354,6 +362,17 @@ class Display:
         return "r"
 
     # ------------------------------------------------------------------ simulation pacing
+    def _sync_clock(self):
+        """The race clock starts from where the race is (a new race, or after a rewind)."""
+        self.clock = self.race.t                 # race time the picture has got to, by the real clock
+        self.late = 0.0                          # real seconds lost to slow frames, still to be made up
+        self.was: dict[int, float] = {}          # each car's distance a sim step ago (_road_s)
+
+    @property
+    def ahead_s(self) -> float:
+        """How far the sim, which goes in whole steps, is ahead of the clock (s; under one step)."""
+        return max(0.0, min(self.race.dt, self.race.t - self.clock))
+
     def advance(self, real_dt: float):
         race = self.race
         if self.idle:                      # the final standings: nothing races behind them
@@ -361,7 +380,7 @@ class Display:
         start_t = PRE_GRID_S + 5 * LIGHT_STEP_S + 0.6
         if self.phase_t < start_t:
             if not self.waiting:
-                self.phase_t += real_dt
+                self.phase_t += min(real_dt, FRAME_MAX_S)      # (setting a race up isn't time on the grid)
             return
         if race.finished:
             if self.finished_at is None:
@@ -375,9 +394,17 @@ class Display:
             while not race.finished and time.perf_counter() < until:
                 race.step()
             return
-        target = race.t + real_dt * self.speed
-        while race.t < target and not race.finished:
+        # The clock runs on by exactly the time that passed, and the sim is stepped until it's there.
+        # (Counted from race.t each frame, the part-steps added up: at 30 fps a race ran 20% fast.)
+        go = min(real_dt, FRAME_MAX_S)
+        self.late = min(LATE_MAX_S, self.late + real_dt - go)
+        extra = min(self.late, go * CATCH_UP)
+        self.late -= extra
+        self.clock += (go + extra) * self.speed
+        while race.t < self.clock and not race.finished:
             self.rewinder.note(race)
+            if race.t + race.dt >= self.clock:
+                self.was = {c.number: c.s for c in race.cars}
             race.step()
 
     def _waiting_card(self, c):
@@ -417,25 +444,35 @@ class Display:
         measures; stations are spaced so a car on the line moves at an even pace on screen
         (it doesn't crawl round the apex), and moves off the line towards the inside of a bend
         are squeezed (drawn_lateral) so a car there doesn't crawl either."""
-        s2 = self.race.foot.station(s)
-        ln = self.race.line_at(s2)
-        if dev == 0.0:
-            return s2, ln
-        return s2, ln + self.drawn_lateral(s2, ln + dev) - self.drawn_lateral(s2, ln)
+        return self.race.foot.place(s, dev)
+
+    def _touching(self, race) -> set:
+        """Pairs of cars that have just hit each other: they're drawn touching, not kept apart."""
+        out = set()
+        for e in reversed(race.events):
+            if race.t - e.t > ROOM_CONTACT_S:
+                break
+            if e.kind == "contact" and len(e.cars) >= 2:
+                out.add(frozenset(e.cars[:2]))
+        return out
 
     def _road_s(self, c) -> float:
         """How far round a car is for the picture: a finished car rolls on past the flag for the
-        few seconds it's still shown, instead of stopping on the line for the next to land on."""
+        few seconds it's still shown, instead of stopping on the line for the next to land on.
+        The sim goes in steps of 1/50 s, which don't fit a 1/30 s frame evenly: a car is drawn
+        between its last two steps, where the clock is, so it moves evenly from frame to frame."""
+        ahead = self.ahead_s
         if c.status == "FIN":
-            return c.s + c.v * min(FIN_SHOW_S, max(0.0, self.race.t - (c.finish_time or 0)))
-        return c.s
+            return c.s + c.v * min(FIN_SHOW_S, max(0.0, self.race.t - ahead - (c.finish_time or 0)))
+        moved = c.s - self.was.get(c.number, c.s)
+        return c.s - moved * ahead / self.race.dt if 0.0 < moved < STEP_MOST_M else c.s
 
     def _shown(self, race) -> list:
         """The cars out on the road in the picture."""
         return [c for c in race.cars if (c.status == RUNNING or c.status == "FIN" and race.t - (c.finish_time or 0) < FIN_SHOW_S)
                 and not c.in_pit and c.started]
 
-    def _calm(self, key, dev: float, dt: float, free: bool = False) -> float:
+    def _calm(self, key, dev: float, dt: float, ease: float, free: bool = False) -> float:
         """The car's drawn move off the racing line, smoothed: the sim's small, quick lateral
         adjustments (peeks, stagger, tow, a twitch of defence) would read on screen as cars
         sliding side to side. A steady move (a pass, a defensive line) still comes through."""
@@ -443,7 +480,7 @@ class Display:
         if cur is None or dt <= 0.0:
             new, rate = dev, self.dev_rate_drawn.get(key, 0.0) if cur is not None else 0.0
         else:
-            want = cur + (dev - cur) * (1.0 - math.exp(-dt / DEV_TAU_S))
+            want = cur + (dev - cur) * ease            # ease: the share of the way it goes in dt
             step = (DEV_RATE * 3 if free else min(DEV_RATE, self._crab(key))) * dt   # free: sliding off
             new = cur + max(-step, min(step, want - cur))
             rate = (new - cur) / dt
@@ -457,36 +494,30 @@ class Display:
         fwd = self.drawn_fwd.get(key)
         return 1e9 if fwd is None else CRAB_MAX * fwd / self.proj.half_w
 
-    def _make_room(self, race, dt: float):
+    def _make_room(self, race, dt: float, at: dict, touched: set):
         """Ease each car's drawn sideways offset (self.room) so cars alongside each other on
         screen keep a car's width apart. The map squeezes the inside of bends and draws cars
         larger than life, so two cars a sim-width apart can still land on top of each other.
         Targets come from pairwise pushes (a few relaxation passes); each car then moves towards
-        its target at a limited rate, so nothing ever jumps."""
-        tr, L = self.track, self.track.length
-        cars = self._shown(race)
-        base = {}
-        for c in cars:
-            s2, lat = self.place(self._road_s(c), self.dev_drawn.get(c.number, c.lateral - race.line_at(c.s)))
-            base[c.number] = (s2, None, lat)
-        touched = set()
-        for e in reversed(race.events):
-            if race.t - e.t > ROOM_CONTACT_S:
-                break
-            if e.kind == "contact" and len(e.cars) >= 2:
-                touched.add(frozenset(e.cars[:2]))
+        its target at a limited rate, so nothing ever jumps. at: car number -> (drawn station,
+        lateral) before any of this."""
+        L, ppm = self.track.length, self.proj.ppm
+        base = at
         nums = sorted(base, key=lambda n: base[n][0])
         target = {n: 0.0 for n in nums}
         pairs = []
         for i, a in enumerate(nums):
-            for b in nums[i + 1:] + nums[:i]:               # cars just ahead, round the lap
-                gap = (base[b][0] - base[a][0]) % L
-                if gap * self.proj.ppm >= ROOM_ALONG[1]:
+            sa, la = base[a]
+            for j in range(i + 1, i + len(nums)):           # cars just ahead, round the lap
+                b = nums[j % len(nums)]
+                sb, lb = base[b]
+                gap = (sb - sa) % L
+                if gap * ppm >= ROOM_ALONG[1]:
                     break
-                hit = frozenset((a, b)) in touched
-                if not hit and abs(base[b][2] - base[a][2]) < ROOM_INLINE:
+                hit = bool(touched) and frozenset((a, b)) in touched
+                if not hit and abs(lb - la) < ROOM_INLINE:
                     continue        # one behind the other on the same line: it queues (_make_queue)
-                f = min(1.0, (ROOM_ALONG[1] - gap * self.proj.ppm) / (ROOM_ALONG[1] - ROOM_ALONG[0]))
+                f = min(1.0, (ROOM_ALONG[1] - gap * ppm) / (ROOM_ALONG[1] - ROOM_ALONG[0]))
                 # the car behind gives room (it's the one that has to avoid): the car ahead keeps
                 # its line, unless the two are truly side by side, when they share the space
                 lead_share = 0.5 * max(0.0, 1.0 - gap / ROOM_SHARE_M)
@@ -497,7 +528,7 @@ class Display:
         for a, b, f, hit, _ in pairs:
             key = (a, b) if a < b else (b, a)
             sgn = 1.0 if key == (a, b) else -1.0             # stored as seen from the lower number
-            bd = (base[b][2] - base[a][2]) * sgn
+            bd = (base[b][1] - base[a][1]) * sgn
             old = self.room_side.get(key)
             if old is None:
                 shown = bd + (self.room.get(key[1], 0.0) - self.room.get(key[0], 0.0))
@@ -509,12 +540,12 @@ class Display:
             self.room_side[key] = (side, race.t)
             sides[(a, b)] = side * sgn
         def clamp(n, off):                                   # stay on the circuit
-            lat = base[n][2]
+            lat = base[n][1]
             return max(min(-ROOM_MAX, lat) - lat, min(max(ROOM_MAX, lat) - lat, off))
 
-        for _ in range(6):
+        for _ in range(6 if pairs else 0):                  # (nobody alongside: nobody moves over)
             for a, b, f, hit, lead_share in pairs:
-                la, lb = base[a][2] + target[a], base[b][2] + target[b]
+                la, lb = base[a][1] + target[a], base[b][1] + target[b]
                 d = lb - la
                 side = sides[(a, b)]
                 if hit:                                      # a real contact: drawn together, touching
@@ -550,25 +581,18 @@ class Display:
         self.room_side = {k: v for k, v in self.room_side.items() if race.t - v[1] < ROOM_FORGET_S
                           and k[0] in base and k[1] in base}
 
-    def _make_queue(self, race, dt: float):
+    def _make_queue(self, race, dt: float, cars: list, at: dict, touched: set):
         """Each car on screen is a rectangle (its sprite's body). Working back from the front of
         each queue, a car whose rectangle would overlap one ahead of it drops back a little on
         screen until it's clear (as far as BACK_MAX), eased so it never jumps. The sideways room
         (_make_room) still sorts out cars that are side by side; this stops queues stacking up
         on top of each other at an apex, where the drawn inside lane is short. Drawing only."""
         L, ppm = self.track.length, self.proj.ppm
-        cars = self._shown(race)
         if not cars:
             return
-        touched = set()
-        for e in reversed(race.events):
-            if race.t - e.t > ROOM_CONTACT_S:
-                break
-            if e.kind == "contact" and len(e.cars) >= 2:
-                touched.add(frozenset(e.cars[:2]))
         info = []
         for c in cars:
-            s2, lat = self.place(self._road_s(c), self.dev_drawn.get(c.number, c.lateral - race.line_at(c.s)))
+            s2, lat = at[c.number]
             info.append((s2 % L, lat + self.room.get(c.number, 0.0), c))
         # each car's own forward speed on screen (its station moves slower round a tight bend)
         for s2, _, c in info:
@@ -581,26 +605,24 @@ class Display:
         gaps = [((info[(i + 1) % len(info)][0] - info[i][0]) % L, i) for i in range(len(info))]
         top = max(gaps)[1]
         order = [info[(top - k) % len(info)] for k in range(len(info))]
-        placed = []                                  # (x, y, heading, s2, car)
+        placed = []                                  # (x, y, heading, s2, car number, road s)
         target = {}
+        half, line_at, at_px = L / 2, race.line_at, self.proj.at
         for s2, lat, c in order:
-            b = 0.0
-            near = [p for p in placed if abs((p[3] - s2 + L / 2) % L - L / 2) < BACK_LOOK_M
-                    and (self._road_s(p[4]) - self._road_s(c)) % L > ROOM_SHARE_M                     # genuinely ahead
-                    and frozenset((c.number, p[4].number)) not in touched]
-            hd_car = self.heading.get(c.number)                     # as it's drawn: turned on its path
-            while near:
-                x, y, hd = self.proj.at(s2 - b / ppm, lat - race.line_at(s2) + race.line_at(s2 - b / ppm))
-                hd = hd if hd_car is None else hd_car
-                if not any(rects_overlap(x, y, hd, p[0], p[1], p[2]) for p in near):
-                    break
-                if b >= BACK_MAX_PX:
-                    break
-                b += BACK_STEP_PX
-            target[c.number] = b
-            x, y, hd = self.proj.at(s2 - b / ppm, lat - race.line_at(s2) + race.line_at(s2 - b / ppm))
+            b, n, road = 0.0, c.number, self._road_s(c)
+            near = [p for p in placed if -BACK_LOOK_M < (p[3] - s2 + half) % L - half < BACK_LOOK_M
+                    and (p[5] - road) % L > ROOM_SHARE_M                     # genuinely ahead
+                    and not (touched and frozenset((n, p[4])) in touched)]
+            hd_car = self.heading.get(n)                     # as it's drawn: turned on its path
+            off = lat - line_at(s2)
+            x, y, hd = at_px(s2, off + line_at(s2))
             hd = hd if hd_car is None else hd_car
-            placed.append((x, y, hd, s2 - b / ppm, c))
+            while near and any([rects_overlap(x, y, hd, p[0], p[1], p[2]) for p in near]) and b < BACK_MAX_PX:
+                b += BACK_STEP_PX
+                x, y, hd = at_px(s2 - b / ppm, off + line_at(s2 - b / ppm))
+                hd = hd if hd_car is None else hd_car
+            target[n] = b
+            placed.append((x, y, hd, s2 - b / ppm, n, road))
         w = BACK_OMEGA                               # a critically damped spring, speed capped:
         for c in cars:                               # no jumps, no surges
             n = c.number
@@ -647,14 +669,16 @@ class Display:
             r.draw_color = col
             r.fill_rect(pygame.FRect(ox + x * k, oy + y * k, w * k, h * k))
 
+        shown_t = race.t - self.ahead_s             # race time in the picture
         dt = 0.0 if self.drawn_at is None else min(0.2, now_real - self.drawn_at)
         self.drawn_at = now_real
         ease = 1.0 - math.exp(-dt / HEADING_TAU_S)
+        calm = 1.0 - math.exp(-dt / DEV_TAU_S)
 
         def pose(key, s, lateral, dev_rate, v, edge=ON_EDGE):
             """Position, and heading along the car's actual path: the racing line's curve plus
             any move across the track, eased a little so it flows and never flickers."""
-            dev = self._calm(key, lateral - race.line_at(s), dt, free=edge > ON_EDGE)
+            dev = self._calm(key, lateral - race.line_at(s), dt, calm, free=edge > ON_EDGE)
             # the car points where it's actually going on screen: the drawn (smoothed) move
             # across plus any easing over to make room, not the sim's raw steering
             across = self.dev_rate_drawn.get(key, 0.0) + self.room_v.get(key, 0.0)
@@ -688,9 +712,9 @@ class Display:
             self.heading[key] = hd
             self.pose_at[key] = (s2, lat, (hd - hd_c + math.pi) % (2 * math.pi) - math.pi)
             t0 = self.spins.get(key)
-            if t0 is not None and 0.0 <= race.t - t0 < SPIN_DRAW_S:
+            if t0 is not None and 0.0 <= shown_t - t0 < SPIN_DRAW_S:
                 # a spin: one full turn, quick at first and slowing as it scrubs off speed
-                u = (race.t - t0) / SPIN_DRAW_S
+                u = (shown_t - t0) / SPIN_DRAW_S
                 hd += 2 * math.pi * (1.0 - (1.0 - u) ** 2)
             return x, y, hd
 
@@ -739,8 +763,11 @@ class Display:
         # cars on track, back of the field first so leaders draw on top; on a figure-eight, the
         # cars passing under the bridge go first and the bridge deck is drawn over them
         order = race.order()
-        self._make_room(race, dt)
-        self._make_queue(race, dt)
+        shown = self._shown(race)
+        at = {c.number: self.place(self._road_s(c), self.dev_drawn.get(c.number, c.lateral - race.line_at(c.s))) for c in shown}
+        touched = self._touching(race)
+        self._make_room(race, dt, at, touched)
+        self._make_queue(race, dt, shown, at, touched)
         if self._spin_seen > len(race.events):              # rewound
             self._spin_seen = 0
         for e in race.events[self._spin_seen:]:
@@ -751,7 +778,7 @@ class Display:
         ctl = race.control
         tr = self.track
         under = (lambda s: tr.under_bridge(s % tr.length)) if self.deck_tex else (lambda s: False)
-        s_sc = race.car(ctl.sc_leader).s + max(45.0, ctl.queue_m) if ctl.sc_leader is not None else None
+        s_sc = self._road_s(race.car(ctl.sc_leader)) + max(45.0, ctl.queue_m) if ctl.sc_leader is not None else None
         for below in ((True, False) if self.deck_tex else (False,)):
             for c in reversed(order):
                 if c.status != RUNNING and not (c.status == "FIN" and race.t - (c.finish_time or 0) < FIN_SHOW_S):
@@ -785,17 +812,17 @@ class Display:
         lead = order[0]
         vlead = None
         if lead.status == RUNNING:
-            s2, lat = self.place(lead.s, self.dev_drawn.get(lead.number, lead.lateral - race.line_at(lead.s)))
+            s2, lat = self.place(self._road_s(lead), self.dev_drawn.get(lead.number, lead.lateral - race.line_at(lead.s)))
             x, y, _ = self.proj.at(s2, lat + self.room.get(lead.number, 0.0))
             self.lead_tex.draw(dstrect=pygame.FRect(ox + (x - 2.5) * k, oy + (y - 13) * k, 5 * k, 3 * k))
             vlead = lead.number
         # incidents: an impact burst where cars touched, and the slow-motion replay inset
         inc = self.incidents
-        inc.record(race.t, poses, race.events)
+        inc.record(shown_t, poses, race.events)
         vbursts = []
-        for bt, bx, by in inc.live_bursts(race.t):
-            self._burst(ox + bx * k, oy + by * k, (race.t - bt) / BURST_S)
-            vbursts.append([round(bx, 1), round(by, 1), round((race.t - bt) / BURST_S, 2)])
+        for bt, bx, by in inc.live_bursts(shown_t):
+            self._burst(ox + bx * k, oy + by * k, (shown_t - bt) / BURST_S)
+            vbursts.append([round(bx, 1), round(by, 1), round((shown_t - bt) / BURST_S, 2)])
         # rain falls over the whole map (the tower, radio and commentary stay dry on top)
         wx = race.weather
         falling = wx.rain(race.t) if wx is not None and self.rain_tex and not race.finished else 0.0
@@ -824,6 +851,7 @@ class Display:
         if not self.layers or now_real - self.hud_at >= 1.0 / HUD_HZ or now_real < self.hud_at:
             self._update_hud(now_real)
             self.hud_at = now_real
+        self._tower_step()
         for name in self.hud_order:
             key, tex, (x, y, w, h) = self.layers[name]
             tex.draw(dstrect=pygame.FRect(ox + x * k, oy + y * k, tex.width, tex.height))
@@ -900,9 +928,10 @@ class Display:
             k = self.scale
             sx, sy, sw, sh = self._replay_src(rp)
             size = (round(BOX_W * k), round(BOX_H * k))
-            box = []
-            threading.Thread(target=lambda: box.append(self._replay_window(sx / k, sy / k, sw / k, sh / k, size)),
-                             daemon=True).start()
+            # (the thread gets the pictures it needs, not the display: if a new race replaced this
+            # one meanwhile, the display's textures would be let go on the wrong thread)
+            box, window = [], (self.track, self.bg_small, self.labels_small, sx / k, sy / k, sw / k, sh / k, size)
+            threading.Thread(target=lambda: box.append(_replay_window(*window)), daemon=True).start()
             self.replay_job = job = (rp, box)
         if not job[1]:
             return False
@@ -913,22 +942,6 @@ class Display:
         self.view_assets.add(self.replay_img, win)          # the web race view's copy
         self.replay_job = None
         return True
-
-    def _replay_window(self, wx: float, wy: float, ww: float, wh: float, size) -> pygame.Surface:
-        """The replay's (wx, wy, ww, wh) world-px window at the inset's size: pixel venue zoomed,
-        with the circuit (kerbs, lines) drawn afresh at that zoom so it stays crisp."""
-        S = size[0] / ww
-        x0, y0 = int(wx), int(wy)
-        x1, y1 = min(math.ceil(wx + ww), W), min(math.ceil(wy + wh), H)
-        out = pygame.Surface(size)
-        for small in (self.bg_small, None, self.labels_small):
-            if small is None:
-                out.blit(track_window(self.track, S, (wx, wy, ww, wh)), (0, 0))
-                continue
-            big = pygame.transform.scale(small.subsurface((x0, y0, x1 - x0, y1 - y0)),
-                                         (round((x1 - x0) * S), round((y1 - y0) * S)))
-            out.blit(big, (round((x0 - wx) * S), round((y0 - wy) * S)))
-        return out
 
     def _layer(self, name: str, key, rect, draw, opaque: bool = False):
         """Keep HUD piece `name` (world rect) up to date: redraw it hi-res only if key changed."""
@@ -952,6 +965,16 @@ class Display:
                 tex.blend_mode = 0
         self.layers[name] = [key, tex, rect]
 
+    def _tower_step(self):
+        """The next few rows of the tower's new picture; it's shown once it's all there."""
+        if self.tower_job is None:
+            return
+        key, surf, parts = self.tower_job
+        if next(parts, self) is self:              # (nothing more to draw)
+            self.layers["tower"][0] = key
+            self.layers["tower"][1].update(surf)
+            self.tower_job = None
+
     def _update_hud(self, now_real: float):
         hud, race = self.hud, self.race
         self.hud_order = []
@@ -960,7 +983,16 @@ class Display:
         # (and whenever a pit wall changes a car's tyres, the grid included, where the clock stands still)
         tkey = (int(race.t * 4), race.finished, race.chequered, race.control.mode,
                 tuple(c.compound for c in race.cars))
-        self._layer("tower", tkey, hud.tower_rect(), hud.tower, opaque=True)
+        if "tower" not in self.layers or self.hud_at < 0:
+            self._layer("tower", tkey, hud.tower_rect(), hud.tower, opaque=True)
+            self.tower_job = None
+        else:                                              # its next picture is drawn over a few frames
+            self.hud_order.append("tower")
+            if self.tower_job is None and self.layers["tower"][0] != tkey:
+                x, y, _, _ = hud.tower_rect()
+                tex = self.layers["tower"][1]
+                surf = pygame.Surface((tex.width, tex.height))
+                self.tower_job = (tkey, surf, hud.tower_parts(Canvas(surf, self.scale, x, y)))
         line = "" if self.waiting else hud.ticker_text(now_real)   # nothing to report until the lights go out
         if not self.waiting:
             self._layer("ticker", line, hud.ticker_rect(), lambda c: hud.ticker_line(c, line))
@@ -996,6 +1028,23 @@ class Display:
         if mon is not None and mon.showing():         # friends' night: how to join, until someone does
             self._layer("hotspot", mon.cfg["url"], hotspot.rect(TRACK_W),
                         lambda c: hotspot.draw(c, mon, TRACK_W, hud.accent))
+
+
+def _replay_window(track, bg, labels, wx: float, wy: float, ww: float, wh: float, size) -> pygame.Surface:
+    """The replay's (wx, wy, ww, wh) world-px window at the inset's size: pixel venue zoomed,
+    with the circuit (kerbs, lines) drawn afresh at that zoom so it stays crisp."""
+    S = size[0] / ww
+    x0, y0 = int(wx), int(wy)
+    x1, y1 = min(math.ceil(wx + ww), W), min(math.ceil(wy + wh), H)
+    out = pygame.Surface(size)
+    for small in (bg, None, labels):
+        if small is None:
+            out.blit(track_window(track, S, (wx, wy, ww, wh)), (0, 0))
+            continue
+        big = pygame.transform.scale(small.subsurface((x0, y0, x1 - x0, y1 - y0)),
+                                     (round((x1 - x0) * S), round((y1 - y0) * S)))
+        out.blit(big, (round((x0 - wx) * S), round((y0 - wy) * S)))
+    return out
 
 
 def _scale_for(size: tuple[int, int]) -> float:
@@ -1172,7 +1221,7 @@ def run(track_id="neon-strip", laps=None, seed=1, speed=1.0, fullscreen=False, l
             size = window.size
             d.prepare(renderer, _scale_for(size))
         if not paused:
-            d.advance(min(real_dt, 0.1))
+            d.advance(real_dt)
         if d.champ is not None:
             now = time.monotonic()
             if d.finished_at and d.standings_at is None and now - d.finished_at > RESULTS_S:

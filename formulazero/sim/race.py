@@ -20,6 +20,7 @@ The engine is deterministic for a given seed and never looks at the renderer.
 """
 from __future__ import annotations
 
+import copy
 import math
 import random
 import zlib
@@ -27,9 +28,9 @@ from dataclasses import dataclass, field
 
 from .entities import Entry
 from ..cache import cached
-from .physics import speed_profile
+from .physics import G, RHO, TRACTION, speed_profile
 from .track import DS, Track
-from .control import SC, SC_IN, VSC, RaceControl
+from .control import GREEN, SC, SC_IN, VSC, RaceControl
 from .zones import find_zones, reference_profile
 from .footprint import Footprint
 from .line import half_width_m, racing_line
@@ -321,6 +322,15 @@ class Event:
     cars: tuple = ()
 
 
+PLAIN = frozenset((float, int, bool, str, type(None)))
+
+
+def _copy_rng(rng: random.Random) -> random.Random:
+    new = random.Random.__new__(random.Random)
+    new.setstate(rng.getstate())
+    return new
+
+
 @dataclass
 class CarState:
     entry: Entry
@@ -412,14 +422,26 @@ class CarState:
     lane: float | None = None      # grid lane held off the start until there's room to merge
     dev_rate: float = 0.0          # how fast it is moving across (half-widths/s), for drawing
     started: bool = False
+    number: int = field(init=False, default=0)    # the entry's car number (looked up all the time)
+
+    def __post_init__(self):
+        self.number = self.entry.number
+
+    def __deepcopy__(self, memo):
+        """For Race.snapshot: the plain values as they are, only the rest properly copied (many
+        times quicker than the general way, and a copy is taken every few seconds of a race)."""
+        new = object.__new__(CarState)
+        memo[id(self)] = new
+        d = dict(self.__dict__)
+        for k, v in d.items():
+            if type(v) not in PLAIN:
+                d[k] = _copy_rng(v) if type(v) is random.Random else copy.deepcopy(v, memo)
+        new.__dict__.update(d)
+        return new
 
     @property
     def code(self) -> str:
         return self.entry.driver.code
-
-    @property
-    def number(self) -> int:
-        return self.entry.number
 
 
 def _profile(track, phys, mass, corner_skill, brake_skill) -> list[float]:
@@ -448,6 +470,7 @@ class Race:
         self.fastest: tuple[float, int, int] | None = None   # (time, car number, lap)
         self.best_sector_overall = [None, None, None]
         L = track.length
+        self._n = track.n
         by_num = {e.number: e for e in entries}
         mass = 800.0 + FUEL_START_KG / 2   # profiles at mid-race fuel; fuel effect applied as a factor
         profiles = {e.number: _profile(track, e.team.physics(), mass, e.driver.corner_skill,
@@ -470,6 +493,9 @@ class Race:
         self.track_wear, self._wear_shape = wear_map(track)
         self._life_x = REF_LAPS / max(SHORT_LAPS, self.laps)      # slicks wear in proportion to the race...
         self._pace_x = self._life_x ** LENGTH_PACE                 # ...and lose pace by this much more
+        # each compound's pace given away and wear rate on a dry track (see _off, _wx)
+        self._off_by = {k: COMPOUNDS[k][0] * (self._pace_x if k in SLICKS else 1.0) for k in COMPOUNDS}
+        self._wx_by = {k: COMPOUNDS[k][1] * (self._life_x if k in SLICKS else 1.0) for k in COMPOUNDS}
         if track.carrots:            # feed stops: reindeer tire as tyres do at a hard-wearing circuit,
             self.track_wear = max(self.track_wear, CARROT_WEAR)     # so about one stop is the norm
         for pos, num in enumerate(order):
@@ -540,6 +566,17 @@ class Race:
             while j % n != z.apex_i % n:
                 self._bend[j % n] = True
                 j += 1   # per zone: [attempts, successful moves]
+        # The step below runs 50 times a second for 22 cars, on a Pi Zero, so what it looks up for
+        # every car every time is laid out flat here: one value per metre of the lap (DS is 1 m),
+        # with the first repeated at the end so that a position rounded up to the full lap is safe.
+        assert DS == 1.0
+        self._line2 = self._line + self._line[:2]
+        self._turning = [abs(k) > 0.004 for k in track.curvature] + [abs(track.curvature[0]) > 0.004]
+        self._bend.append(self._bend[0])
+        self._len2 = [*self.foot.length_m, self.foot.length_m[0]] if self.foot else [0.0] * (n + 1)
+        self._accel = {e.number: self._accel_terms(e.team.physics()) for e in entries}
+        self._shared = [self._line2, self._turning, self._bend, self._len2, self._accel, self._off_by,
+                        self._wx_by, self._wear_shape, self._brake_pts, self._raw, self.grid_order]
         self._move_zone: dict[tuple[int, int], int] = {}
         self.exec_stats: dict[str, int] = {}
         self.control = RaceControl(self)
@@ -549,6 +586,12 @@ class Race:
         self.emit("start", f"LIGHTS OUT AT {track.name.upper()}!")
 
     # ------------------------------------------------------------------ helpers
+    def _accel_terms(self, phys) -> tuple:
+        """CarPhysics.accel at racing weight on this track in the dry, worked out as far as it goes
+        without the speed: (downforce, traction, drag, power) terms for step()."""
+        rho = RHO * self.track.air
+        return 0.5 * rho * phys.cla, TRACTION * phys.mu * self.track.grip, 0.5 * rho * phys.cda, phys.power
+
     def _pace_grid(self, entries: list[Entry], profiles: dict) -> list[int]:
         """Stand-in for qualifying: ideal lap time with a little noise for the driver's day."""
         from .physics import lap_time
@@ -624,21 +667,23 @@ class Race:
         c.fail_at = rng.uniform(0, L) if rng.random() < fail else None
 
     def _target(self, c: CarState, lap_s: float) -> float:
-        i = self.track.idx(lap_s)
-        v = c.profile[i] * c.pace * c.form
+        i = int(lap_s) % self._n
+        base, ctl = c.profile[i], self.control
+        v = base * c.pace * c.form
         fuel = max(0.0, FUEL_START_KG * (1 - c.laps / self.laps))
         v *= 1.0 - FUEL_PACE_PER_KG * (fuel - FUEL_START_KG / 2)
-        if self.weather and self.control.neutralised:
+        green = ctl.mode == GREEN
+        if self.weather and not green:
             v *= 1.0 - self._loss(c.tyre)       # Safety Car pace is the same wet or dry: well inside what
                                                # wets can do, and slicks are nursed along with the queue
         elif self.wet:
-            v *= 1.0 - self._loss(c.tyre) - self._wet_loss(c) * speed_share(c.profile[i])
+            v *= 1.0 - self._loss(c.tyre) - self._wet_loss(c) * speed_share(base)
         else:
-            v *= 1.0 - self._loss(c.tyre) - self._off(c.compound)
-        if abs(self.track.curvature[i]) > 0.004:
+            v *= 1.0 - self._loss(c.tyre) - self._off_by[c.compound]
+        if self._turning[i]:
             floor = BODY_SPEED[0] * c.body
             if floor:
-                floor *= BODY_SLOW_CORNER + (1 - BODY_SLOW_CORNER) * min(1.0, c.profile[i] / BODY_FAST_V)
+                floor *= BODY_SLOW_CORNER + (1 - BODY_SLOW_CORNER) * min(1.0, base / BODY_FAST_V)
             cold = COLD_GRIP * (1.0 - c.warm) ** 2 if c.warm < 1.0 else 0.0   # cold tyres: less grip in the turns
             v *= 1.0 - c.dirty - WING_SPEED * c.wing - floor - cold
         elif c.body:
@@ -653,7 +698,9 @@ class Race:
                 v *= 1.0 + er[2] * (1.0 - (c.s - er[0]) / (er[1] - er[0]))
         if self.t < c.error_until:
             v *= c.error_factor
-        return v * self.control.speed_factor(c, i)
+        if green and self.t >= ctl.yellow_until[ctl._smap[i]]:
+            return v                            # (what speed_factor says nearly all the time: 1)
+        return v * ctl.speed_factor(c, i)
 
     def _grip_loss(self, compound: str) -> float:
         return grip_loss(compound, self.wet, COMPOUNDS[compound][0])
@@ -1027,54 +1074,61 @@ class Race:
 
     def _length(self, c: CarState) -> float:
         """A car's length where c is, as the race view draws it (m; 0 = a track with no map)."""
-        return self.foot.length_m[self.track.idx(c.s % self.track.length)] if self.foot else 0.0
+        return self._len2[int(c.s % self.track.length)]
 
-    def _keep_apart(self, seq: list, new_s: dict, new_v: dict) -> None:
+    def _keep_apart(self, seq: list, lens: list, new_s: dict, new_v: dict) -> None:
         """Cars take up the room they're drawn with. seq is the field in road order, front first
-        (from the biggest gap). A car can't drive into the one ahead unless it has pulled out far
-        enough to go alongside: it waits behind, and the time that costs is owed back to it. Cars
-        that are beside each other are noted, so each leaves the other a car's width."""
-        L, foot, t = self.track.length, self.foot, self.t
+        (from the biggest gap), lens each one's length there. A car can't drive into the one ahead
+        unless it has pulled out far enough to go alongside: it waits behind, and the time that
+        costs is owed back to it. Cars that are beside each other are noted, so each leaves the
+        other a car's width."""
+        L, across, t = self.track.length, self.foot.across, self.t
         self._beside = beside = {}
+        if t < LAUNCH_S:
+            return
         neutral = self.control.mode == SC
+        unlapping, touched = self.control.unlapping, self._touched
+        nums = [c.number for c in seq]
+        at = [new_s[n] for n in nums]
         where = {}
         for k in range(1, len(seq)):
             c = seq[k]
-            if not c.started or t < LAUNCH_S:
+            if not c.started:
                 continue
-            length = self._length(c)
-            for a in seq[max(0, k - 4):k]:
-                dist = (new_s[a.number] - new_s[c.number]) % L
-                if dist >= 2.0 * length:
+            length, here, cn = lens[k], at[k], nums[k]
+            reach = 2.0 * length
+            for j in range(k - 4 if k > 4 else 0, k):
+                dist = (at[j] - here) % L
+                if dist >= reach:
                     continue
-                pair = frozenset((c.number, a.number))
-                if self._touched.get(pair, 0.0) > t:
+                a, an = seq[j], nums[j]
+                if touched and touched.get(frozenset((cn, an)), 0.0) > t:
                     continue
-                for o in (c, a):
-                    if o.number not in where:
-                        where[o.number] = foot.across(new_s[o.number], o.lateral)
-                apart = where[c.number] - where[a.number]
-                moving = ((c.manoeuvre and c.manoeuvre[0] == a.number and t < c.manoeuvre[1])
-                          or (a.manoeuvre and a.manoeuvre[0] == c.number and t < a.manoeuvre[1]))
-                unlap = (c.number in self.control.unlapping) != (a.number in self.control.unlapping)
+                if cn not in where:
+                    where[cn] = across(here, c.lateral)
+                if an not in where:
+                    where[an] = across(at[j], a.lateral)
+                apart = where[cn] - where[an]
+                cm, am = c.manoeuvre, a.manoeuvre
+                moving = (cm and cm[0] == an and t < cm[1]) or (am and am[0] == cn and t < am[1])
+                unlap = bool(unlapping) and (cn in unlapping) != (an in unlapping)
                 stricken = a.off or c.off
                 if (moving or unlap or stricken) or (dist < LEVEL * length and abs(apart) >= SIDE_SEEN):
                     side = 1.0 if apart >= 0 else -1.0
                     if moving and abs(apart) < SIDE_SEEN:
-                        m = c if c.manoeuvre and c.manoeuvre[0] == a.number else a
-                        side = m.pass_side if m is c else -m.pass_side
-                    beside.setdefault(c.number, []).append((a, side))
-                    beside.setdefault(a.number, []).append((c, -side))
+                        side = c.pass_side if cm and cm[0] == an else -a.pass_side
+                    beside.setdefault(cn, []).append((a, side))
+                    beside.setdefault(an, []).append((c, -side))
                 if dist >= length or abs(apart) >= SIDE_OK or unlap or stricken or neutral:
                     continue
                 # in line and too close: wait behind (easing back, never stopping dead)
                 give = GIVE_WAY if c.lane is None else GIVE_WAY_START
-                slowest = c.s + give * min(new_v[c.number], new_v[a.number]) * self.dt
-                pulled = max(min(slowest, new_s[c.number]), new_s[c.number] - (length - dist))
+                slowest = c.s + give * min(new_v[cn], new_v[an]) * self.dt
+                pulled = max(min(slowest, here), here - (length - dist))
                 if not moving:
-                    self._waiting[c.number] = dist
-                    new_v[c.number] = min(new_v[c.number], new_v[a.number])
-                new_s[c.number] = pulled
+                    self._waiting[cn] = dist
+                    new_v[cn] = min(new_v[cn], new_v[an])
+                new_s[cn] = at[k] = here = pulled
 
     def _beside_room(self, c: CarState, s1: float, lat: float) -> float:
         """Where c may go across the road, wanting to be at lat: a car's width from any car it's
@@ -1108,10 +1162,11 @@ class Race:
 
     def _line_at(self, s: float) -> float:
         # interpolated between the 1 m samples, so a car following it moves across smoothly
-        f = (s % self.track.length) / DS
-        i = int(f) % self.track.n
-        a, b = self._line[i], self._line[(i + 1) % self.track.n]
-        return a + (b - a) * (f - int(f))
+        f = s % self.track.length
+        i = int(f)
+        line = self._line2
+        a = line[i]
+        return a + (line[i + 1] - a) * (f - i)
 
     def _move_across(self, c: CarState, s0: float, s1: float) -> None:
         """Follow the racing line, leaving it while passing, defending, avoiding or peeking."""
@@ -1126,14 +1181,15 @@ class Race:
             return
         line0 = self._line_at(s0)
         dev = c.lateral - line0
-        bend = self._bend[self.track.idx(s1 % self.track.length)]
-        if c.dev_abs and self.t < c.dev_until and c.s >= c.hold_to:
+        L, t = self.track.length, self.t
+        bend = self._bend[int(s1 % L)]
+        if c.dev_abs and t < c.dev_until and c.s >= c.hold_to:
             c.dev_until, c.hold_to = self.t, math.inf        # past the apex: let the held line go
         if bend and c.trailing:
             # into a bend with no move on: back onto the racing line behind the car ahead
             # (it queues behind on the map rather than running a parallel line round the apex)
             c.dev_until, c.trailing = self.t, False
-        if not bend and self.t >= c.dev_until and c.ahead and (c.ahead[1] < PEEK_S or
+        if not bend and t >= c.dev_until and c.ahead and (c.ahead[1] < PEEK_S or
                                                    c.ahead[1] * max(c.v, 1.0) < self._overlap_m):
             # right behind someone (or close enough that the cars would overlap on the map):
             # pull out alongside its gearbox, towards the inside of the next corner unless the
@@ -1158,9 +1214,9 @@ class Race:
                 if self.foot:                   # one clean move, held until it brakes
                     look = max(look, self._to_brake(s1) / max(c.v, 10.0))
                 c.dev_until, c.dev_abs, c.trailing = self.t + look, False, True
-        target = c.dev_target if self.t < c.dev_until else 0.0
-        if c.dev_abs and self.t < c.dev_until:
-            line1 = self._line_at(s1)
+        line1 = self._line_at(s1)
+        target = c.dev_target if t < c.dev_until else 0.0
+        if c.dev_abs and t < c.dev_until:
             lat = c.dev_target
             if c.hold_line:
                 side = 1.0 if lat >= 0 else -1.0
@@ -1169,8 +1225,7 @@ class Race:
         if c.lane is not None:
             # off the start: keep to the grid lane until no car is alongside or overlapping
             # (on the map), then merge into the gap
-            L = self.track.length
-            busy = self.t < LANE_HOLD_MAX_S and any(
+            busy = t < LANE_HOLD_MAX_S and any(
                 o is not c and o.status == RUNNING and not o.in_pit
                 and abs((o.s - c.s + L / 2) % L - L / 2) < self._overlap_m
                 and o.lane is None for o in self.cars)   # someone already merging or merged
@@ -1178,21 +1233,29 @@ class Race:
                 target = c.lane - line0
             else:
                 c.lane = None
-        elif self.t >= c.dev_until and self.control.mode in (SC, SC_IN, VSC) \
-                and abs(self.track.curvature[self.track.idx(s1 % self.track.length)]) < WEAVE_CURV:
+        elif t >= c.dev_until and self.control.mode in (SC, SC_IN, VSC) \
+                and abs(self.track.curvature[self.track.idx(s1 % L)]) < WEAVE_CURV:
             # behind the Safety Car / under VSC: now and then weave to keep the tyres warm
-            ph = self.t + c.number * 3.7
+            ph = t + c.number * 3.7
             if ph % WEAVE_EVERY_S < WEAVE_FOR_S:
                 target = WEAVE_DEV * math.sin(2 * math.pi * WEAVE_HZ * ph)
-        line1 = self._line_at(s1)
-        if self.foot and c.lane is None:
-            target = self._beside_room(c, s1, max(-LAT_MAX, min(LAT_MAX, line1 + target))) - line1
-        target = max(-LAT_MAX - line1, min(LAT_MAX - line1, target))   # stay on the tarmac
+        lat = line1 + target
+        if c.lane is None and self.foot:
+            lat = LAT_MAX if lat > LAT_MAX else -LAT_MAX if lat < -LAT_MAX else lat
+            if c.number in self._beside:
+                lat = self._beside_room(c, s1, lat)
+            target = lat - line1
+        # stay on the tarmac
+        lo, hi = -LAT_MAX - line1, LAT_MAX - line1
+        target = hi if target > hi else lo if target < lo else target
         # steer smoothly: the sideways speed builds up and dies away (an S-shaped move across)
-        rate = min(LINE_RATE, max(c.v, 0.0) * SLIDE_MAX / self._hw_m)   # turn, don't slide
-        want = max(-rate, min(rate, LAT_GAIN * (target - dev)))
+        rate = (c.v if c.v > 0.0 else 0.0) * SLIDE_MAX / self._hw_m   # turn, don't slide
+        if rate > LINE_RATE:
+            rate = LINE_RATE
+        want = LAT_GAIN * (target - dev)
+        change = (rate if want > rate else -rate if want < -rate else want) - c.dev_rate
         dv = LAT_ACC * self.dt
-        c.dev_rate += max(-dv, min(dv, want - c.dev_rate))
+        c.dev_rate += dv if change > dv else -dv if change < -dv else change
         dev += c.dev_rate * self.dt
         c.lateral = line1 + dev
 
@@ -1229,43 +1292,52 @@ class Race:
         running = [c for c in self.cars if c.status == RUNNING and not c.in_pit]
 
         # 1. free motion
-        defenders = {m.manoeuvre[0] for m in running if m.manoeuvre and self.t < m.manoeuvre[1]}
+        t, foot, wet = self.t, self.foot, self.wet
+        defenders = {m.manoeuvre[0] for m in running if m.manoeuvre and t < m.manoeuvre[1]}
         new_s: dict[int, float] = {}
         new_v: dict[int, float] = {}
         free_v: dict[int, float] = {}
         caught: dict[int, tuple] = {}       # ground made up this tick, and where that would put it
         self._waiting = {}                  # cars held up by the drawn length of the one ahead: gap (m)
+        weight = 850.0 * G * tr.gravity
         for c in running:
+            num, s0, v0 = c.number, c.s, c.v
             if not c.started:
-                if self.t < c.entry.driver.reaction:
-                    new_s[c.number], new_v[c.number], free_v[c.number] = c.s, 0.0, 0.0
+                if t < c.entry.driver.reaction:
+                    new_s[num], new_v[num], free_v[num] = s0, 0.0, 0.0
                     continue
                 c.started = True
-            lap_s = c.s % L
-            target = self._target(c, lap_s) * (1 + c.slip)
-            if c.number in defenders:
+            target = self._target(c, s0 % L)
+            if c.slip:
+                target *= 1 + c.slip
+            if num in defenders:
                 target *= 1.0 - PASS_BOOST / 2
-            if target >= c.v:
-                v = min(target, c.v + c.entry.team.physics().accel(c.v, 850.0, tr.grip * self._traction(c), tr.gravity, tr.air) * dt)
-            else:
-                v = target
-            if self.foot:
+            v = target
+            if target >= v0:
+                if wet:
+                    acc = c.entry.team.physics().accel(v0, 850.0, tr.grip * self._traction(c), tr.gravity, tr.air)
+                    v = min(target, v0 + acc * dt)
+                else:                       # the same sum with the parts that don't change done already
+                    down, traction, drag, power = self._accel[num]
+                    u = v0 if v0 > 1.0 else 1.0
+                    acc, grip = power / (850.0 * u), traction * (weight + down * u * u) / 850.0
+                    v = v0 + ((grip if grip < acc else acc) - drag * u * u / 850.0) * dt
+                    if v > target:
+                        v = target
+            if foot or not (c.manoeuvre and t < c.manoeuvre[1]):
                 v_move = v
-            elif c.manoeuvre and self.t < c.manoeuvre[1]:
+            else:
                 v_move = v + c.pass_extra   # extra closing speed to complete a committed move
                 c.gift_m += c.pass_extra * dt
-            else:
-                v_move = v
-            free_v[c.number] = v
-            new_v[c.number] = v
-            new_s[c.number] = c.s + v_move * dt
-            if c.held_s > 0.0 and c.number not in defenders:
+            free_v[num] = new_v[num] = v
+            new_s[num] = s0 + v_move * dt
+            if c.held_s > 0.0 and num not in defenders:
                 # making up the time given away to keep a car's length back in a slow corner (in
                 # time, not metres: held back 15 m at 20 m/s is ~50 m by the next straight)
                 extra = min(c.held_s * max(v, 1.0), max(CATCH_V, CATCH_SHARE * v) * dt)
-                new_s[c.number] += extra
+                new_s[num] += extra
                 c.held_s -= extra / max(v, 1.0)
-                caught[c.number] = (extra, new_s[c.number])
+                caught[num] = (extra, new_s[num])
 
         if self.foot:
             for c in running:                  # moves in progress: one gains, the other loses out
@@ -1294,59 +1366,81 @@ class Race:
             c.slip = c.dirty = 0.0
             c.ahead = None
             c.behind_t = math.inf
-        phys = sorted(running, key=lambda c: new_s[c.number] % L, reverse=True)
+        lap_at = {n: x % L for n, x in new_s.items()}
+        phys = sorted(running, key=lambda c: lap_at[c.number], reverse=True)
         if len(phys) > 1:
             # start at the car with the largest gap in front of it so its leader is already resolved
-            k0 = max(((new_s[phys[k - 1].number] - new_s[c.number]) % L, k) for k, c in enumerate(phys))[1]
+            at = [new_s[c.number] for c in phys]
+            k0 = max([((at[k - 1] - x) % L, k) for k, x in enumerate(at)])[1]
             seq = phys[k0:] + phys[:k0]
+            lens = [self._len2[int(c.s % L)] for c in seq]       # each car's length, as drawn there
+            air, unlapping, mode = tr.air, self.control.unlapping, self.control.mode
             for k in range(1, len(seq)):
-                c, a = seq[k], seq[k - 1]
+                a, c = seq[k - 1], seq[k]
                 if not c.started:
                     continue
-                dist = (new_s[a.number] - new_s[c.number]) % L
-                vc = max(new_v[c.number], 1.0)
+                num = c.number
+                s_c = new_s[num]
+                dist = (new_s[a.number] - s_c) % L
+                vc = new_v[num]
+                if vc < 1.0:
+                    vc = 1.0
+                # (max and min spelt out below: this is the busiest bit of the step)
                 # the car's length kept back for the picture doesn't count against the follower:
                 # for the tow, dirty air and having a go it's as close as it would otherwise be
-                length = self._length(c)
-                launch = c.lane is not None or self.t < LAUNCH_S
+                length = lens[k]
+                launch = c.lane is not None or t < LAUNCH_S
                 if launch:                      # off the grid, whose slots are closer than drawn cars
                     length = min(length, START_LENGTH * self._overlap_m)
-                foot = max(0.0, length - max(MIN_GAP_M, MIN_GAP_S * vc))
-                gap_t = (dist - min(foot, max(0.0, dist - MIN_GAP_M))) / vc
+                close = MIN_GAP_S * vc
+                if close < MIN_GAP_M:
+                    close = MIN_GAP_M
+                spare = dist - MIN_GAP_M
+                if length > close and spare > 0.0:
+                    gap_t = (dist - (length - close if length - close < spare else spare)) / vc
+                else:
+                    gap_t = dist / vc
                 if length:
-                    least = min(gap_t, max(MIN_GAP_M / vc, MIN_GAP_S))
-                    gap_t = max(least, gap_t - min(OWED_S, c.held_s))
-                lap_s = new_s[c.number] % L
-                i = tr.idx(lap_s)
-                cornering = abs(tr.curvature[i]) > 0.004
-                if dist < L / 2:
-                    a.behind_t = min(a.behind_t, gap_t)
+                    least = MIN_GAP_M / vc
+                    if least < MIN_GAP_S:
+                        least = MIN_GAP_S
+                    if least > gap_t:
+                        least = gap_t
+                    owed = c.held_s
+                    gap_t -= OWED_S if owed > OWED_S else owed
+                    if gap_t < least:
+                        gap_t = least
+                cornering = self._turning[int(s_c % L)]
+                if dist < L / 2 and gap_t < a.behind_t:
+                    a.behind_t = gap_t
                 # dirty air in corners, slipstream on straights
-                c.dirty = DIRTY_AIR_LOSS * tr.air * (1 - gap_t / DIRTY_AIR_S) if gap_t < DIRTY_AIR_S else 0.0
-                c.slip = SLIP_GAIN * tr.air * (1 - gap_t / SLIP_S) if (gap_t < SLIP_S and not cornering) else 0.0
+                if gap_t < DIRTY_AIR_S:
+                    c.dirty = DIRTY_AIR_LOSS * air * (1 - gap_t / DIRTY_AIR_S)
+                if gap_t < SLIP_S and not cornering:
+                    c.slip = SLIP_GAIN * air * (1 - gap_t / SLIP_S)
                 man = c.manoeuvre
                 if man and man[0] == a.number:
-                    if self.t < man[1]:
+                    if t < man[1]:
                         continue  # alongside and committed: no blocking between this pair
                     c.manoeuvre = None
-                if a.manoeuvre and a.manoeuvre[0] == c.number and self.t < a.manoeuvre[1]:
+                if a.manoeuvre and a.manoeuvre[0] == num and t < a.manoeuvre[1]:
                     continue
-                if a.off and self.t < a.error_until and dist < L / 2:
+                if a.off and t < a.error_until and dist < L / 2:
                     continue  # a is off line after a mistake: drive past
-                if c.number in self.control.unlapping and a.number not in self.control.unlapping:
+                if unlapping and num in unlapping and a.number not in unlapping:
                     continue  # waved past the Safety Car queue to unlap itself
-                min_gap = max(MIN_GAP_M, MIN_GAP_S * vc)
+                min_gap = close
                 if c.s < c.hang_to:
                     min_gap = max(min_gap, HANG_GAP_S * vc)       # switchback: dropping back
                 real_gap = min_gap
                 min_gap = max(min_gap, length)
-                if self.control.mode == SC and dist < L / 2 and c.number not in self.control.unlapping:
+                if mode == SC and dist < L / 2 and num not in unlapping:
                     # Safety Car queue: keep a few car lengths back (so they don't overlap on screen);
                     # on the "in this lap" lap they close up again, ready for the restart
                     q = self.control.queue_m
                     if dist < q:
-                        new_s[c.number] = max(c.s, new_s[c.number] - min(q - dist, 0.5 * vc * dt))
-                        new_v[c.number] = min(new_v[c.number], new_v[a.number])
+                        new_s[num] = max(c.s, s_c - min(q - dist, 0.5 * vc * dt))
+                        new_v[num] = min(new_v[num], new_v[a.number])
                     continue
                 if dist > L / 2 or gap_t > ATTACK_S:
                     continue
@@ -1388,7 +1482,7 @@ class Race:
                 new_v[c.number] = min(new_v[c.number], new_v[a.number])
 
         if self.foot and len(phys) > 1:
-            self._keep_apart(seq, new_s, new_v)
+            self._keep_apart(seq, lens, new_s, new_v)
             # Time a car is behind only because the cars are drawn long is owed back, so a queue
             # through a slow corner closes up again after it, as real cars would. It's the time gap
             # the car's length makes, here and now, beyond the closest a real car would follow.
@@ -1403,6 +1497,7 @@ class Race:
                 c.held_s = min(HELD_MAX_S, max(0.0, dist - max(MIN_GAP_M, MIN_GAP_S * now)) / now)
 
         # 3. commit motion, timing lines, incidents
+        n, ctl = self._n, self.control
         for c in running:
             if c.status != RUNNING:
                 continue   # retired in an incident this tick
@@ -1413,17 +1508,17 @@ class Race:
             if s1 <= s0:
                 continue
             if s1 > 0:
-                wear = c.tyre_rate / TYRE_LIFE_LAPS * self._wear_x(c.compound, self.wet) * self._wear_shape[self.track.idx(s1)]
-                if self.control.neutralised:
+                wear = c.tyre_rate / TYRE_LIFE_LAPS * self._wear_x(c.compound, self.wet) * self._wear_shape[int(s1) % n]
+                if ctl.mode != GREEN:
                     wear *= TYRE_SLOW
                 else:
                     if c.dirty > 0:
                         wear *= TYRE_DIRTY
-                    if (c.manoeuvre and self.t < c.manoeuvre[1]) or c.number in defenders:
+                    if (c.manoeuvre and t < c.manoeuvre[1]) or c.number in defenders:
                         wear *= TYRE_FIGHT
                 c.tyre += (s1 - max(s0, 0.0)) / L * wear
                 if c.warm < 1.0:                    # fresh tyres come up to temperature over the out-lap
-                    c.warm = min(1.0, c.warm + (s1 - max(s0, 0.0)) / (WARM_LAPS * L) * (TYRE_SLOW if self.control.neutralised else 1.0))
+                    c.warm = min(1.0, c.warm + (s1 - max(s0, 0.0)) / (WARM_LAPS * L) * (TYRE_SLOW if ctl.mode != GREEN else 1.0))
             self._cross_lines(c, s0, s1, t_prev)
             if c.status != RUNNING:
                 continue
@@ -1432,7 +1527,7 @@ class Race:
             lap_s0, lap_s1 = s0 % L, s1 % L
             if self.t >= c.error_until:
                 c.off = False
-            zi = self._zmap[tr.idx(lap_s1)]
+            zi = self._zmap[int(lap_s1) % n]
             if zi != c.zone:
                 c.zone = zi
                 if c.exec_zone >= 0 and zi != c.exec_zone:
@@ -1468,7 +1563,14 @@ class Race:
     def _cross_lines(self, c: CarState, s0: float, s1: float, t_prev: float) -> None:
         L = self.track.length
         starts = self.track.sector_starts
-        for k in range(int(math.floor(s0 / L)), int(math.floor(s1 / L)) + 1):
+        k0, k1 = math.floor(s0 / L), math.floor(s1 / L)
+        if k0 == k1:
+            for off in starts:                    # nearly always there's no line in this step
+                if s0 < k0 * L + off <= s1:
+                    break
+            else:
+                return
+        for k in range(k0, k1 + 1):
             for si, off in enumerate(starts):
                 b = k * L + off
                 if not (s0 < b <= s1):
@@ -1733,6 +1835,8 @@ class Race:
         return self.track.vibe.get("time_of_day") == "night"
 
     def _loss(self, wear: float) -> float:
+        if wear <= 1.0:                          # tyre_loss, short of the cliff
+            return min(TYRE_DEAD, TYRE_DEG * self._pace_x * wear + 0.0)
         return tyre_loss(wear, self._pace_x)
 
     def _dread(self, wear: float) -> float:
@@ -1740,11 +1844,11 @@ class Race:
 
     def _off(self, k: str) -> float:
         """Pace a compound gives away on a dry track (slicks: x the race-length pace)."""
-        return COMPOUNDS[k][0] * (self._pace_x if k in SLICKS else 1.0)
+        return self._off_by[k]
 
     def _wx(self, k: str) -> float:
         """A compound's wear rate on a dry track, x an average set's (slicks: paced to the race)."""
-        return COMPOUNDS[k][1] * (self._life_x if k in SLICKS else 1.0)
+        return self._wx_by[k]
 
     def _dry_tyres(self, c: CarState) -> str:
         """The slick to go back to on a drying track: the best single run to the flag."""
@@ -1755,7 +1859,7 @@ class Race:
         return fit[n]
 
     def _wear_x(self, compound: str, wet: float) -> float:
-        dry = self._wx(compound)
+        dry = self._wx_by[compound]
         return dry + (WET_WEAR[compound] - dry) * wet if wet else dry
 
     def _traction(self, c: CarState) -> float:
@@ -1935,10 +2039,9 @@ class Race:
             return (1, -c.s, 0.0)
         return sorted(self.cars, key=key)
 
-    def gap_to_leader(self, c: CarState) -> tuple[float | None, int]:
+    def gap_to_leader(self, c: CarState, lead: CarState | None = None) -> tuple[float | None, int]:
         """(seconds behind leader, laps behind). Laps > 0 means show '+N LAP'."""
-        order = self.order()
-        lead = order[0]
+        lead = lead or self.order()[0]
         L = self.track.length
         if c is lead:
             return (0.0, 0)
@@ -1962,8 +2065,9 @@ class Race:
         """Rows for the timing tower / live timing page."""
         rows = []
         prev_gap = 0.0
-        for pos, c in enumerate(self.order(), start=1):
-            gap, laps_down = self.gap_to_leader(c)
+        order = self.order()
+        for pos, c in enumerate(order, start=1):
+            gap, laps_down = self.gap_to_leader(c, order[0])
             interval = None
             if gap is not None and prev_gap is not None:
                 interval = max(0.0, gap - prev_gap)
@@ -2013,15 +2117,17 @@ class Race:
     def snapshot(self) -> "Race":
         """A full copy of the race state (dice streams included) that can carry on from here.
         Track, profiles, entries and the precomputed lap data are shared, not copied."""
-        import copy
         shared = [self.track, self.zones, self._zmap, self._line, self._zone_time,
                   self.control.sectors, self.control._smap]
         for c in self.cars:
             shared += [c.entry, c.profile]
+        shared += self._shared
         memo = {id(x): x for x in shared}
         # big lists of immutable things: a shallow copy is a full copy (and far quicker)
         for lst in (self._first_arrival, self.events, self._samples):
             memo[id(lst)] = lst[:]
+        for rng in (self.rng, self.control.rng):
+            memo[id(rng)] = _copy_rng(rng)
         return copy.deepcopy(self, memo)
 
     def run(self, until: float | None = None) -> None:

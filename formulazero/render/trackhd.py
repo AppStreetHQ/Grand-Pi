@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import math
 import os
+import time
 from pathlib import Path
 
 import pygame
@@ -87,51 +88,22 @@ def bake_shipped(track: Track, scale: float) -> Path:
     return _cache_path(track, scale)[0]
 
 
-def _draw(track: Track, scale: float, deck_only: bool = False, clip=None) -> pygame.Surface:
-    proj = Projection(track)
-    k = scale * SS
-    if clip is None:
-        ox = oy = 0.0
-        w, h = int(round(TRACK_W * scale)) * SS, int(round(H * scale)) * SS
-    else:                                   # just this (x, y, w, h) world-px window
-        ox, oy = clip[0] * k, clip[1] * k
-        w, h = int(round(clip[2] * scale)) * SS, int(round(clip[3] * scale)) * SS
-    s = pygame.Surface((w, h), pygame.SRCALPHA)
-    style = _style(track)
-    hw = proj.half_w
+_circuit: tuple | None = None      # (key, points, kerbed) of the last track asked for
+
+
+def circuit(track: Track, step: int = 1) -> tuple[list, list]:
+    """The centreline in world px, (x, y, heading, sample) every step samples, and whether there's
+    a kerb at each sample. Kept for the last track: every replay window of a race needs them."""
+    global _circuit
+    key = (track.id, track.digest, step)
+    if _circuit is None or _circuit[0] != key:
+        at = Projection(track).at
+        _circuit = (key, [at(i) + (i,) for i in range(0, track.n, step)], _kerbed(track))
+    return _circuit[1:]
+
+
+def _kerbed(track: Track) -> list[bool]:
     n = track.n
-    step = max(1, int(0.6 / (proj.ppm * k)))      # ~0.6 output px between samples
-    pts = []
-    for i in range(0, n, step):
-        x, y, hd = proj.at(i)
-        pts.append((x * k - ox, y * k - oy, hd, i))
-
-    if clip is not None:                      # only the stretch near the window
-        m = (hw + COVER + 2) * k
-        near = [p for p in pts if -m < p[0] < w + m and -m < p[1] < h + m]
-        keep = {p[3] for p in near}
-        pts = [p for j, p in enumerate(pts) if p[3] in keep or pts[(j + 1) % len(pts)][3] in keep
-               or pts[j - 1][3] in keep]
-
-    def ring(radius, colour, where=None):
-        r = radius * k
-        for x, y, hd, i in pts:
-            if where is None or where(i):
-                pygame.draw.circle(s, colour, (x, y), r)
-
-    def side_quads(r0, r1, colour_at, every=1):
-        """Bands either side of the centreline between offsets r0 and r1 (world px)."""
-        for a, b in zip(pts[::every], pts[every::every] + pts[:1]):
-            col = colour_at(a[3])
-            if col is None or (b[3] - a[3]) % n > 3 * step * every:   # culled gap (a window)
-                continue
-            for side in (-1, 1):
-                q = []
-                for (x, y, hd, _), rr in ((a, r0), (a, r1), (b, r1), (b, r0)):
-                    nx, ny = -math.sin(hd) * side, math.cos(hd) * side
-                    q.append((x + nx * rr * k, y + ny * rr * k))
-                pygame.draw.polygon(s, col, q)
-
     curv = track.curvature
     kerbed = [abs(curv[i]) > KERB_CURV for i in range(n)]
     # one kerb all round a bend: bridge short gaps where it eases between two apexes
@@ -166,6 +138,60 @@ def _draw(track: Track, scale: float, deck_only: bool = False, clip=None) -> pyg
             pad = (KERB_MIN_M - ln + 1) // 2
             for m in range(-pad, ln + pad):
                 kerbed[(a + m) % n] = True
+    return kerbed
+
+
+def _breathe(todo, every: int, rest_s: float):
+    """todo, with a short rest after every few: a replay's window is drawn while the race goes on,
+    and Python runs one thread at a time, so without the rests the picture stutters."""
+    for i, x in enumerate(todo):
+        if i % every == every - 1:
+            time.sleep(rest_s)
+        yield x
+
+
+def _draw(track: Track, scale: float, deck_only: bool = False, clip=None) -> pygame.Surface:
+    proj = Projection(track)
+    k = scale * SS
+    if clip is None:
+        ox = oy = 0.0
+        w, h = int(round(TRACK_W * scale)) * SS, int(round(H * scale)) * SS
+    else:                                   # just this (x, y, w, h) world-px window
+        ox, oy = clip[0] * k, clip[1] * k
+        w, h = int(round(clip[2] * scale)) * SS, int(round(clip[3] * scale)) * SS
+    s = pygame.Surface((w, h), pygame.SRCALPHA)
+    style = _style(track)
+    hw = proj.half_w
+    n = track.n
+    step = max(1, int(0.6 / (proj.ppm * k)))      # ~0.6 output px between samples
+    line, kerbed = circuit(track, step)
+    pts = [(x * k - ox, y * k - oy, hd, i) for x, y, hd, i in line]
+
+    if clip is not None:                      # only the stretch near the window
+        m = (hw + COVER + 2) * k
+        near = [p for p in pts if -m < p[0] < w + m and -m < p[1] < h + m]
+        keep = {p[3] for p in near}
+        pts = [p for j, p in enumerate(pts) if p[3] in keep or pts[(j + 1) % len(pts)][3] in keep
+               or pts[j - 1][3] in keep]
+
+    def ring(radius, colour, where=None):
+        r = radius * k
+        for x, y, hd, i in pts if clip is None else _breathe(pts, 12, 0.004):
+            if where is None or where(i):
+                pygame.draw.circle(s, colour, (x, y), r)
+
+    def side_quads(r0, r1, colour_at, every=1):
+        """Bands either side of the centreline between offsets r0 and r1 (world px)."""
+        for a, b in zip(pts[::every], pts[every::every] + pts[:1]):
+            col = colour_at(a[3])
+            if col is None or (b[3] - a[3]) % n > 3 * step * every:   # culled gap (a window)
+                continue
+            for side in (-1, 1):
+                q = []
+                for (x, y, hd, _), rr in ((a, r0), (a, r1), (b, r1), (b, r0)):
+                    nx, ny = -math.sin(hd) * side, math.cos(hd) * side
+                    q.append((x + nx * rr * k, y + ny * rr * k))
+                pygame.draw.polygon(s, col, q)
 
     if deck_only:
         _deck(s, track, pts, k, hw, style, ring, side_quads)

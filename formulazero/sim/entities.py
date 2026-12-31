@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 
 from .physics import CarPhysics
@@ -40,6 +41,10 @@ class Team:
     owner: str = ""   # who picked this team (championship with friends); set in the custom names
 
     def physics(self) -> CarPhysics:
+        return self._physics
+
+    @cached_property                 # (worked out once: the ratings never change)
+    def _physics(self) -> CarPhysics:
         return CarPhysics(
             mass=800.0,
             # Straight-line speed counts (Dec 29): wide power and drag spreads, mechanical grip for

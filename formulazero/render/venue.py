@@ -85,16 +85,27 @@ class Projection:
         self.ox, self.oy = r.get("origin_px", [0, 0])
         self.half_w = r.get("track_width_px", 14) / 2
         self.track = track
+        self._L, self._n = track.length, track.n
 
     def xy(self, x: float, y: float) -> tuple[float, float]:
         return x * self.ppm + self.ox, y * self.ppm + self.oy
 
     def at(self, s: float, lateral: float = 0.0) -> tuple[float, float, float]:
         """Pixel position and heading at lap distance s; lateral in track half-widths (+ = right)."""
-        x, y, hd = self.track.position(s)
-        px, py = self.xy(x, y)
+        # Track.position, written out here: every car asks several times a frame
+        tr, n = self.track, self._n
+        f = s % self._L                           # (samples are 1 m apart: track.DS)
+        i = int(f)
+        t = f - i
+        if i >= n:
+            i = 0
+        j = i + 1 if i + 1 < n else 0
+        xs, ys, hs = tr.xs, tr.ys, tr.heading
+        x, y, hd = xs[i], ys[i], hs[i]
+        hd += ((hs[j] - hd + math.pi) % (2 * math.pi) - math.pi) * t
         off = lateral * self.half_w
-        return px - math.sin(hd) * off, py + math.cos(hd) * off, hd
+        return ((x + (xs[j] - x) * t) * self.ppm + self.ox - math.sin(hd) * off,
+                (y + (ys[j] - y) * t) * self.ppm + self.oy + math.cos(hd) * off, hd)
 
 
 # Retirement bays: clear patches of runoff beside the track (no buildings or trees) where a car

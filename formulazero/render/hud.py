@@ -78,6 +78,9 @@ def text(surf, font, s, colour, pos, right=False):
     return img.get_width()
 
 
+TOWER_ROWS = 5          # rows of the tower drawn per frame (see Hud.tower_parts)
+
+
 class Ticker:
     """Turns sim events into a paced commentary line."""
     def __init__(self):
@@ -327,6 +330,12 @@ class Hud:
         return (TRACK_W, 0, W - TRACK_W, H)
 
     def tower(self, c):
+        for _ in self.tower_parts(c):
+            pass
+
+    def tower_parts(self, c):
+        """Draws the tower a few rows at a time, pausing (yield) in between: all at once it takes
+        the Pi the best part of a frame, four times a second, and the cars stutter."""
         race = self.race
         pw = W - TRACK_W
         X = TRACK_W
@@ -370,7 +379,9 @@ class Hud:
         # helmet dot and damage marker sit in fixed columns after the widest code in the field,
         # so they line up down the tower (capped so arrows/FL keep their own columns)
         hx = X + COL_CODE + min(CODE_MAX_W, max(c.size("code", car.code) for car in race.cars)) + 5.2
-        for r in rows:
+        for k, r in enumerate(rows):
+            if k % TOWER_ROWS == 0:
+                yield
             y = y0 + (r["pos"] - 1) * rh
             if y > H - 22:
                 break
