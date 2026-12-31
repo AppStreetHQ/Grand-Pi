@@ -38,6 +38,7 @@ from .sprites import (buggy_hires_pixel, car_hires_pixel, make_car_hires, sb_hir
 from .trackhd import track_layer, track_window
 from ..sim.rewind import REWIND_S, Rewind
 from .replay import BOX_H, BOX_W, BURST_PX, BURST_S, REPLAY_CAR, ZOOM, Incidents, burst_surface
+from ..sim.footprint import rects_overlap
 from ..sim.line import half_width_m
 from ..web.hub import ViewAssets, setting_up
 from .venue import (TRACK_W, W, H, Projection, background, flag_post_xy, moved_flag_posts,
@@ -51,16 +52,13 @@ STANDINGS_S = 30.0     # then the championship standings (season mode)
 SKIP_HZ = 25           # sim rate while a race is skipped (as batch runs; the display races at 50)
 HUD_HZ = 15            # the pixel HUD is redrawn and re-uploaded this often
 HEADING_TAU_S = 0.08   # drawn heading eases towards the path direction (no angle flicker)
-INSIDE_MIN = 0.7       # the drawn inside lane of a bend is at least this much of the centreline
-BEND_LEAD_M = 40.0     # the inside squeeze starts this far before a bend (and ends as far after)
-BEND_SMOOTH_M = 30.0   # then is averaged over this much track either side
 # room: cars drawn side by side keep at least a car's width apart (Nige: "hard but fair"), except
 # right after real contact. Drawn offsets only; the sim (and the results) are untouched.
 # cars on the map are drawn at 70% of their sprite: full size, a car covered ~60 m of track,
 # so a bunched train could only be drawn side by side or on top of each other; smaller, followers
 # keep the racing line one behind the other (Nige: realistic lines for followers)
 MAP_CAR = 0.7
-ROOM_SEP = 0.95        # centre-to-centre across the track when alongside (half-widths; car 5.25 px = 0.75)
+ROOM_SEP = 0.82        # centre-to-centre across the track when alongside (half-widths; car 5.25 px = 0.75)
 TOUCH_SEP = 0.65        # cars in a real contact are drawn this close across (they touch)
 ROOM_ALONG = (6.3, 8.75)   # fully alongside closer than this along the track (world px), free once nose-to-tail (car 8.75)
 ROOM_MAX = 0.9         # never pushed out wider than this (half-widths), unless already there
@@ -71,16 +69,16 @@ ROOM_INLINE = 0.5      # cars closer than this across (half-widths) are one behi
 ROOM_SWAP = 0.6        # a pair only swaps sides when the sim has them this far the other way round (half-widths)
 ROOM_FORGET_S = 3.0    # ...and remembers which side each held this long after they part
 ROOM_CONTACT_S = 3.0   # pairs in contact are left to touch for this long (the picture meets ~1 s after the sim)
-DEV_TAU_S = 1.0        # drawn moves off the racing line are smoothed over this long (s)
+DEV_TAU_S = 0.6       # drawn moves off the racing line are smoothed over this long (s)
 DEV_RATE = 0.8         # ...and never faster than this across the track (half-widths per second)
-CAR_HALF = (4.2, 2.4)  # a drawn car's body as a rectangle: half length, half width (world px)
 ON_EDGE = 1.0          # a car on the road is drawn no further across than this (half-widths)...
 OFF_EDGE = 1.2         # ...and one sliding off no further than this, short of the spectators
 EDGE_RATE = 0.3        # the limit closes back in at this rate as it rejoins (half-widths per second)
 BACK_MAX_PX = 30.0     # most a car is drawn dropped back to clear the car ahead (world px)
 BACK_STEP_PX = 1.0
+FIN_SHOW_S = 4.0       # a car is shown this long after it takes the flag, rolling on
 SPIN_DRAW_S = 1.6      # a spinning car is drawn turning one full circle over this long (race s)
-CRAB_MAX = 0.1         # sideways on screen never more than this x forward distance (~6 degrees): a car
+CRAB_MAX = 0.14        # sideways on screen never more than this x forward distance (~6 degrees): a car
                        # eases across the track as it goes, never darts across it (Nige: "perpendicular")
 BACK_FWD_SHARE = 0.4   # dropping back never takes more than this share of the car's forward speed
 BACK_LOOK_M = 120.0    # cars this far ahead (m, drawn) are checked
@@ -89,23 +87,6 @@ BACK_RATE = 12.0       # ...never faster than this (world px per second)
 PATH_DS = 3.0          # metres either side of a car used to find its path direction
 WINDOW_SCALE = 3       # windowed size: 480x270 x this
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "formulazero" / "cars"
-
-
-def _rects_overlap(x1, y1, h1, x2, y2, h2, half=None) -> bool:
-    """Do two cars' body rectangles (centre, heading) overlap? Separating-axis test."""
-    hl, hw = half or CAR_HALF
-    dx, dy = x2 - x1, y2 - y1
-    if dx * dx + dy * dy > 4 * (hl * hl + hw * hw):
-        return False
-    axes = [(math.cos(h1), math.sin(h1)), (-math.sin(h1), math.cos(h1)),
-            (math.cos(h2), math.sin(h2)), (-math.sin(h2), math.cos(h2))]
-    u1, v1, u2, v2 = axes
-    for ax, ay in axes:
-        r1 = hl * abs(u1[0] * ax + u1[1] * ay) + hw * abs(v1[0] * ax + v1[1] * ay)
-        r2 = hl * abs(u2[0] * ax + u2[1] * ay) + hw * abs(v2[0] * ax + v2[1] * ay)
-        if abs(dx * ax + dy * ay) > r1 + r2:
-            return False
-    return True
 
 
 def _texture(renderer, surf, smooth: bool):
@@ -162,8 +143,6 @@ class Display:
         from ..sim.entities import load_settings
         self.waiting = ((champ is not None and not champ.complete) or hold_start) and not load_settings().get("autorun")
         self.proj = Projection(self.track)
-        self.bend = _bend_table(self.track, self.proj)
-        self.stations = None      # sim lap distance -> drawn station (see place), made on first use
         self.new_race(seed)
 
     def prepare(self, renderer, scale: float):
@@ -438,20 +417,23 @@ class Display:
         measures; stations are spaced so a car on the line moves at an even pace on screen
         (it doesn't crawl round the apex), and moves off the line towards the inside of a bend
         are squeezed (drawn_lateral) so a car there doesn't crawl either."""
-        tr = self.track
-        if self.stations is None:
-            self.stations = _station_table(tr, self.proj, self.race.line_at)
-        st, n = self.stations, tr.n
-        f = s % tr.length / tr.length * n
-        i = int(f)
-        a, b = st[i % n], st[(i + 1) % n]
-        if b < a:
-            b += tr.length
-        s2 = (a + (b - a) * (f - i)) % tr.length
+        s2 = self.race.foot.station(s)
         ln = self.race.line_at(s2)
         if dev == 0.0:
             return s2, ln
         return s2, ln + self.drawn_lateral(s2, ln + dev) - self.drawn_lateral(s2, ln)
+
+    def _road_s(self, c) -> float:
+        """How far round a car is for the picture: a finished car rolls on past the flag for the
+        few seconds it's still shown, instead of stopping on the line for the next to land on."""
+        if c.status == "FIN":
+            return c.s + c.v * min(FIN_SHOW_S, max(0.0, self.race.t - (c.finish_time or 0)))
+        return c.s
+
+    def _shown(self, race) -> list:
+        """The cars out on the road in the picture."""
+        return [c for c in race.cars if (c.status == RUNNING or c.status == "FIN" and race.t - (c.finish_time or 0) < FIN_SHOW_S)
+                and not c.in_pit and c.started]
 
     def _calm(self, key, dev: float, dt: float, free: bool = False) -> float:
         """The car's drawn move off the racing line, smoothed: the sim's small, quick lateral
@@ -482,10 +464,10 @@ class Display:
         Targets come from pairwise pushes (a few relaxation passes); each car then moves towards
         its target at a limited rate, so nothing ever jumps."""
         tr, L = self.track, self.track.length
-        cars = [c for c in race.cars if (c.status == RUNNING or c.status == "FIN") and not c.in_pit and c.started]
+        cars = self._shown(race)
         base = {}
         for c in cars:
-            s2, lat = self.place(c.s, self.dev_drawn.get(c.number, c.lateral - race.line_at(c.s)))
+            s2, lat = self.place(self._road_s(c), self.dev_drawn.get(c.number, c.lateral - race.line_at(c.s)))
             base[c.number] = (s2, None, lat)
         touched = set()
         for e in reversed(race.events):
@@ -575,7 +557,7 @@ class Display:
         (_make_room) still sorts out cars that are side by side; this stops queues stacking up
         on top of each other at an apex, where the drawn inside lane is short. Drawing only."""
         L, ppm = self.track.length, self.proj.ppm
-        cars = [c for c in race.cars if (c.status == RUNNING or c.status == "FIN") and not c.in_pit and c.started]
+        cars = self._shown(race)
         if not cars:
             return
         touched = set()
@@ -586,7 +568,7 @@ class Display:
                 touched.add(frozenset(e.cars[:2]))
         info = []
         for c in cars:
-            s2, lat = self.place(c.s, self.dev_drawn.get(c.number, c.lateral - race.line_at(c.s)))
+            s2, lat = self.place(self._road_s(c), self.dev_drawn.get(c.number, c.lateral - race.line_at(c.s)))
             info.append((s2 % L, lat + self.room.get(c.number, 0.0), c))
         # each car's own forward speed on screen (its station moves slower round a tight bend)
         for s2, _, c in info:
@@ -604,13 +586,13 @@ class Display:
         for s2, lat, c in order:
             b = 0.0
             near = [p for p in placed if abs((p[3] - s2 + L / 2) % L - L / 2) < BACK_LOOK_M
-                    and (p[4].s - c.s) % L > ROOM_SHARE_M                     # genuinely ahead
+                    and (self._road_s(p[4]) - self._road_s(c)) % L > ROOM_SHARE_M                     # genuinely ahead
                     and frozenset((c.number, p[4].number)) not in touched]
             hd_car = self.heading.get(c.number)                     # as it's drawn: turned on its path
             while near:
                 x, y, hd = self.proj.at(s2 - b / ppm, lat - race.line_at(s2) + race.line_at(s2 - b / ppm))
                 hd = hd if hd_car is None else hd_car
-                if not any(_rects_overlap(x, y, hd, p[0], p[1], p[2]) for p in near):
+                if not any(rects_overlap(x, y, hd, p[0], p[1], p[2]) for p in near):
                     break
                 if b >= BACK_MAX_PX:
                     break
@@ -635,22 +617,8 @@ class Display:
             self.back[n], self.back_v[n] = max(0.0, x), v
 
     def drawn_lateral(self, s: float, lateral: float) -> float:
-        """Where across the drawn track a car at `lateral` (half-widths) is shown. The map's track
-        is drawn far wider than a real one, so on the inside of a bend the drawn lane is much
-        shorter than the centreline the sim measures: a car hugging the apex would crawl round
-        it and the cars behind pile up and twist. Inside offsets are squeezed (smoothly) so the
-        drawn inside lane is never shorter than INSIDE_MIN of the centreline."""
-        tr = self.track
-        f = s % tr.length / tr.length * tr.n
-        i = int(f)
-        table = self.bend[0] if lateral > 0 else self.bend[1]        # right- / left-hander's inside
-        k0, k1 = table[i % tr.n], table[(i + 1) % tr.n]
-        k = k0 + (k1 - k0) * (f - i)
-        x = abs(lateral) * k
-        if x <= 0.0:
-            return lateral
-        cap = 1.0 - INSIDE_MIN
-        return math.copysign(math.tanh(x / cap) * cap / k, lateral)
+        """Where across the drawn track a car at `lateral` (half-widths) is shown (footprint.py)."""
+        return self.race.foot.drawn_lateral(s, lateral)
 
     def skip(self):
         """Finish the race now (it still counts for the championship), straight to the result."""
@@ -786,15 +754,16 @@ class Display:
         s_sc = race.car(ctl.sc_leader).s + max(45.0, ctl.queue_m) if ctl.sc_leader is not None else None
         for below in ((True, False) if self.deck_tex else (False,)):
             for c in reversed(order):
-                if c.status != RUNNING and not (c.status == "FIN" and race.t - (c.finish_time or 0) < 4):
+                if c.status != RUNNING and not (c.status == "FIN" and race.t - (c.finish_time or 0) < FIN_SHOW_S):
                     continue
                 if c.in_pit:
                     self.heading.pop(c.number, None)   # rejoins facing the track, not swivelling round
                     self.dev_drawn.pop(c.number, None)
                     continue   # no pit lane drawn in v1: the car is simply away from the track
-                if self.deck_tex and under(c.s) != below:
+                road_s = self._road_s(c)
+                if self.deck_tex and under(road_s) != below:
                     continue
-                x, y, hd = pose(c.number, c.s, c.lateral, c.dev_rate, c.v,
+                x, y, hd = pose(c.number, road_s, c.lateral - race.line_at(c.s) + race.line_at(road_s), c.dev_rate, c.v,
                                 OFF_EDGE if c.off else ON_EDGE)
                 car(self.car_tex[c.number], x, y, hd)
                 poses.append((c.number, x, y, hd))
@@ -1027,49 +996,6 @@ class Display:
         if mon is not None and mon.showing():         # friends' night: how to join, until someone does
             self._layer("hotspot", mon.cfg["url"], hotspot.rect(TRACK_W),
                         lambda c: hotspot.draw(c, mon, TRACK_W, hud.accent))
-
-
-def _station_table(track, proj, line_at) -> list[float]:
-    """For each sim sample: the drawn station that puts a car on the racing line the same share
-    of the way round the drawn line (by length on screen) as it is round the lap."""
-    n, L = track.n, track.length
-    pts = [proj.at(i * L / n, line_at(i * L / n))[:2] for i in range(n)]
-    cum = [0.0]
-    for i in range(n):
-        (x0, y0), (x1, y1) = pts[i], pts[(i + 1) % n]
-        cum.append(cum[-1] + math.hypot(x1 - x0, y1 - y0))
-    total, out, i = cum[-1], [], 0
-    for j in range(n):
-        a = j / n * total
-        while cum[i + 1] < a:
-            i += 1
-        seg = cum[i + 1] - cum[i]
-        out.append((i + ((a - cum[i]) / seg if seg > 0 else 0.0)) * L / n)
-    return out
-
-
-def _bend_table(track, proj) -> tuple[list[float], list[float]]:
-    """Per track sample, for right- and left-handers: the drawn bend's curvature times the drawn
-    half-width (1 = the inner edge folds to a point)."""
-    out, n, ds = [], track.n, 6.0
-    for i in range(n):
-        s = i * track.length / n
-        d = (proj.at(s + ds)[2] - proj.at(s - ds)[2] + math.pi) % (2 * math.pi) - math.pi
-        out.append(d / (2 * ds * proj.ppm) * proj.half_w)
-    # Each side's bend is spread to BEND_LEAD_M either way (the strongest nearby) and then
-    # smoothed: a car holding the inside eases out well before the bend and back after it,
-    # instead of being pushed out at the bend itself and diving back in (Moneyco's corners).
-    step = track.length / n
-    lead, w = max(1, round(BEND_LEAD_M / step)), max(1, round(BEND_SMOOTH_M / step))
-
-    def spread(vals):
-        top = [max(vals[(i + j) % n] for j in range(-lead, lead + 1)) for i in range(n)]
-        acc = [0.0]
-        for j in range(-w, n + w + 1):
-            acc.append(acc[-1] + top[j % n])
-        return [(acc[i + 2 * w + 1] - acc[i]) / (2 * w + 1) for i in range(n)]
-
-    return spread([max(k, 0.0) for k in out]), spread([max(-k, 0.0) for k in out])
 
 
 def _scale_for(size: tuple[int, int]) -> float:

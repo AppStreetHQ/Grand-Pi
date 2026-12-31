@@ -148,6 +148,8 @@ class WetRaceTests(unittest.TestCase):
         r = field(weather=shower(), seed=4)         # (a seed where car 1 doesn't break down first)
         r.set_strategy(1, plan_lap=7)               # a set lap: no strategist's stop for the rain
         r.run(until=130)
+        while r.car(2).in_pit:                      # (its own stop for the rain: let it finish)
+            r.run(until=r.t + 1.0)
         before = len(r.car(2).stop_laps)            # (its team may already have brought it in)
         r.set_strategy(2, tyre="inter", pit_now=True)
         r.run()

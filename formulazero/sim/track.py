@@ -76,7 +76,7 @@ class Track:
     # carrot stops instead of tyre grades (the North Pole GP, Nige: "keep it simple for fun"): one
     # hidden compound, its wear read as the reindeer tiring, a pit stop = a carrot stop
     carrots: bool = False
-    # per-venue racing tune: {"gap": share of a drawn car's length kept in slow corners,
+    # per-venue racing tune: {"gap": no longer used (cars always keep a drawn car's length),
     # "attempt": x how often followers have a go} (so each venue keeps its overtaking)
     racing: dict = field(default_factory=dict)
     # chance of a shower in a race, from weather.json beside track.json (a file of its own, so the

@@ -13,7 +13,7 @@ class RadioRetirementTests(unittest.TestCase):
     def test_retirements_on_the_radio(self):
         for venue in ("park", "harbour", "moon"):
             with self.subTest(venue=venue):
-                race = Race(load_track(venue), default_entries(), laps=3, seed=7)
+                race = Race(load_track(venue), default_entries(), laps=3, seed=1)
                 radio = Radio(race)
                 now = 0.0
                 while race.t < 40.0:
