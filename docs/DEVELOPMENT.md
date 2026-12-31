@@ -16,6 +16,8 @@ python3 -m formulazero sim --track airfield      # Drizzleton GP: fast old-airfi
 python3 -m formulazero sim --track hills         # Hanami Hills GP: figure-eight with a crossover bridge
 python3 -m formulazero sim --track moon          # Moonaco GP: on the Moon, low gravity and thin air
 python3 -m formulazero sim --track park          # Gran Premio Fulmine: temple of speed in a wooded royal park, chicanes, the old banked oval in the trees
+python3 -m formulazero sim --track oval          # Liberty 400: superspeedway at dusk
+python3 -m formulazero sim --track sleigh        # North Pole GP: reindeer and sleighs, a special event
 python3 -m formulazero sim --fast --quiet       # just the results
 python3 -m formulazero batch --races 20 --laps 15   # balancing: points/wins/podiums over many seeds
 python3 -m formulazero season                   # championship standings so far
@@ -80,7 +82,7 @@ the newest), pictures are encoded without stopping the race (`web/png.py`), and 
 until a file changes. Places for outside viewers are set by `GUEST_LIMITS` in `web/server.py`.
 
 ### Championship
-`data/seasons/season-1.json` holds the line-up and calendar (all eight venues, in order). Points are
+`data/seasons/season-1.json` holds the line-up and calendar (nine venues; North Pole GP is a special event outside it). Points are
 25-18-15-12-10-8-6-4-2-1 plus 1 for the fastest lap if that driver finishes in the top ten; ties are
 split on countback (most wins, then most 2nds...). Progress is saved after every round to
 `~/.local/share/formulazero/seasons/<id>.json` (outside the repo, so updates never wipe it; `FZ_DATA`

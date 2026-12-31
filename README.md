@@ -7,8 +7,8 @@ follow the timing, rename the teams, run a championship and call the pit stops f
 
 ![A race at Moneyco](docs/images/race.png)
 
-- 8 circuits, 11 teams and 22 drivers, all invented
-- Races are simulated live, not scripted: pace, tyres, slipstream, mistakes and nerves decide them
+- 10 circuits, 11 teams and 22 drivers, all invented
+- Races are simulated live, not scripted: pace, tyres, weather, slipstream, mistakes and nerves decide them
 - Starts at boot and needs no keyboard, desktop or internet connection once installed
 
 ## What you need
@@ -17,7 +17,9 @@ follow the timing, rename the teams, run a championship and call the pit stops f
 |---|---|
 | **Zero 2 W** | **Tested.** This is what it was built for |
 | 3A+, 3B, 3B+, 4B, 400, 5, 500 | Should work, as they are at least as fast and run the same 64-bit system. **Not tested yet**: reports welcome |
-| Original Zero, Zero W, Pi 1, Pi 2 | Not supported |
+| Original Zero, Zero W, Pi 1, Pi 2 | **Won't do.** The original Zero has one slow core, where the race and its sound keep several busy, and it can't run the 64-bit system |
+
+If your board just says "Zero", check which it is: only the **Zero 2 W** will do.
 
 You also need:
 
@@ -27,17 +29,33 @@ You also need:
 
 Sound comes out of the HDMI screen, so there is nothing to wire up.
 
+**You don't need MicroPython.** That is for microcontrollers such as the Pico. FormulaZero runs on the ordinary
+Python 3 that comes with Raspberry Pi OS. Everything to install is below:
+
+| What | Where it comes from |
+|---|---|
+| Raspberry Pi OS Lite (64-bit), which includes Python 3 | Raspberry Pi Imager, step 1 |
+| `git`, `python3-venv`, `alsa-utils` and four graphics libraries | `apt`, step 2 |
+| `pygame-ce` (draws the race), `numpy` (makes the sound), `segno` (QR codes) | `pip`, step 3 |
+
 ## Install
 
 ### 1. Write the SD card
 
-In [Raspberry Pi Imager](https://www.raspberrypi.com/software/), choose your Pi, then
-**Raspberry Pi OS (other) > Raspberry Pi OS Lite (64-bit)**. Lite matters: FormulaZero draws straight to
-the screen and would compete with a desktop for it. 64-bit matters too, because the graphics and sound
-libraries are ready-built for it.
+Install [Raspberry Pi Imager](https://www.raspberrypi.com/software/) on your computer, put the card in, and go
+through its pages:
 
-In Imager's settings, set a hostname (this guide uses `formulazero`), a username and password, your Wi-Fi,
-and turn on SSH. Start the Pi with the screen connected, then log in from your computer:
+1. **Device:** Raspberry Pi Zero 2 W (or your model).
+2. **OS:** **Raspberry Pi OS (other)**, then **Raspberry Pi OS Lite (64-bit)**. Lite matters: FormulaZero draws
+   straight to the screen and would compete with a desktop for it. 64-bit matters too, because the graphics and
+   sound libraries come ready-built for it.
+3. **Storage:** your card. Everything on it will be erased.
+4. **Customisation:** set the hostname (this guide uses `formulazero`), your city, a username and password, and
+   your Wi-Fi. Under remote access, turn on **SSH** with password login.
+5. **Write**, and wait for it to finish checking the card.
+
+Put the card in the Pi, connect the screen, then the power. The first start takes a few minutes. Then log in from
+your computer, with the username you chose:
 
 ```sh
 ssh <username>@formulazero.local
@@ -64,7 +82,9 @@ python3 -m venv .venv
 .venv/bin/pip install pygame-ce numpy segno
 ```
 
-`pygame-ce` draws the race, `numpy` makes the sound and `segno` makes the QR codes for the optional hotspot.
+The repository is private for now, so `git clone` asks for a GitHub username and password. For the password,
+paste a [personal access token](https://github.com/settings/personal-access-tokens) that can read this
+repository's contents, not your GitHub password.
 
 ### 4. Try it
 
@@ -72,10 +92,20 @@ python3 -m venv .venv
 SDL_VIDEODRIVER=kmsdrm .venv/bin/python -m formulazero display --fullscreen --loop
 ```
 
-The race should appear on the screen. The first start at each circuit is the slowest, because the Pi works
-out the racing line and speeds once and keeps them. Press Ctrl+C to stop.
+A race at the Neon Strip should appear on the screen. The first start at each circuit is the slowest, because the
+Pi works out the racing line and speeds once and keeps them. Press Ctrl+C to stop.
 
-### 5. Start it at boot
+### 5. Give the web page a plain address
+
+This one-off step lets ordinary programs use port 80, so the web page is at `http://formulazero.local/`:
+
+```sh
+echo net.ipv4.ip_unprivileged_port_start=80 | sudo tee /etc/sysctl.d/99-formulazero.conf && sudo sysctl --system
+```
+
+Without it, the web page is at `http://formulazero.local:8080/` only.
+
+### 6. Start it at boot
 
 This fills in your username and folder in the service file, then starts it:
 
@@ -86,31 +116,42 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now formulazero
 ```
 
-So the web page has a plain address (`http://formulazero.local/`, port 80), allow ordinary programs to use
-port 80. This is a one-off step, and it works for the service and for running it by hand:
-
-```sh
-echo net.ipv4.ip_unprivileged_port_start=80 | sudo tee /etc/sysctl.d/99-formulazero.conf && sudo sysctl --system
-```
-
-Without it, the web page is on port 8080 only.
-
-This shows one-off races, one after another, at the Neon Strip circuit. To run the championship instead,
-round after round, swap `--loop` for `--season`:
+It now shows one-off races at the Neon Strip, one after another, whenever the Pi is on. To start in the
+championship instead, swap `--loop` for `--season`:
 
 ```sh
 sudo sed -i 's/--loop/--season/' /etc/systemd/system/formulazero.service
 sudo systemctl daemon-reload && sudo systemctl restart formulazero
 ```
 
-For one-off races at another circuit, add `--track` and one of `neon-strip`, `grauwald-ring`, `harbour`,
-`boulevard`, `airfield`, `hills`, `park` or `moon` after `--loop`, or start one from the web page.
+To repeat a different circuit, add `--track` and its name after `--loop`: `neon-strip`, `grauwald-ring`, `harbour`,
+`boulevard`, `airfield`, `hills`, `moon`, `park`, `oval` or `sleigh`.
 
-## The web page
+## Using it
 
-Open `http://formulazero.local/` (use your own hostname; `http://formulazero.local:8080/` works too) on a phone or laptop on the same network:
-live timing, a view of the race, championship standings, a one-off race at any circuit, names for teams and
-drivers, and a pit wall for each team.
+Everything is run from the web page. On a phone or laptop on the same network, open `http://formulazero.local/`
+(use your own hostname; `:8080` on the end works too).
+
+| Page | What it's for |
+|---|---|
+| **Live timing** | The timing tower, lap chart and race control. **Start race**, pause, rewind 15 seconds, change the speed, restart, or skip to the result |
+| **Race view** | The race itself in the browser, with a sound button |
+| **Championship** | Standings, calendar, each round's results, and the button for the next round |
+| **Start a race** | A one-off race at any circuit. It never counts for the championship. Paste a race code to watch the same race again |
+| **Teams & drivers** | Put your name on a team, rename teams and drivers, choose next season's circuits, and restart the championship |
+| **Pit wall** | Run one team: tyres, pit stops and, before round 1, its season boosts |
+| **Settings** | Autorun, pit wall links and Wi-Fi |
+
+**Your first race.** Open **Start a race**, pick a circuit and press **Start race**. The cars form up on the TV and
+wait, so that everyone can choose tyres on the pit wall. Press **Start race** on **Live timing** when you're ready.
+Championship rounds wait in the same way. To have races start by themselves, tick **Autorun** in Settings.
+
+**A championship with friends.** On **Teams & drivers**, each person puts their name on a team, then press
+**Restart championship**. Each then opens their team's **Pit wall**. While **Team decides** is ticked the team looks
+after a car. Untick it and tyres, stops, rain and repairs are all yours.
+
+**Tyres.** Softs are quickest but fade first, hards last longest, and mediums sit between. Some circuits can have
+rain, when slicks have next to no grip: use inters on a damp track and wets in the rain.
 
 **There is no login at home.** Anyone on your home network can use every page, so never open ports 80 or
 8080 to the internet. Visitors from outside (see "Friends and family over the internet" below) can only
@@ -168,7 +209,8 @@ Settings > Pit wall links, with the "Address friends use" box set to `https://yo
 ## Updating
 
 ```sh
-cd ~/FormulaZero && git pull && sudo systemctl restart formulazero
+cd ~/FormulaZero && git pull && .venv/bin/pip install -U pygame-ce numpy segno
+sudo systemctl restart formulazero
 ```
 
 Championship standings and team names are kept in `~/.local/share/formulazero`, so updates don't touch them.
@@ -180,8 +222,11 @@ Start with the log: `journalctl -u formulazero -n 50`
 
 | Problem | Try |
 |---|---|
+| The cars sit on the grid | They are waiting for **Start race** on the Live timing page. Tick **Autorun** in Settings to skip the wait |
+| The web page only works with `:8080` | Do step 5, then restart the service |
+| `pip` starts compiling, or can't find a version | You are probably on the 32-bit system: `uname -m` should say `aarch64`. If not, write the card again with the 64-bit one |
 | Black screen | Check the packages from step 2 are installed, and that you are on the Lite system. The service must have `SDL_VIDEODRIVER=kmsdrm`. On a Pi with two HDMI sockets, use the one marked HDMI0 |
-| It works from step 4 but not at boot, or the other way round | Only one copy can use the screen: `sudo systemctl stop formulazero` before running it by hand |
+| It works by hand but not at boot, or the other way round | Only one copy can use the screen: `sudo systemctl stop formulazero` before running it by hand |
 | No sound | The log says `sound: off` and why, if a package is missing. Otherwise the Pi may be playing through another output, such as the headphone socket on a Pi 3 or 4. Run `aplay -L`, find the `sysdefault:CARD=vc4hdmi...` line, and add `--sound-device` with that name to `ExecStart` |
 | Jerky on a 4K screen | Not tested at 4K. Force 1080p by adding `video=HDMI-A-1:1920x1080@60` to the end of the single line in `/boot/firmware/cmdline.txt`, then reboot |
 | `formulazero.local` isn't found | Use the Pi's IP address (`hostname -I` on the Pi) |
