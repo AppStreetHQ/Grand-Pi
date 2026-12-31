@@ -158,9 +158,9 @@ with your own hostname if it isn't `grandpi` (`:8080` on the end works too).
 wait, so that everyone can choose tyres on the pit wall. Press **Start race** on **Live timing** when you're ready.
 Championship rounds wait in the same way. To have races start by themselves, tick **Autorun** in Settings.
 
-**A championship with friends.** On **Teams & drivers**, each person puts their name on a team, then press
-**Restart championship**. Each then opens their team's **Pit wall**. While **Team decides** is ticked the team looks
-after a car. Untick it and tyres, stops, rain and repairs are all yours.
+**A championship with friends.** This is the best way to play: each friend runs a team, and the automated teams fill
+the rest of the grid. [Run a championship with friends](docs/CHAMPIONSHIP.md) takes you from picking teams to the
+final standings.
 
 **Tyres.** Softs are quickest but fade first, hards last longest, and mediums sit between. Some circuits can have
 rain, when slicks have next to no grip: use inters on a damp track and wets in the rain.
@@ -247,6 +247,7 @@ After editing the service file, run `sudo systemctl daemon-reload && sudo system
 
 ## More
 
+- [Run a championship with friends](docs/CHAMPIONSHIP.md)
 - [Running it on a Mac or Linux computer, command-line options, tuning and how the simulation works](docs/DEVELOPMENT.md)
 
 ## Licence
