@@ -92,6 +92,14 @@ input, select { background: #0b0d16; color: var(--text); border: 1px solid var(-
 .track b { display: block; }
 .track.on { border-color: var(--accent); }
 .note { margin-top: 10px; color: var(--dim); font-size: 14px; }
+.pic { display: block; } .pic.wait img { animation: waiting 1.2s ease-in-out infinite alternate; }
+@keyframes waiting { from { background: var(--row2); } to { background: var(--line); } }
+.loading { display: flex; align-items: center; min-height: 72px; color: var(--dim); font-weight: 700; gap: 10px; }
+.loading[hidden] { display: none; }
+.spin { display: inline-block; width: 1em; height: 1em; border: 2px solid; border-right-color: transparent; border-radius: 50%;
+  animation: spin .8s linear infinite; vertical-align: -.15em; flex: none; }
+.btn .spin { margin-right: 8px; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .msg { margin-top: 12px; font-weight: 700; } .msg.err { color: var(--red); }
 
 /* championship */
