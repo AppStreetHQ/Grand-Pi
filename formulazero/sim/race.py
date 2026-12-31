@@ -212,7 +212,12 @@ BODY_RETIRE = 0.80             # floor/suspension damage that ends the race on t
 BODY_FAIL = 0.20               # x body^2: chance per lap that damage finishes the car later
 PIT_LOSS_S = 12.0              # time lost driving through the pit lane at racing pace (track.json pit_lane.loss_s):
                                # sets the lane's length (20 until Dec 29: a three-stop could never pay)
-COLD_PLAN_S = 2.0              # what the pit wall reckons the cold out-lap and rejoining in traffic cost
+COLD_PLAN_S = 2.0              # what the pit wall reckons the cold out-lap costs...
+# ...and getting stuck in traffic after a stop: seconds by circuit, most where passing is hardest,
+# measured over 183 races with stops handed out at random (Dec 31). Sleigh: as it was.
+TRAFFIC_S = {"airfield": 4.0, "boulevard": 4.5, "grauwald-ring": 4.0, "harbour": 5.5, "hills": 7.0,
+             "moon": 9.0, "neon-strip": 4.5, "oval": 3.0, "park": 4.0, "sleigh": 0.0}
+TRAFFIC_ELSE_S = 4.5           # a circuit not in the list
 PLAN_STOPS = 3                 # most stops a pit wall's sums look at, from the start
 NOSE_S = (6.0, 10.0)           # stationary time for a nose change (fresh tyres fitted too)
 HAZARD_S = 1.25                 # cars closer than this behind a spin or crash must avoid it
@@ -240,10 +245,14 @@ TYRE_NAMES = {"soft": "SOFTS", "medium": "MEDIUMS", "hard": "HARDS", "inter": "I
 # Dec 29 (Nige): at 20 laps hards with few or no stops, two stops on mediums and three on softs
 # should all be ways to win: softs life 4.5, mediums 8.5 (+2% pace), hards 23 (+4.5%), a shorter
 # pit lane, and LENGTH_PACE 0.3 (was 0.8) keeping 10-lap races to none or one stop.
+# Dec 31 (Nige): the pit walls stopped too often (a stop costs more in traffic than they reckoned:
+# TRAFFIC_S) and, with that put right, one stop won nearly everything. Mediums and hards slowed a
+# little (2 -> 2.6%, 4.5 -> 5.5%) so that one, two and three stops are level again on the road,
+# instead of a shorter pit lane: Nige likes the crawl.
 REF_LAPS, LENGTH_PACE = 20, 0.3
 SHORT_LAPS = 10                # races shorter than this wear tyres as a 10-lapper (a sprint's are fine)
-COMPOUNDS = {"soft": (0.0, TYRE_LIFE_LAPS / 4.5), "medium": (0.020, TYRE_LIFE_LAPS / 8.5),
-             "hard": (0.045, TYRE_LIFE_LAPS / 23.0), "inter": (0.055, 3.0), "wet": (0.085, 5.0)}
+COMPOUNDS = {"soft": (0.0, TYRE_LIFE_LAPS / 4.5), "medium": (0.026, TYRE_LIFE_LAPS / 8.5),
+             "hard": (0.055, TYRE_LIFE_LAPS / 23.0), "inter": (0.055, 3.0), "wet": (0.085, 5.0)}
 # (inters and wets are slower than any slick on a dry track: 0.03 / 0.06 until Dec 29)
 CARROT_WEAR = 1.1             # a carrot-stop venue's wear (see wear_map): about one stop in 20 laps
 TYRE_GUESS = (0.92, 1.08)      # each pit wall's read of how long each compound lasts, x the truth
@@ -1716,7 +1725,7 @@ class Race:
 
     def _stop_cost(self) -> float:
         return (self.track.pit_lane or {}).get("loss_s", PIT_LOSS_S) + sum(TYRE_STOP_S) / 2 + STUCK_P * sum(STUCK_S) / 2 \
-            + COLD_PLAN_S
+            + COLD_PLAN_S + TRAFFIC_S.get(self.track.id, TRAFFIC_ELSE_S)
 
     def _rain_hold(self, c: CarState) -> bool:
         """With rain forecast close, does this car's pit wall put off its dry stop (for at most
