@@ -93,7 +93,7 @@ screen stays blank.
 ### 3. Get Grand Pi
 
 ```sh
-git clone https://github.com/AppStreetHQ/GrandPi.git ~/GrandPi
+git clone https://github.com/AppStreetHQ/Grand-Pi.git ~/GrandPi
 cd ~/GrandPi
 python3 -m venv .venv
 .venv/bin/pip install pygame-ce numpy segno
