@@ -82,6 +82,8 @@ class Track:
     # chance of a shower in a race, from weather.json beside track.json (a file of its own, so the
     # caches and shipped pictures keyed on track.json stay good); no file = always dry
     rain: float = 0.0
+    # the racing line, from line.json beside track.json (tools/racing_lines.py writes it)
+    line: dict = field(default_factory=dict, repr=False)
     # derived
     xs: list[float] = field(default_factory=list, repr=False)
     ys: list[float] = field(default_factory=list, repr=False)
@@ -129,6 +131,9 @@ class Track:
         weather = path.parent / "weather.json"
         if weather.exists():
             t.rain = float(json.loads(weather.read_text()).get("rain", 0.0))
+        line = path.parent / "line.json"
+        if line.exists():
+            t.line = json.loads(line.read_text())
         t.digest = hashlib.sha1(raw).hexdigest()[:16]
         t._build()
         return t

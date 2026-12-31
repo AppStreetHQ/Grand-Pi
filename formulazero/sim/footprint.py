@@ -52,7 +52,7 @@ class Footprint:
         self.track, self.line = track, line
         self.ppm, self.half_w = r["px_per_m"], r.get("track_width_px", 14) / 2
         self.stations, self.bend, self.length_m, self._per_metre = cached(
-            "footprint", (track.id, track.digest, track.n), self._solve,
+            "footprint", (track.id, track.digest, track.n, track.line), self._solve,
             (__name__, "formulazero.sim.line", "formulazero.sim.track"))
 
         # looked up for every pair of cars close on the road, every tick: one value per metre, for

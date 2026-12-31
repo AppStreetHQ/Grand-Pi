@@ -7,9 +7,14 @@ as a lateral offset in track half-widths (+ = right, as the renderer uses) for e
 
 Only the drawn position uses it: the sim's lap-distance model already assumes cars take a good
 line. Cars leave it to overtake, defend or avoid trouble, and drift back onto it after.
+
+Each circuit ships with its line, tracks/<id>/line.json: the quickest way round, worked out by
+tools/racing_lines.py. The minimum-curvature line here is where that starts from, and stands in for a
+circuit that hasn't one yet.
 """
 from __future__ import annotations
 
+import hashlib
 import math
 
 from .track import Track
@@ -37,11 +42,25 @@ def half_width_m(track: Track) -> float:
 
 def racing_line(track: Track) -> list[float]:
     from ..cache import cached
-    return cached("line", (track.id, track.digest, track.n), lambda: _solve(track),
+    return cached("line", (track.id, track.digest, track.n, track.line), lambda: _quickest(track) or simple_line(track),
                   (__name__, "formulazero.sim.track"))
 
 
-def _solve(track: Track) -> list[float]:
+def geometry_key(track: Track) -> str:
+    """Changes when the road's shape does: a line worked out for another shape isn't used."""
+    road = [round(v, 2) for v in (track.length, half_width_m(track), *(c for p in track.control_points for c in p))]
+    return hashlib.sha1(repr(road).encode()).hexdigest()[:12]
+
+
+def _quickest(track: Track) -> list[float] | None:
+    """The line shipped with the circuit, for every metre; None if there isn't one for this shape."""
+    if not track.line or track.line.get("shape") != geometry_key(track):
+        return None
+    nodes, n, hw = track.line["line"], track.n, half_width_m(track)
+    return _finish(track, [_sample(nodes, i / n) * hw for i in range(n)])
+
+
+def simple_line(track: Track) -> list[float]:
     """Coarse to fine: a coarse grid settles the overall shape fast, finer ones add the detail."""
     n = track.n
     hw = half_width_m(track)
@@ -98,6 +117,13 @@ def _solve(track: Track) -> list[float]:
     line = [_sample(prev, i / n) for i in range(n)]
     for _ in range(2):          # round off the corners of the piecewise-linear fit
         line = _smooth(line, 8)
+    return _finish(track, line)
+
+
+def _finish(track: Track, line: list[float]) -> list[float]:
+    """A line in metres across, made to flow on the map, in half-widths."""
+    hw = half_width_m(track)
+    lim = LIMIT * hw
     for _ in range(FLOW_TIMES):
         line = _flow(track, line, lim, max(2, round(FLOW * hw)))
     return [v / hw for v in line]

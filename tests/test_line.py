@@ -1,7 +1,7 @@
 import math
 import unittest
 
-from formulazero.sim.line import LIMIT, half_width_m, racing_line
+from formulazero.sim.line import LIMIT, geometry_key, half_width_m, racing_line, simple_line
 from formulazero.sim.track import list_tracks, load_track
 
 
@@ -20,6 +20,17 @@ class RacingLineTests(unittest.TestCase):
         i = max(range(t.n), key=lambda i: abs(t.curvature[i]))     # tightest point
         # + lateral is to the right of travel; a right-hand bend (curvature > 0) has its inside there
         self.assertGreater(line[i] * t.curvature[i], 0)
+
+    def test_every_circuit_ships_a_line_for_its_shape(self):
+        """If this fails after changing a circuit, run tools/racing_lines.py for it."""
+        for tid in list_tracks():
+            t = load_track(tid)
+            self.assertEqual(t.line.get("shape"), geometry_key(t), tid)
+
+    def test_a_circuit_without_one_still_gets_a_line(self):
+        t = load_track("oval")
+        t.line = {}
+        self.assertEqual(racing_line(t), simple_line(t))
 
     def test_no_jinks_on_the_map(self):
         """Seen from above, the line never flicks one way and back again within a few car lengths."""

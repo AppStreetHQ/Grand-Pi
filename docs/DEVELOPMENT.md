@@ -111,6 +111,7 @@ formulazero/cli.py           headless harness
 data/library/                teams.json, drivers.json (fictional)
 data/seasons/                season line-ups and calendars
 tracks/<id>/track.json       one folder per venue (art layers to follow)
+tracks/<id>/line.json        its racing line (tools/racing_lines.py: run it after changing a circuit's shape)
 ```
 
 ## Sim model in brief
