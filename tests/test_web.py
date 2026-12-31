@@ -35,6 +35,19 @@ def test_snapshot_rows_and_sectors():
     json.dumps(s)
 
 
+def test_venue_list_is_kept_on_disk(tmp_path, monkeypatch):
+    from grandpi import cache
+    from grandpi.web import server
+    monkeypatch.setattr(cache, "ROOT", tmp_path)
+    monkeypatch.setattr(cache, "_mem", {})
+    monkeypatch.setattr(server, "_track_cache", {})
+    first = server.track_list()
+    monkeypatch.setattr(cache, "_mem", {})              # as after a restart: nothing is measured again
+    monkeypatch.setattr(server, "_track_cache", {})
+    monkeypatch.setattr(server, "load_track", lambda tid: 1 / 0)
+    assert server.track_list() == first and len(first) >= 10
+
+
 def test_pages_and_api(tmp_path, monkeypatch):
     monkeypatch.setenv("GP_DATA", str(tmp_path))
     hub = Hub()

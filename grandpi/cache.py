@@ -36,8 +36,9 @@ def cached(kind: str, key: Any, compute: Callable[[], Any], modules: tuple[str, 
     for m in modules:
         h.update(_source(m))
     name = f"{kind}/{h.hexdigest()[:20]}"
-    if name in _mem:
-        value = _mem[name] = _mem.pop(name)
+    value = _mem.pop(name, _mem)      # one step each, as the display and web threads both come here
+    if value is not _mem:
+        _mem[name] = value
         return value
     path = ROOT / f"{name}.pkl"
     try:
@@ -53,5 +54,5 @@ def cached(kind: str, key: Any, compute: Callable[[], Any], modules: tuple[str, 
             pass
     _mem[name] = value
     while len(_mem) > KEEP:
-        _mem.pop(next(iter(_mem)), None)
+        _mem.pop(list(_mem)[0], None)
     return value

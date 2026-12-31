@@ -51,7 +51,7 @@
           <th class="r" id="gaphead">Gap</th><th class="r hide-s">Last</th><th class="r">Best</th>
           <th class="c">Sectors</th><th class="r">Pits</th><th class="r hide-s">Laps</th>
         </tr></thead>
-        <tbody id="rows"><tr><td colspan="9" class="empty">No race running. <a href="/race">Start one</a>.</td></tr></tbody>
+        <tbody id="rows"><tr><td colspan="9" class="empty"><i class="spin"></i> Loading…</td></tr></tbody>
       </table>
     </div>
     <div>
@@ -89,10 +89,11 @@ function render(s) {
     document.getElementById("stand").hidden = document.getElementById("flbox").hidden = document.getElementById("about").hidden = true;
     document.getElementById("againsame").hidden = document.getElementById("againnew").hidden = true;
     document.getElementById("racebox").hidden = false;
-    document.getElementById("rows").innerHTML = '<tr><td colspan="10" class="empty">The cars are on their way to the grid…</td></tr>';
+    document.getElementById("rows").innerHTML = '<tr><td colspan="10" class="empty"><i class="spin"></i> The cars are on their way to the grid…</td></tr>';
     document.getElementById("events").innerHTML = document.getElementById("flag").innerHTML = "";
     document.getElementById("lap").textContent = "-"; document.getElementById("clock").textContent = "";
   }
+  else if (!s.rows) document.getElementById("rows").innerHTML = '<tr><td colspan="10" class="empty">No race running. <a href="/race">Start one</a>.</td></tr>';
   if (!s.rows) return;
   const mode = s.mode || {};
   const again = s.phase === "finished" && mode.kind !== "season";

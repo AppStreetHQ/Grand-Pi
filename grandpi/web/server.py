@@ -16,6 +16,7 @@ GET /api/wifi, /api/wifi/scan; POST /api/wifi {ssid, password, hidden, connect},
 from __future__ import annotations
 
 import errno
+import hashlib
 import ipaddress
 import json
 import mimetypes
@@ -27,6 +28,7 @@ import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from ..cache import cached
 from ..sim.track import list_tracks, load_track, tracks_dir, watched_laps
 from . import setup, wifi
 from .hub import Hub
@@ -158,6 +160,12 @@ class _Answers:
 _answers = _Answers()
 
 
+def _venue_card(tid: str) -> dict:
+    t = load_track(tid)
+    return dict(id=t.id, name=t.name, length_km=round(t.length / 1000, 3), default_laps=t.default_laps,
+                laps=watched_laps(t), direction=t.direction, corners=len(t.corners()))
+
+
 def track_list() -> list[dict]:
     """Every venue; special = not on the season calendar (one-off events such as North Pole GP)."""
     from ..sim.championship import season_path
@@ -169,10 +177,10 @@ def track_list() -> list[dict]:
     out = []
     for tid in list_tracks():
         if tid not in _track_cache:
-            t = load_track(tid)
-            _track_cache[tid] = dict(id=t.id, name=t.name, length_km=round(t.length / 1000, 3),
-                                     default_laps=t.default_laps, laps=watched_laps(t), direction=t.direction,
-                                     corners=len(t.corners()) if hasattr(t, "corners") else None)
+            # measuring all the circuits takes the Pi many seconds, so what the page needs is kept on disk
+            raw = (tracks_dir() / tid / "track.json").read_bytes()
+            _track_cache[tid] = cached("venue-cards", hashlib.sha1(raw).hexdigest(), lambda: _venue_card(tid),
+                                       ("grandpi.sim.track", __name__))
         out.append(dict(_track_cache[tid], special=tid not in calendar))
     return out
 
