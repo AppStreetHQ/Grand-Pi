@@ -38,8 +38,6 @@ WIDTH = 0.93          # of the road's half-width it may use
 FOLD = 0.07           # inside a very tight bend: at least this share of the centreline's length
 STEER = 0.006         # what turning the wheel quickly costs
 EASE = 0.001          # ...and going suddenly from power to brakes
-# Lap metres where the line stays as it was before Dec 31 2026: Fulmine T1-T3 (Nige loves it)
-KEEP = {"park": [(900, 2480)]}
 
 
 def solve(track) -> tuple[list[float], float]:
@@ -81,10 +79,6 @@ def solve(track) -> tuple[list[float], float]:
     o.subject_to(o.bounded(-BRAKE / 10, a_, PULL / 10))
     cost = (ca.sum1(dt) + STEER * ca.sum1(((nxt(k_) - k_) / dt) ** 2 * dt)
             + EASE * ca.sum1(((nxt(a_) - a_) / dt) ** 2 * dt) + 1e-3 * ca.sumsqr(q) / m)
-    for s0, s1 in KEEP.get(track.id, ()):
-        for j in range(m):
-            if s0 <= j * h <= s1:
-                cost += 0.5 * (q[j] - start[j]) ** 2
     o.minimize(cost)
     o.set_initial(q, start * 0.9)
     o.set_initial(k_, np.convolve(np.tile(bend, 3), np.ones(9) / 9, "same")[m:2 * m] * 100)
