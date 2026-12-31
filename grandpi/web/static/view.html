@@ -31,6 +31,7 @@ main.wide { max-width: 1500px; }
 #thead { display: flex; align-items: baseline; justify-content: space-between; padding: 4px 6px 6px;
          border-bottom: 1px solid #2a2e48; margin-bottom: 4px; }
 #tround { color: #9696be; font-weight: 700; letter-spacing: .04em; }
+#stage.setup #tower { display: none; }      /* no cars yet: the "Qualifying under way" card gets the middle */
 #stage:fullscreen #tower { align-self: stretch; overflow: auto; }
 #tower .secs i { width: 11px; height: 6px; }
 #ticker { position: absolute; left: 1.2%; bottom: 1.6%; max-width: 96%; background: #0e0e1c; border: 1px solid #3cdcff;
@@ -110,6 +111,7 @@ function onFrame(f) {
   document.getElementById("stand").hidden = !standing;
   document.getElementById("stage").hidden = standing;
   if (standing) { frames = []; return; }
+  document.getElementById("stage").classList.toggle("setup", !!f.building);
   if (f.building) {
     msg.textContent = f.building + "…"; msg.classList.add("now"); msg.hidden = false; frames = [];
     ctx.clearRect(0, 0, cv.width, cv.height);          // not the last race's circuit under the new one's name

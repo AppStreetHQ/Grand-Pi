@@ -1077,13 +1077,14 @@ def _scale_for(size: tuple[int, int]) -> float:
 
 def _setting_up_card(renderer, size: tuple[int, int], track_id: str, grid: str) -> None:
     """On the TV while a race is set up: that holds the display for several seconds on a Pi, and it
-    used to freeze on whatever came before. Sits where the "waiting for the start" box will be."""
+    used to freeze on whatever came before. In the middle of the whole screen: there's no tower yet."""
     doing, name = setting_up(track_id, grid)
     k = _scale_for(size)
     surf = pygame.Surface((round(W * k), round(H * k)))
     surf.fill((10, 11, 24))
     c = Canvas(surf, k)
-    x, y, w, h = TRACK_W // 2 - 110, 96, 220, 52
+    w, h = 220, 52
+    x, y = (W - w) / 2, (H - h) / 2
     c.rect((22, 24, 44), (x, y, w, h), radius=4)
     c.rect((255, 210, 60), (x, y, w, 3))
     for style, text, col, dy in (("big", name.upper(), (240, 240, 250), 9), ("code", doing.upper(), (255, 210, 60), 31)):
