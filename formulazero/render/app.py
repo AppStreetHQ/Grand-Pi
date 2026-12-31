@@ -239,6 +239,7 @@ class Display:
         self.phase_t = 0.0          # real seconds spent in pre-race
         self._sync_clock()
         self.finished_at = None
+        self.rolled_s = 0.0         # time run on since the race ended, for the last cars home (_since_flag)
         self.parked: dict[int, tuple[float, float, float]] = {}
         self.heading: dict[int, float] = {}      # smoothed drawn heading per car
         self.edges: dict = {}                    # how far across each car may be drawn (pose)
@@ -396,6 +397,7 @@ class Display:
                 self.phase_t += min(real_dt, FRAME_MAX_S)      # (setting a race up isn't time on the grid)
             return
         if race.finished:
+            self.rolled_s += min(real_dt, FRAME_MAX_S) * self.speed
             if self.finished_at is None:
                 self.finished_at = time.monotonic()
             if self.champ is not None and not self.recorded:
@@ -469,6 +471,11 @@ class Display:
                 out.add(frozenset(e.cars[:2]))
         return out
 
+    def _since_flag(self, c) -> float:
+        """Seconds since a car took the flag. The race clock stops as the last car finishes, so the
+        time since then is added: otherwise the last few home stood on the road under the results."""
+        return self.race.t + self.rolled_s - (c.finish_time or 0)
+
     def _road_s(self, c) -> float:
         """How far round a car is for the picture: a finished car rolls on past the flag for the
         few seconds it's still shown, instead of stopping on the line for the next to land on.
@@ -476,13 +483,13 @@ class Display:
         between its last two steps, where the clock is, so it moves evenly from frame to frame."""
         ahead = self.ahead_s
         if c.status == "FIN":
-            return c.s + c.v * min(FIN_SHOW_S, max(0.0, self.race.t - ahead - (c.finish_time or 0)))
+            return c.s + c.v * min(FIN_SHOW_S, max(0.0, self._since_flag(c) - ahead))
         moved = c.s - self.was.get(c.number, c.s)
         return c.s - moved * ahead / self.race.dt if 0.0 < moved < STEP_MOST_M else c.s
 
     def _shown(self, race) -> list:
         """The cars out on the road in the picture."""
-        return [c for c in race.cars if (c.status == RUNNING or c.status == "FIN" and race.t - (c.finish_time or 0) < FIN_SHOW_S)
+        return [c for c in race.cars if (c.status == RUNNING or c.status == "FIN" and self._since_flag(c) < FIN_SHOW_S)
                 and not c.in_pit and c.started]
 
     def _calm(self, key, dev: float, dt: float, ease: float, free: bool = False) -> float:
@@ -794,7 +801,7 @@ class Display:
         s_sc = self._road_s(race.car(ctl.sc_leader)) + max(45.0, ctl.queue_m) if ctl.sc_leader is not None else None
         for below in ((True, False) if self.deck_tex else (False,)):
             for c in reversed(order):
-                if c.status != RUNNING and not (c.status == "FIN" and race.t - (c.finish_time or 0) < FIN_SHOW_S):
+                if c.status != RUNNING and not (c.status == "FIN" and self._since_flag(c) < FIN_SHOW_S):
                     continue
                 if c.in_pit:
                     self.heading.pop(c.number, None)   # rejoins facing the track, not swivelling round

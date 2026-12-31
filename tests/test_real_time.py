@@ -127,3 +127,21 @@ def test_numbers_from_digits_look_the_same(display):
             whole.blit(f.render("+1:23.456 -07.89", True, (200, 200, 220)), (0, round(30 - mid)))
             canvas.Canvas(built, k).text(style, "+1:23.456 -07.89", (200, 200, 220), (0, 0), mid=30 / k)
             assert pygame.image.tobytes(whole, "RGB") == pygame.image.tobytes(built, "RGB")
+
+
+def test_the_last_cars_home_leave_the_picture_too(display):
+    """The race clock stops as the last car takes the flag; the last few must still roll away and
+    go, not stand past the line under the results (Nige, Fulmine)."""
+    from formulazero.render.app import FIN_SHOW_S
+    d = display
+    d.new_race(5)
+    d.phase_t = 1e3
+    d.race.run()
+    d.advance(1 / 30)
+    assert d._shown(d.race)
+    at = [d._road_s(c) for c in d._shown(d.race)]
+    d.advance(1 / 30)
+    assert all(b > a for a, b in zip(at, [d._road_s(c) for c in d._shown(d.race)]))
+    for _ in range(int(FIN_SHOW_S * 30) + 2):
+        d.advance(1 / 30)
+    assert not d._shown(d.race)
