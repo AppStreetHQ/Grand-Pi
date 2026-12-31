@@ -1952,6 +1952,13 @@ class Race:
                     if total < best[a][0]:
                         best[a] = (total, k)
         now, fit = best[0]
+        if W.raining(self.t) and fit in SLICKS:
+            # Never slicks while it is still coming down (Nige, Dec 31): a wall that misread the water or
+            # reckoned the shower was nearly over lost four places on average. The gamble starts once
+            # the rain has stopped. (A new nose in the rain comes with wets, too.)
+            if c.team_decides and not c.tyre_call:
+                c.next_compound = "wet"
+            return
         if self.control.neutralised:                     # the lane is cheap while the field crawls
             now += self._lane_m * (1.0 / PIT_V - 1.0 / (self._v_lap * SC_FIELD_PACE)) - (stop - sum(TYRE_STOP_S) / 2 - STUCK_P * sum(STUCK_S) / 2)
         later, tyre = math.inf, c.tyre                   # carrying on: stop after 1, 2, ... laps, or never

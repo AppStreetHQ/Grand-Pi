@@ -126,6 +126,24 @@ class WetRaceTests(unittest.TestCase):
         r.run(until=r.t + 5.0)
         self.assertEqual(last.stop_laps[-1:], [(lap, "wet")])
 
+    def test_no_slicks_while_it_is_still_raining(self):
+        """A shower about to end tempted some pit walls onto slicks in the rain (Nige)."""
+        r = field(weather=shower())
+        r.run(until=530.0)                          # 30 s of rain left, the track soaked
+        cars = [c for c in r.cars if c.status == "RUN" and c.compound == "wet" and not c.in_pit]
+        self.assertGreater(len(cars), 5)
+        r._dread = lambda wear: 0.0
+        w = r.weather
+        w.expect = lambda *a: 0.0                   # every wall is sure it will be dry at once
+        for c in cars:
+            c.pit_due = False
+            r._weather_call(c)
+            self.assertEqual((c.pit_due, c.next_compound), (False, "wet"))
+        w.stop = r.t                                # the rain stops: now they may gamble
+        for c in cars:
+            r._weather_call(c)
+        self.assertTrue(any(c.pit_due and c.next_compound in SLICKS for c in cars))
+
     def test_safety_car_pace_is_the_same_wet_or_dry(self):
         def pace(wet):
             r = field(weather=shower(100.0, 900.0) if wet else False)
