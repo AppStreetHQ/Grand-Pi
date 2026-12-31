@@ -15,7 +15,9 @@ from pathlib import Path
 from typing import Any, Callable
 
 ROOT = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "formulazero"
-_mem: dict[str, Any] = {}
+_mem: dict[str, Any] = {}      # the latest used last
+KEEP = 40                      # most results kept in memory: a race needs about 26 (a speed profile per
+                               # car, the line...). Venue after venue they added up to 5 MB each
 _src: dict[str, bytes] = {}
 
 
@@ -35,7 +37,8 @@ def cached(kind: str, key: Any, compute: Callable[[], Any], modules: tuple[str, 
         h.update(_source(m))
     name = f"{kind}/{h.hexdigest()[:20]}"
     if name in _mem:
-        return _mem[name]
+        value = _mem[name] = _mem.pop(name)
+        return value
     path = ROOT / f"{name}.pkl"
     try:
         value = pickle.loads(path.read_bytes())
@@ -49,4 +52,6 @@ def cached(kind: str, key: Any, compute: Callable[[], Any], modules: tuple[str, 
         except OSError:
             pass
     _mem[name] = value
+    while len(_mem) > KEEP:
+        _mem.pop(next(iter(_mem)), None)
     return value

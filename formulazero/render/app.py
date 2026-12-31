@@ -15,6 +15,8 @@ if a --seed was given; not in season mode), N next screen (season mode), F fulls
 """
 from __future__ import annotations
 
+import ctypes
+import gc
 import hashlib
 import math
 import os
@@ -128,6 +130,16 @@ def _car_surface(body: str, accent: str, helmet: str, scale: float, kind: str = 
         return surf
 
 
+def _tidy_memory() -> None:
+    """Let go of the race before, now rather than whenever, and hand the memory back to the system
+    (the C library keeps it otherwise, in pieces: the display grew race by race on the Pi)."""
+    gc.collect()
+    try:
+        ctypes.CDLL(None).malloc_trim(0)
+    except (AttributeError, OSError, TypeError):
+        pass                                   # (not Linux)
+
+
 class Display:
     _view_n = 0
     want_view = False      # set by the loop when the web race view is due a frame
@@ -196,6 +208,7 @@ class Display:
             self.view_assets.rain = rain.web_config(snow=True)
         self.layers: dict = {}       # hi-res HUD pieces: name -> [key, texture, world rect]
         self.hud_at = -1.0
+        _tidy_memory()
 
     def rebuild_for_boosts(self):
         """Round 1 of a season: pit walls may have picked their boosts while the grid was held,

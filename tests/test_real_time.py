@@ -96,3 +96,34 @@ def test_tower_drawn_in_parts_is_the_same_picture(display):
     d.hud.tower(Canvas(whole, 1.0, x, y))
     n = sum(1 for _ in d.hud.tower_parts(Canvas(parts, 1.0, x, y)))
     assert n >= 4 and pygame.image.tobytes(whole, "RGB") == pygame.image.tobytes(parts, "RGB")
+
+
+def test_kept_pictures_and_results_stay_small(display, monkeypatch, tmp_path):
+    """Hours of racing mustn't fill the Pi's memory: what's kept to save work has a limit."""
+    import pygame
+    from formulazero import cache
+    from formulazero.render import canvas
+    c = canvas.Canvas(pygame.Surface((400, 80)), 4.0)
+    for i in range(3000):
+        c.text("mono", f"+{i / 7:.3f}", (200, 200, 220), (5, 0))
+        c.text("small", f"LAP {i}", (200, 200, 220), (5, 0))
+    kept = sum(s.get_width() * s.get_height() * 4 for s in canvas._glyphs.values())
+    assert kept == canvas._glyph_bytes <= canvas.KEEP_BYTES
+    monkeypatch.setattr(cache, "ROOT", tmp_path)
+    monkeypatch.setattr(cache, "_mem", {})
+    for i in range(cache.KEEP * 2):
+        assert cache.cached("test", i, lambda: i * 10) == i * 10
+        assert cache.cached("test", 0, lambda: None) == 0        # in use all along: stays
+    assert len(cache._mem) == cache.KEEP
+
+
+def test_numbers_from_digits_look_the_same(display):
+    import pygame
+    from formulazero.render import canvas
+    for k in (1.0, 2.0, 2.667, 4.0):
+        for style in ("mono", "monob"):
+            f, mid, _ = canvas.font(style, k)
+            whole, built = (pygame.Surface((300, 60)) for _ in range(2))
+            whole.blit(f.render("+1:23.456 -07.89", True, (200, 200, 220)), (0, round(30 - mid)))
+            canvas.Canvas(built, k).text(style, "+1:23.456 -07.89", (200, 200, 220), (0, 0), mid=30 / k)
+            assert pygame.image.tobytes(whole, "RGB") == pygame.image.tobytes(built, "RGB")

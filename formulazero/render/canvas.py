@@ -25,13 +25,18 @@ STYLES = {
 }
 
 _fonts: dict = {}
-_glyphs: dict = {}
+_glyphs: dict = {}           # words already drawn, the latest used last
+_glyph_bytes = 0
+KEEP_BYTES = 6_000_000       # most memory they may take. Times and gaps used to be kept too, each new
+                             # one a picture of its own: 40-60 MB within a race, a lot on a Pi Zero
 
 
 def reset() -> None:
     """Forget loaded fonts (they die with pygame.quit(); a fresh display loads them again)."""
+    global _glyph_bytes
     _fonts.clear()
     _glyphs.clear()
+    _glyph_bytes = 0
 
 
 def font(style: str, k: float):
@@ -81,11 +86,10 @@ class Canvas:
         return (f.size(s)[0] + track * max(0, len(s) - 1)) / self.k
 
     def _img(self, style, s, colour):
+        global _glyph_bytes
         key = (style, round(self.k, 3), s, colour)
-        img = _glyphs.get(key)
+        img = _glyphs.pop(key, None)
         if img is None:
-            if len(_glyphs) > 4000:
-                _glyphs.clear()
             f, _, track = font(style, self.k)
             if track and len(s) > 1:
                 parts = [f.render(ch, True, colour) for ch in s]
@@ -97,7 +101,11 @@ class Canvas:
                     x += p.get_width() + round(track)
             else:
                 img = f.render(s, True, colour)
-            _glyphs[key] = img
+            _glyph_bytes += img.get_width() * img.get_height() * 4
+            while _glyph_bytes > KEEP_BYTES and _glyphs:           # let the longest unused go
+                old = _glyphs.pop(next(iter(_glyphs)))
+                _glyph_bytes -= old.get_width() * old.get_height() * 4
+        _glyphs[key] = img
         return img
 
     def text(self, style: str, s: str, colour, pos, right: bool = False, mid: float | None = None) -> float:
@@ -106,12 +114,18 @@ class Canvas:
         if not s:
             return 0.0
         f, f_mid, _ = font(style, self.k)
-        img = self._img(style, s, colour)
+        # numbers (monospaced) are put together from their digits, which is the same picture:
+        # a gap or a lap time is hardly ever seen twice, so there's no point keeping it
+        parts = [self._img(style, ch, colour) for ch in (s if style in ("mono", "monob") else (s,))]
+        width = sum([img.get_width() for img in parts])
         x, y = pos
         if mid is None:
             mid = y + (11.0 if style == "big" else 5.5)
         px, py = self._p(x, mid)
         if right:
-            px -= img.get_width()
-        self.surf.blit(img, (round(px), round(py - f_mid)))
-        return img.get_width() / self.k
+            px -= width
+        x, y = round(px), round(py - f_mid)
+        for img in parts:
+            self.surf.blit(img, (x, y))
+            x += img.get_width()
+        return width / self.k
