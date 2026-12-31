@@ -705,9 +705,8 @@ class Display:
             across = self.dev_rate_drawn.get(key, 0.0) + self.room_v.get(key, 0.0)
             slope = across / max(v, 8.0)            # half-widths per metre, but never crabbing
             slope = max(-self.max_slope, min(self.max_slope, slope))   # more than ~20 degrees
-            # heading: the centreline's direction turned by the move across the track, measured
-            # against the centreline (not the car's own lane, which on the inside of a tight
-            # bend is very short and swings wildly: cars spun in place at Fulmine T8)
+            # heading: the way from where it was a moment ago to where it's going, as drawn on the
+            # map, so the nose always follows the car's own path round a tight bend
             room = self.room.get(key, 0.0)
             back = self.back.get(key, 0.0) / self.proj.ppm   # dropped back to clear the car ahead (m)
             # a car dropped back to clear the one ahead is drawn on the racing line where it's
@@ -723,8 +722,9 @@ class Display:
             self.edges[key] = e
             lat, la, lb = (max(-e, min(e, q + room)) for q in (lat, la, lb))
             x, y, hd_c = self.proj.at(s2, lat)
-            along = ((sb - sa) % self.track.length) * self.proj.ppm
-            want = hd_c + math.atan2((lb - la) * self.proj.half_w, max(along, 1e-6))
+            xa, ya, _ = self.proj.at(sa, la)
+            xb, yb, _ = self.proj.at(sb, lb)
+            want = math.atan2(yb - ya, xb - xa)
             prev = self.heading.get(key)
             if prev is None or ease >= 1.0:
                 hd = want

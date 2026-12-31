@@ -21,6 +21,8 @@ SWEEP_STRAIGHT_M = 60.0   # ...unless a real straight lies between them: then ea
                           # the line arcs out between them (Nige: Moneyco T3-T4 drifted to the kerb)
 PIN_FROM_M = 30     # apexes are pinned from this grid step down (coarser grids can't place them)
 PIN_MIN_DEG = 30.0   # a bend turning less than this is a fast kink: no apex pin, the line just flows through it
+FLOW = 0.36       # the finished path is smoothed over about this much either way along it (half-widths)
+FLOW_TIMES = 3     # ...this many times: trimming the result to LIMIT leaves a smaller kink each time
 LIMIT = 0.95      # how far across (in half-widths) the line may go: to the kerb at an apex
 
 
@@ -93,10 +95,74 @@ def _solve(track: Track) -> list[float]:
             for j, side in pins:
                 w[j] = side * lim
         prev = w
-    line = [_sample(prev, i / n) / hw for i in range(n)]
-    for _ in range(2):          # round off the corners of the piecewise-linear fit: the drawn
-        line = _smooth(line, 8)  # heading follows the line's slope, so it must change smoothly
-    return line
+    line = [_sample(prev, i / n) for i in range(n)]
+    for _ in range(2):          # round off the corners of the piecewise-linear fit
+        line = _smooth(line, 8)
+    for _ in range(FLOW_TIMES):
+        line = _flow(track, line, lim, max(2, round(FLOW * hw)))
+    return [v / hw for v in line]
+
+
+def _flow(track: Track, line: list[float], lim: float, w: int) -> list[float]:
+    """Take the kinks out of the line as it's seen from above. Beside the inside kerb of a tight
+    bend a metre of centreline is only centimetres of line, so an offset that changes smoothly along
+    the lap can still be a path that jinks left and right at the apex (Nige: cars wobble around in the
+    tighter corners). So the path itself is smoothed, by its own length, and turned back into
+    offsets. Arcs and apexes stay where they were: only bends shorter than about a car go."""
+    n = track.n
+    nx = [-math.sin(h) for h in track.heading]
+    ny = [math.cos(h) for h in track.heading]
+    px = [track.xs[i] + nx[i] * line[i] for i in range(n)]
+    py = [track.ys[i] + ny[i] * line[i] for i in range(n)]
+    # points evenly spaced along the path
+    cum = [0.0]
+    for i in range(n):
+        j = (i + 1) % n
+        cum.append(cum[-1] + math.hypot(px[j] - px[i], py[j] - py[i]))
+    m = round(cum[-1])
+    qx, qy, i = [], [], 0
+    for k in range(m):
+        d = k / m * cum[-1]
+        while cum[i + 1] < d:
+            i += 1
+        f = (d - cum[i]) / ((cum[i + 1] - cum[i]) or 1.0)
+        j = (i + 1) % n
+        qx.append(px[i] + (px[j] - px[i]) * f)
+        qy.append(py[i] + (py[j] - py[i]) * f)
+    qx, qy = _even(qx, w), _even(qy, w)
+    # back to an offset per lap sample: where the path crosses the road there
+    out, k = [], -4 * w
+    for i in range(n):
+        tx, ty = ny[i], -nx[i]                   # the way the road points
+        x0, y0 = track.xs[i], track.ys[i]
+
+        def past(k):
+            return (qx[k % m] - x0) * tx + (qy[k % m] - y0) * ty
+        while past(k + 1) < 0.0:
+            k += 1
+        while past(k) > 0.0:
+            k -= 1
+        a, b = past(k), past(k + 1)
+        f = a / (a - b) if b > a else 0.0
+        x = qx[k % m] + (qx[(k + 1) % m] - qx[k % m]) * f
+        y = qy[k % m] + (qy[(k + 1) % m] - qy[k % m]) * f
+        out.append(max(-lim, min(lim, (x - x0) * nx[i] + (y - y0) * ny[i])))
+    return out
+
+
+def _even(v: list[float], w: int) -> list[float]:
+    """Smooth a closed path's coordinate over about w points. What the averaging takes off is put
+    back twice over, so long curves keep their place and only the short wiggles go."""
+    def soft(u):
+        for _ in range(3):
+            u = _smooth(u, w)
+        return u
+    out, left = [0.0] * len(v), v
+    for _ in range(3):
+        s = soft(left)
+        out = [a + b for a, b in zip(out, s)]
+        left = [a - b for a, b in zip(left, s)]
+    return out
 
 
 def _straight_between(track: Track, i0: int, i1: int) -> float:
