@@ -168,7 +168,10 @@ class WetRaceTests(unittest.TestCase):
         r.car(1).wing = 0.6                         # a broken wing: not called in either
         r.run(until=300)
         self.assertFalse(r.car(1).stop_laps)
-        self.assertTrue(r.car(2).stop_laps)
+        # (called in, whether or not it gets there: on slicks in the wet it may crash on the way)
+        called = [e.cars[0] for e in r.events if e.kind == "box" and e.t > 200]
+        self.assertIn(2, called)
+        self.assertNotIn(1, called)
         r.set_strategy(1, tyre="wet", pit_now=True)
         r.run(until=420)
         self.assertEqual(r.car(1).stop_laps[0][1], "wet")
