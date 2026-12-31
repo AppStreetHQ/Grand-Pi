@@ -9,8 +9,9 @@ weighs the incidents of the last few seconds and may neutralise the race:
   VSC      everyone drives to the same reduced delta: gaps are frozen, no overtaking anywhere
   SC       the Safety Car picks up the leader; the field queues behind it, closing up the gaps.
            After a lap, lapped cars are waved past to unlap themselves and rejoin the back of the
-           queue; the Safety Car comes in the lap after they've all caught up, and the race
-           restarts at the line
+           queue; the Safety Car comes in the lap after they've all caught up: it leaves the
+           road at the pit entry, the leader brings the field round, and the race restarts as
+           the leader's nose reaches the line
 
 Who gets past a stricken car is still decided on track: passing a car that has gone off, spun or
 stopped is allowed. Race control decisions use their own random stream so the cars' streams
@@ -21,6 +22,8 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
+
+from .footprint import CAR_HALF
 
 if TYPE_CHECKING:
     from .race import CarState, Race
@@ -35,7 +38,10 @@ VSC_SPEED = 0.62           # VSC delta as a fraction of the car's normal speed
 SC_SPEED = 0.55            # leader behind the Safety Car
 SC_CATCH = 0.75            # the rest closing up to the queue
 UNLAP_SPEED = 0.90         # lapped cars waved past the queue
-SC_CHASE = 0.90            # cars well adrift of the queue hurry to catch it
+SC_CHASE = 0.95            # cars adrift of the queue hurry to join its tail
+SC_CHASE_WET = 0.85        # ...on a soaked track, about what wets can do there flat out
+ADRIFT = 2.0               # a hole in the queue: this many queue spacings to the car ahead on the road
+SC_AHEAD_M = 45.0          # the Safety Car runs at least this far ahead of the first car behind it
 QUEUE_M = 18.0             # least spacing in the Safety Car queue (m)
 QUEUE_PX = 14.0            # ...but at least this much on the map (world px), so cars don't overlap
 UNLAP_GAP_M = 20.0         # an unlapping car is done when it is this close behind the queue
@@ -120,6 +126,9 @@ class RaceControl:
         self._late_call = False
         ppm = (tr.render or {}).get("px_per_m")
         self.queue_m = max(QUEUE_M, QUEUE_PX / ppm) if ppm else QUEUE_M
+        self.nose_m = CAR_HALF[0] / ppm if ppm else 0.0     # from a drawn car's middle (its s) to its nose
+        self.restart_s = 0.0       # the line the race restarts at, once the Safety Car is coming in
+        self.sc_in = False         # it has: off the road at the pit entry, the leader sets the pace
         self.rng = random.Random(race.seed * 7 + 12345)
         self._recent: list[tuple[float, float]] = []    # (time, severity)
         self.history: list[tuple[float, str]] = []      # (time, mode) changes, for stats
@@ -141,6 +150,24 @@ class RaceControl:
             return ["Y"] * len(self.sectors)
         return ["Y" if self.yellow(k) else "G" for k in range(len(self.sectors))]
 
+    def sc_s(self, lead_s: float | None = None) -> float | None:
+        """Where the Safety Car is on the road, or None: not out, or already in the pits. lead_s is
+        where the first car behind it is, if not where the sim has it (a frame between two steps)."""
+        if self.sc_leader is None or self.sc_in:
+            return None
+        return (self.race.car(self.sc_leader).s if lead_s is None else lead_s) + max(SC_AHEAD_M, self.queue_m)
+
+    def _adrift(self, lead: "CarState") -> set[int]:
+        """The cars that have yet to join the queue: everyone from the first hole in it back. It's
+        judged on the road, from the car behind the Safety Car, so a lapped car counts where it is."""
+        L = self.race.track.length
+        road = sorted(((lead.s - c.s) % L, c.number) for c in self.race.cars
+                      if c.status == "RUN" and not c.in_pit and c.number not in self.unlapping)
+        for k in range(1, len(road)):
+            if road[k][0] - road[k - 1][0] > ADRIFT * self.queue_m:
+                return {n for _, n in road[k:]}
+        return set()
+
     def can_overtake(self, c: "CarState", a: "CarState") -> bool:
         if self.neutralised:
             return False
@@ -151,11 +178,11 @@ class RaceControl:
         if self.mode in (VSC, VSC_ENDING):
             return VSC_SPEED
         if self.mode in (SC, SC_IN):
-            if c.number in self.unlapping:
-                return UNLAP_SPEED
             if c.number == self.sc_leader:
                 return SC_SPEED
-            return SC_CHASE if c.number in self._chasing else SC_CATCH
+            if c.number in self._chasing:
+                return SC_CHASE + (SC_CHASE_WET - SC_CHASE) * self.race.wet
+            return UNLAP_SPEED if c.number in self.unlapping else SC_CATCH
         return YELLOW_LIFT if self.race.t < self.yellow_until[self._smap[i]] else 1.0
 
     # ---------------------------------------------------------------- events
@@ -201,8 +228,20 @@ class RaceControl:
         self._unlap_called = False
         self._waits = 0
         self._late_call = False
+        self.sc_in = False
         self._cancel_moves()
         self.race.emit("sc", "SAFETY CAR DEPLOYED")
+
+    def _in_this_lap(self) -> None:
+        """The Safety Car comes in at the end of the lap the leader is on (or just starting)."""
+        L = self.race.track.length
+        self.restart_s = (int(self.race.order()[0].s // L) + 1) * L
+        self._set(SC_IN, 0.0)
+        self.race.emit("sc", "SAFETY CAR IN THIS LAP")
+
+    def _restart(self) -> None:
+        self._set(GREEN, 0.0)
+        self.race.emit("green", "GREEN FLAG: RESTART!")
 
     def _set(self, mode: str, until: float) -> None:
         self.mode, self.mode_until = mode, until
@@ -232,17 +271,7 @@ class RaceControl:
             lead = next((c for c in race.order() if c.status == "RUN" and not c.in_pit), None)
             self.sc_leader = lead.number if lead else None
             if lead:
-                q = [c for c in race.order() if c.status == "RUN" and not c.in_pit]
-                L = race.track.length
-                # still catching up: a big hole to the car ahead, judged car by car, not by slot
-                # down the whole queue (a long queue concertinas and never looked formed up).
-                # Gaps in time, not metres: in metres they stretch on the straights and close
-                # in the slow bends, so they are compared with the queue's typical time gap.
-                tg = [(c, (a.s - c.s) / max(c.v, 10.0)) for a, c in zip(q, q[1:])]
-                typical = sorted(g for _, g in tg)[len(tg) // 2] if tg else 0.0
-                limit = max(2.0 * typical, typical + 2.0)
-                self._chasing = {c.number for c, g in tg
-                                 if g > limit and (lead.s - c.s < L or c.number in self.unlapping)}
+                self._chasing = self._adrift(lead)
             if self.unlapping and lead:
                 L = race.track.length
                 lead_lap = [c.s for c in race.cars if c.status == "RUN" and not c.in_pit and c.s > lead.s - L
@@ -263,8 +292,13 @@ class RaceControl:
                     self._late_call = False
                     self.sc_laps_left -= 1
                     if self.sc_laps_left <= 1:
-                        self._set(SC_IN, 0.0)
-                        race.emit("sc", "SAFETY CAR IN THIS LAP")
+                        self._in_this_lap()
+            if self.mode == SC_IN:
+                sc = self.sc_s()
+                if sc is not None and sc >= self.restart_s - race._lane_m:
+                    self.sc_in = True           # into the pit lane, and not seen again
+                if race.order()[0].s + self.nose_m >= self.restart_s:
+                    self._restart()
         else:
             self.sc_leader = None
             self.unlapping.clear()
@@ -291,8 +325,6 @@ class RaceControl:
                     race.emit("sc", "LAPPED CARS MAY NOW OVERTAKE")
                     return
             if self.sc_laps_left <= 1:
-                self._set(SC_IN, 0.0)
-                race.emit("sc", "SAFETY CAR IN THIS LAP")
+                self._in_this_lap()
         elif self.mode == SC_IN:
-            self._set(GREEN, 0.0)
-            race.emit("green", "GREEN FLAG: RESTART!")
+            self._restart()                     # (normally called by update, at its nose)

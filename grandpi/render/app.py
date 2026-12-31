@@ -801,7 +801,7 @@ class Display:
         ctl = race.control
         tr = self.track
         under = (lambda s: tr.under_bridge(s % tr.length)) if self.deck_tex else (lambda s: False)
-        s_sc = self._road_s(race.car(ctl.sc_leader)) + max(45.0, ctl.queue_m) if ctl.sc_leader is not None else None
+        s_sc = ctl.sc_s(self._road_s(race.car(ctl.sc_leader))) if ctl.sc_leader is not None else None
         for below in ((True, False) if self.deck_tex else (False,)):
             for c in reversed(order):
                 if c.status != RUNNING and not (c.status == "FIN" and self._since_flag(c) < FIN_SHOW_S):

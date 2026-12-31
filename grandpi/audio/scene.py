@@ -144,8 +144,8 @@ def cars_heard(race, seat: Seat, show_finished_s: float = COOL_HEARD_S) -> list[
             out.append((f"p{c.number}-{c.pits}", what, c.entry.team.id,
                         lx, ly, el, clean, t1 - t0))
     ctl = race.control
-    if ctl.sc_leader is not None:
-        s = race.car(ctl.sc_leader).s + max(45.0, ctl.queue_m)
+    s = ctl.sc_s()
+    if s is not None:
         x, y, hd = tr.position(s)
         v = race.car(ctl.sc_leader).v
         out.append(("sc", kind if kind in ("buggy", "sleigh") else "sc", "safety-car") +
